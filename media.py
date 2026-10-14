@@ -1,0 +1,31 @@
+"""Media selection and explicit approximate-size estimates."""
+AUDIO_RATES=(128,192,320)
+
+def extension(job):
+    return 'mp3' if job.get('mode')=='audio' else 'mp4'
+
+def estimate_sizes(info,qualities):
+    seconds=info.get('duration') or 0
+    formats=info.get('formats') or []
+    def size(f):
+        return f.get('filesize') or f.get('filesize_approx') or ((f.get('tbr') or f.get('abr') or 0)*1000*seconds/8)
+    audio_formats=[f for f in formats if f.get('vcodec')=='none' and f.get('acodec') not in (None,'none')]
+    # yt-dlp supplies formats in increasing preference order, including codec efficiency.
+    compatible_audio=[f for f in audio_formats if f.get('ext')=='m4a'] or audio_formats
+    audio=size(compatible_audio[-1]) if compatible_audio else 0
+    result={}
+    for height in qualities:
+        choices=[f for f in formats if f.get('height') and f['height']<=height and f.get('vcodec') not in (None,'none')]
+        mp4=[f for f in choices if f.get('ext')=='mp4']
+        if choices:
+            chosen=sorted(mp4 or choices,key=lambda f:f.get('height') or 0)[-1]
+            value=size(chosen)+(audio if chosen.get('acodec')=='none' else 0)
+            result[str(height)]=round(value) if value else None
+    return {'video':result,'audio':{str(rate):round(seconds*rate*1000/8) if seconds else None for rate in AUDIO_RATES}}
+
+def output_options(directory,quality,mode,rate):
+    common=['--newline','--progress','--no-colors','--limit-rate',rate,'--concurrent-fragments','4']
+    if mode=='audio':
+        return common+['-f','ba/b','-x','--audio-format','mp3','--audio-quality',str(quality)+'K','-o',str(directory/'video.%(ext)s')]
+    fmt=('bv*+ba/b' if quality=='best' else f'bv*[height<={quality}][ext=mp4]+ba[ext=m4a]/b[height<={quality}][ext=mp4]/bv*[height<={quality}]+ba/b[height<={quality}]/b')
+    return common+['-f',fmt,'--merge-output-format','mp4','--remux-video','mp4','-o',str(directory/'video.%(ext)s')]

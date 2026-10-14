@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#08090b"><title>Akış</title><link rel="manifest" href="static/manifest.webmanifest?v=16"><link rel="apple-touch-icon" href="static/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" type="image/svg+xml" href="static/akis.svg?v=16"><link rel="stylesheet" href="static/style.css?v=16"><script src="static/app.js?v=16" defer></script><script src="static/extras.js?v=16" defer></script></head>
+<body>
+<div class="ambient" aria-hidden="true"><div class="ambient-halo"></div><div class="ambient-arc"></div></div>
+<a class="skip-link" href="#main">İçeriğe geç</a>
+<header><a class="brand" href="./" aria-label="Akış ana sayfa"><img src="static/akis.svg?v=16" width="36" height="36" alt="">Akış</a><nav class="header-actions" aria-label="Hesap"><button id="historyButton" type="button" class="quiet" aria-controls="history" aria-expanded="false" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>İndirme geçmişi</button><button id="logout" class="quiet" hidden>Çıkış yap</button></nav></header>
+<main id="main">
+<section id="login" class="login" hidden>
+<div class="auth-story"><h2>Bir bağlantı.<br><span>Hepsi sende.</span></h2><p>YouTube, X, TikTok ve Instagram.<br>Sevdiğin videolar, tek bir yerde.</p>
+
+<div class="story-platforms" aria-label="Desteklenen platformlar"><span>YouTube</span><span>X</span><span>TikTok</span><span>Instagram</span></div></div>
+<div class="auth-surface glass">
+<h1 id="authTitle">Tekrar hoş geldin.</h1>
+<p id="authIntro" class="intro">Videolarını hazırlamak için e-posta adresin ve şifrenle giriş yap.</p>
+<form id="loginForm" class="auth-form">
+<label for="email">E-posta adresi</label><input id="email" type="email" autocomplete="username" inputmode="email" maxlength="254" required>
+<label for="password">Şifre</label><input id="password" type="password" autocomplete="current-password" maxlength="128" required>
+<div id="confirmGroup" hidden><label for="confirmPassword">Şifreni tekrar gir</label><input id="confirmPassword" type="password" autocomplete="new-password" maxlength="128"><p class="hint">En az 10 karakter kullan.</p></div>
+<label id="rememberGroup" class="remember"><input id="remember" type="checkbox"><span>Beni hatırla<span class="hint">Çıkış yapana kadar bu cihazda oturumun açık kalsın.</span></span></label>
+<button id="loginButton" type="submit">Giriş yap <span aria-hidden="true">→</span></button>
+</form>
+<p id="authNotice" class="auth-notice" role="status" hidden></p>
+<p class="auth-switch"><span id="authSwitchHint">Hesabın yok mu?</span> <button id="authSwitch" type="button" class="quiet">Üyelik oluştur</button></p>
+<p id="approvalHint" class="hint" hidden>Yeni üyelikler yönetici onayından sonra kullanıma açılır.</p></div>
+</section>
+<section id="panel" hidden>
+<div class="opening"><div><h1>Linki bırak.<br><span>Videonu al.</span></h1><p class="intro">YouTube, X, TikTok ve Instagram.<br>Bir bağlantı, tek bir yer.</p></div></div>
+<div class="workspace glass">
+<form id="linkForm"><label for="url">Video bağlantısı</label><div class="input-row"><svg class="link-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 13 4-4m-7 7-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 1 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(1 0)"/></svg><input id="url" type="url" inputmode="url" autocomplete="off" placeholder="Video bağlantısını buraya yapıştır" required aria-describedby="linkHint"><button id="inspectButton" type="submit">Kaliteleri bul <span aria-hidden="true">→</span></button></div><p id="linkHint" class="hint">Linki yapıştır, ardından videonun kalitesini seç.</p></form>
+<fieldset id="qualitySettings" class="quality-settings" hidden>
+<legend>Hangi kalitede indirelim?</legend>
+<div id="formatControls" class="format-controls"><label><input type="radio" name="outputType" value="video" checked><span>Video · MP4</span></label><label><input id="audioMode" type="radio" name="outputType" value="audio"><span>Ses · MP3</span></label></div>
+<div id="qualityOptions" class="quality-options" aria-describedby="qualityHint"></div>
+<p id="qualityHint" class="hint">Bir kalite seç; video hemen hazırlanmaya başlasın.</p>
+</fieldset><div class="platforms" aria-label="Desteklenen platformlar"><span>YouTube</span><span>X</span><span>TikTok</span><span>Instagram</span></div></div>
+<details class="batch-composer"><summary>Birden fazla bağlantı ekle <span aria-hidden="true">+</span></summary><form id="batchForm"><label for="batchUrls">Her satıra bir bağlantı</label><textarea id="batchUrls" rows="4" placeholder="https://youtu.be/…&#10;https://www.instagram.com/reel/…" required></textarea><button id="batchAdd" type="submit">Linkleri ekle</button><p id="batchNotice" class="hint" role="status"></p></form></details>
+<section id="batchQueue" class="batch-queue" hidden aria-label="Toplu işlemler"><h2>İşlem listesi</h2><div id="batchItems"></div></section>
+<section id="result" class="glass" hidden aria-label="Video işlemi"><div id="busy" hidden><div class="status-head"><span id="statusText">Video bulunuyor…</span><div class="progress-actions"><span id="percent"></span><button id="cancelButton" type="button" class="quiet" hidden>İptal et</button></div></div><progress id="progress" class="sr-only" max="100" aria-label="Video hazırlama ilerlemesi"></progress><div id="progressTrack" class="progress-track indeterminate" aria-hidden="true"><span id="progressFill" class="progress-fill"></span></div><p class="hint">Bu sayfa açıkken işlem durumu otomatik güncellenir.</p></div><div id="video" hidden><div class="video-layout"><img id="thumbnail" alt="" referrerpolicy="no-referrer" hidden><div><span id="platform" class="source"></span><h2 id="title"></h2><p id="duration" class="hint"></p><p id="chosenQuality" class="chosen-quality"></p><div id="completed" hidden><p class="success"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6 10 3 3 5-6"/></svg>Dosyan hazır.</p><a id="file" class="button" href="#">Dosyayı indir <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a><p id="size" class="hint"></p></div></div></div></div></section>
+</section>
+<section id="history" hidden aria-labelledby="historyTitle">
+<div class="history-heading"><div><h1 id="historyTitle" tabindex="-1">İndirme geçmişi</h1><p class="intro">Videolarına kaldığın yerden dön.</p></div><button id="historyBack" class="quiet" type="button">Videoya dön <span aria-hidden="true">→</span></button></div>
+<div class="history-filters"><label class="sr-only" for="historySearch">Geçmişte video ara</label><input id="historySearch" type="search" placeholder="Video adına göre ara"><label class="sr-only" for="historyPlatform">Platform</label><select id="historyPlatform"><option value="all">Tüm platformlar</option><option>YouTube</option><option>X</option><option>TikTok</option><option>Instagram</option></select></div><div class="history-toolbar"><p id="historyNotice" class="hint" role="status"></p><button id="historyRefresh" class="quiet" type="button">Yenile</button></div>
+<div id="historyList" class="history-list"></div><button id="historyMore" type="button" class="quiet" hidden>Daha fazla göster</button>
+</section>
+<p id="message" role="alert" hidden></p><p id="announce" class="sr-only" role="status" aria-live="polite"></p>
+</main><div id="offlineNotice" class="offline-notice" role="status" hidden>İnternet bağlantısı yok. İndirme işlemleri bağlantı geri geldiğinde kullanılabilir.</div><footer><span class="footer-brand">Akış <span class="footer-dot" aria-hidden="true"></span></span><div class="install-area"><button id="installApp" class="quiet" type="button">Ana ekrana ekle</button><p id="installHelp" class="hint" hidden>iPhone: Safari’de Paylaş → Ana Ekrana Ekle. Android veya bilgisayar: tarayıcı menüsünden Uygulamayı yükle / Ana ekrana ekle.</p></div></footer>
+</body></html>
+

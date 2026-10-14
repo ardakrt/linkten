@@ -1,0 +1,1 @@
+{"samples":[{"platform":"YouTube","before_ms":4387,"after_ms":2194,"bytes":475957,"http":200},{"platform":"Instagram","before_ms":4995,"after_ms":2180,"bytes":1949801,"http":200}],"cache":{"api_response_ms":62,"same_job":true,"range_http":206},"note":"Single short sample per platform per variant; timings vary. Cache is scoped to authenticated session and requested quality."}

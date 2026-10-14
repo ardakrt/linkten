@@ -1,0 +1,10 @@
+.env
+__pycache__/
+.venv/
+data/
+*.log
+.impeccable/
+deploy/*.local
+deploy/*.tar
+deploy/smoke-video.mp4
+.private/

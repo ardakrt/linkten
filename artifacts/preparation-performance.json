@@ -1,0 +1,1 @@
+{"samples":[{"platform":"YouTube","before_ms":8586,"after_ms":4387,"bytes":475957,"http":200},{"platform":"Instagram","before_ms":12211,"after_ms":4995,"bytes":1949801,"http":200}],"note":"Single short sample per platform per variant; network and platform responses vary. Overall timings include API polling."}
