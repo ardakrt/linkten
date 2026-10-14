@@ -1,0 +1,615 @@
+import hmac
+import ipaddress
+import json
+import os
+import queue
+import re
+import secrets
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import threading
+import time
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
+
+from flask import Flask, Response, jsonify, request, send_file, session, g
+from werkzeug.middleware.proxy_fix import ProxyFix
+from accounts import Accounts, COOKIE, COOKIE_DAYS, email_address
+from media import AUDIO_RATES, estimate_sizes, extension, output_options
+
+ROOT = Path(__file__).resolve().parent
+DATA = Path(os.environ.get('DATA_DIR', ROOT / 'data'))
+DATA.mkdir(parents=True, exist_ok=True)
+BASE = '/indir'
+app = Flask(__name__, static_folder='static', static_url_path=BASE + '/static')
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+app.secret_key = os.environ['SESSION_SECRET']
+app.config.update(MAX_CONTENT_LENGTH=4096, SESSION_COOKIE_NAME='video_panel',
+                  SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
+                  SESSION_COOKIE_PATH=BASE, PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
+MEMBERS_ADMIN_KEY = os.environ.get('MEMBERS_ADMIN_KEY', '')
+accounts = Accounts(DATA / 'members.sqlite3')
+YTDLP = os.environ.get('YTDLP', '/opt/video-downloader/bin/yt-dlp')
+FFMPEG = os.environ.get('FFMPEG_DIR', '/opt/video-downloader/bin')
+DENO = os.environ.get('DENO', '/opt/video-downloader/bin/deno')
+YOUTUBE_COOKIES = Path(os.environ.get('YOUTUBE_COOKIES_FILE', '/var/lib/video-downloader/youtube-cookies.txt'))
+YOUTUBE_PROXY = os.environ.get('YOUTUBE_PROXY', '').strip()
+NGINX_ACCEL = os.environ.get('NGINX_ACCEL', '0') == '1'
+DOWNLOAD_RATE = os.environ.get('DOWNLOAD_RATE', '16M')
+YTDLP_WORKER_PYTHON = os.environ.get('YTDLP_WORKER_PYTHON', '')
+extractor_worker = None
+jobs = {}
+lock = threading.RLock()
+work = queue.Queue(maxsize=12)
+ACTIVE = ('queued', 'inspecting', 'downloading', 'cancelling')
+
+class Cancelled(Exception):
+    pass
+MAX_BYTES = 500 * 1024 * 1024
+TTL = 3600
+DOMAINS = {'youtube.com': 'YouTube', 'youtu.be': 'YouTube', 'x.com': 'X',
+           'twitter.com': 'X', 'tiktok.com': 'TikTok', 'instagram.com': 'Instagram'}
+HOSTS = {'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be',
+         'x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com',
+         'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com',
+         'instagram.com', 'www.instagram.com'}
+
+
+def validate_url(value):
+    if not isinstance(value, str) or len(value) > 2048:
+        raise ValueError('Geçerli bir video bağlantısı gir.')
+    u = urlsplit(value.strip())
+    host = (u.hostname or '').lower()
+    if u.scheme != 'https' or u.username or u.password or u.port not in (None, 443):
+        raise ValueError('https:// ile başlayan bir video bağlantısı gir.')
+    platform = next((name for domain, name in DOMAINS.items()
+                     if host == domain or host.endswith('.' + domain)), None)
+    if not platform or host not in HOSTS:
+        raise ValueError('YouTube, X, TikTok veya Instagram bağlantısı kullan.')
+    path = u.path.rstrip('/')
+    if platform == 'YouTube':
+        valid = bool(re.fullmatch(r'/[A-Za-z0-9_-]{11}', path)) if host == 'youtu.be' else (
+            (path == '/watch' and bool(re.fullmatch(r'[A-Za-z0-9_-]{11}', parse_qs(u.query).get('v', [''])[0])))
+            or bool(re.fullmatch(r'/(shorts|embed)/[A-Za-z0-9_-]{11}', path)))
+    elif platform == 'X':
+        valid = bool(re.fullmatch(r'/(?:[^/]+/status|i/(?:web/)?status)/\d+(?:/video/\d+)?', path))
+    elif platform == 'Instagram':
+        valid = bool(re.fullmatch(r'/(p|reel|reels|tv)/[A-Za-z0-9_-]+', path))
+    else:
+        valid = bool(re.fullmatch(r'/[A-Za-z0-9_-]+', path)) if host in ('vm.tiktok.com', 'vt.tiktok.com') else bool(
+            re.fullmatch(r'/@[^/]+/video/\d+|/t/[A-Za-z0-9_-]+', path))
+    if not valid:
+        raise ValueError('Profil veya yönlendirme yerine tek bir videonun bağlantısını kullan.')
+    addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
+        raise ValueError('Bu bağlantıya erişilemiyor.')
+    return value.strip(), platform
+
+
+def command(url):
+    args = [YTDLP, '--ignore-config', '--no-playlist', '--no-warnings',
+            '--use-extractors', 'youtube.*,twitter.*,tiktok.*,instagram.*,end',
+            '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
+            '--js-runtimes', 'deno:' + DENO, '--ffmpeg-location', FFMPEG,
+            '--max-filesize', '500M', '--match-filter', '!is_live & duration <=? 1800',
+            '--', url]
+    host = (urlsplit(url).hostname or '').lower()
+    if host == 'youtu.be' or host == 'youtube.com' or host.endswith('.youtube.com'):
+        if YOUTUBE_PROXY:
+            args = args[:-2] + ['--proxy', YOUTUBE_PROXY] + args[-2:]
+        if YOUTUBE_COOKIES.is_file():
+            args = args[:-2] + ['--cookies', str(YOUTUBE_COOKIES)] + args[-2:]
+    return args
+
+
+def stop_extractor():
+    global extractor_worker
+    if extractor_worker is not None:
+        try:
+            os.killpg(extractor_worker.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        extractor_worker.wait()
+        for stream in (extractor_worker.stdin, extractor_worker.stdout):
+            stream.close()
+        extractor_worker = None
+
+
+def run_process(args, directory, timeout, job_id):
+    global extractor_worker
+    logfile = directory / 'process.log'
+    persistent = bool(YTDLP_WORKER_PYTHON)
+    with logfile.open('wb') as out:
+        if persistent:
+            if extractor_worker is None or extractor_worker.poll() is not None:
+                stop_extractor()
+                extractor_worker = subprocess.Popen(
+                    [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    start_new_session=True)
+            proc = extractor_worker
+            proc.stdin.write((json.dumps(dict(args=args[1:], log=str(logfile))) + '\n').encode())
+            proc.stdin.flush()
+        else:
+            proc = subprocess.Popen(args, stdout=out, stderr=subprocess.STDOUT,
+                                    cwd=directory, start_new_session=True)
+        returncode = None
+        retire = False
+        start = time.monotonic()
+        try:
+            while True:
+                if jobs[job_id].get('cancel_requested'):
+                    raise Cancelled()
+                if persistent and select.select([proc.stdout], [], [], 0)[0]:
+                    reply = proc.stdout.readline()
+                    if not reply:
+                        raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
+                    response = json.loads(reply)
+                    returncode = response['returncode']
+                    retire = response.get('retire', False)
+                    break
+                if proc.poll() is not None:
+                    if persistent:
+                        raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
+                    returncode = proc.returncode
+                    break
+                if time.monotonic() - start > timeout:
+                    raise ValueError('İşlem zaman aşımına uğradı. Daha sonra tekrar dene.')
+                if sum(p.stat().st_size for p in directory.iterdir() if p.is_file()) > 2 * MAX_BYTES + 32 * 1024 * 1024:
+                    raise ValueError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+                if logfile.stat().st_size > 8 * 1024 * 1024:
+                    raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
+                if jobs[job_id]['status'] == 'downloading':
+                    with logfile.open('rb') as stream:
+                        stream.seek(max(0, logfile.stat().st_size - 3000))
+                        tail = stream.read().decode('utf-8', 'replace')
+                    values = re.findall(r'\[download\]\s+([\d.]+)%', tail)
+                    if values:
+                        with lock:
+                            jobs[job_id]['progress'] = min(99, float(values[-1]))
+                time.sleep(0.2)
+        finally:
+            if persistent:
+                if returncode is None or retire:
+                    stop_extractor()
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+    text = logfile.read_text(errors='replace')
+    if returncode:
+        details = next((line for line in reversed(text.splitlines()) if 'ERROR:' in line), 'Downloader failed')
+        app.logger.warning('Downloader: %s', re.sub(r'https?://\S+', '[URL]', details)[:600])
+        if '[youtube]' in text and ('not a bot' in text.lower() or 'sign in' in text.lower()):
+            if YOUTUBE_COOKIES.is_file():
+                raise ValueError('YouTube mevcut oturumu kabul etmedi. Yönetici oturumu yenileyip tekrar denemeli.')
+            raise ValueError('YouTube mevcut bağlantıdan erişimi kabul etmedi. Yönetici çıkış bağlantısını veya oturum ayarını kontrol etmeli.')
+        if any(s in text.lower() for s in ('sign in', 'login', 'cookies', 'log in', '403', 'bot', '429')):
+            raise ValueError('Platform sunucudan erişimi engelledi veya oturum istiyor. Başka bir herkese açık video dene.')
+        raise ValueError('Video alınamadı. Bağlantının herkese açık ve geçerli olduğunu kontrol et.')
+    return text
+
+
+def process(job_id, action):
+    job = jobs[job_id]
+    if job.get('cancel_requested'):raise Cancelled()
+    phase_start = time.monotonic()
+    directory = DATA / job_id
+    directory.mkdir(exist_ok=True)
+    if shutil.disk_usage(DATA).free < 3 * 1024 ** 3:
+        raise ValueError('Sunucuda yeterli boş alan yok. Daha sonra tekrar dene.')
+    if action == 'inspect':
+        with lock:
+            job['status'] = 'inspecting'
+        args = command(job['url'])
+        text = run_process(args[:-2] + ['--dump-single-json', '--skip-download'] + args[-2:], directory, 100, job_id)
+        info = next((json.loads(line) for line in text.splitlines() if line.startswith('{')), None)
+        if not info or info.get('_type') in ('playlist', 'multi_video'):
+            raise ValueError('Tek bir videonun bağlantısını kullan. Albüm ve oynatma listeleri desteklenmiyor.')
+        if info.get('is_live') or (info.get('duration') or 0) > 1800:
+            raise ValueError('En fazla 30 dakikalık, canlı yayın olmayan bir video seç.')
+        # Keep extraction results private to this job and reuse the signed media URLs.
+        metadata = directory / 'source.info.json'
+        metadata.write_text(json.dumps(info), encoding='utf-8')
+        metadata.chmod(0o600)
+        formats = info.get('formats') or []
+        heights = sorted({int(f['height']) for f in formats if f.get('height') and f.get('vcodec') != 'none'})
+        maximum = max(heights) if heights else None
+        qualities = [h for h in (360, 480, 720, 1080, 1440, 2160) if maximum and maximum >= h]
+        if maximum and maximum not in qualities:
+            qualities.append(maximum)
+        with lock:
+            if job.get('cancel_requested'):raise Cancelled()
+            job.update(status='ready', title=info.get('title') or 'Video',
+                       duration=info.get('duration'), thumbnail=info.get('thumbnail'),
+                       qualities=['best'] + sorted(qualities), max_height=maximum, updated=time.time(),
+                       estimates=estimate_sizes(info,qualities),audio_available=any(f.get('acodec') not in (None,'none') for f in formats))
+            job['timings']['inspect'] = round(time.monotonic() - phase_start, 3)
+            if job['auto_prepare']:
+                requested = job['requested_quality']
+                job['quality'] = ('best' if requested == 'best' else
+                                  max((h for h in qualities if h <= requested), default=min(qualities) if qualities else 'best'))
+                job['status'] = 'downloading'
+        if job['auto_prepare']:
+            process(job_id, 'download')
+    else:
+        with lock:
+            job['status'] = 'downloading'
+        height = job['quality']
+        args = command(job['url'])
+        options = output_options(directory,height,job.get('mode','video'),DOWNLOAD_RATE)
+        metadata = directory / 'source.info.json'
+        reuse = metadata.is_file() and time.time() - metadata.stat().st_mtime < 300
+        source = ['--load-info-json', str(metadata)] if reuse else args[-2:]
+        try:
+            run_process(args[:-2] + options + source, directory, 900, job_id)
+        except ValueError:
+            # Signed URLs may expire or be invalidated by the platform. Refresh once.
+            log = (directory / 'process.log').read_text(errors='replace')
+            if not reuse or not any(marker in log for marker in ('HTTP Error 403', 'HTTP Error 410', 'HTTP Error 404')):
+                raise
+            job['timings']['refreshed_source'] = True
+            run_process(args[:-2] + options + args[-2:], directory, 900, job_id)
+        job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
+        file = directory / ('video.'+extension(job))
+        if not file.exists() or file.stat().st_size == 0:
+            raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
+        if file.stat().st_size > MAX_BYTES:
+            raise ValueError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+        probe = subprocess.run([str(Path(FFMPEG) / 'ffprobe'), '-v', 'error', '-show_entries',
+                                'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
+                               capture_output=True, text=True, timeout=15, check=True)
+        if float(probe.stdout.strip()) > 1800:
+            raise ValueError('En fazla 30 dakikalık bir video seç.')
+        if NGINX_ACCEL:
+            # Grant traversal and read access only to the finished video.
+            subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:--x', str(directory)],
+                           check=True, timeout=10)
+            subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:r--', str(file)],
+                           check=True, timeout=10)
+        with lock:
+            if job.get('cancel_requested'):raise Cancelled()
+            job['timings']['total'] = round(time.monotonic() - job['_started'], 3)
+            job.update(status='complete', progress=100, size=file.stat().st_size, updated=time.time())
+        accounts.finish_job(job_id,'complete',job)
+
+
+def worker():
+    while True:
+        job_id, action = work.get()
+        try:
+            if jobs[job_id]['status']=='cancelled':continue
+            process(job_id, action)
+        except Cancelled:
+            with lock:jobs[job_id].update(status='cancelled',updated=time.time())
+            accounts.finish_job(job_id,'cancelled',jobs[job_id])
+            shutil.rmtree(DATA/job_id,ignore_errors=True)
+        except Exception as error:
+            app.logger.warning('Job %s failed: %s', job_id, type(error).__name__)
+            with lock:
+                jobs[job_id].update(status='error', error=str(error) if isinstance(error, ValueError)
+                                    else 'İşlem tamamlanamadı. Başka bir bağlantı dene.', updated=time.time())
+            accounts.finish_job(job_id,'error',jobs[job_id])
+            shutil.rmtree(DATA / job_id, ignore_errors=True)
+        finally:
+            work.task_done()
+
+
+def cleaner():
+    while True:
+        with lock:
+            for job_id, job in list(jobs.items()):
+                if job['status'] not in ACTIVE and time.time() - job['updated'] > TTL:
+                    shutil.rmtree(DATA / job_id, ignore_errors=True)
+                    del jobs[job_id]
+            for path in DATA.iterdir():
+                if path.is_dir() and path.name not in jobs and time.time() - path.stat().st_mtime > TTL:
+                    shutil.rmtree(path, ignore_errors=True)
+        time.sleep(60)
+
+
+@app.before_request
+def access():
+    if request.method == 'POST':
+        origin = request.headers.get('Origin')
+        if origin and urlsplit(origin).netloc != request.host:
+            return jsonify(error='Geçersiz istek kaynağı.'), 403
+        if request.mimetype != 'application/json':
+            return jsonify(error='JSON isteği gerekli.'), 415
+        if not isinstance(request.get_json(silent=True), dict):
+            return jsonify(error='Geçersiz istek.'), 400
+    if request.path.startswith(BASE + '/api/'):
+        g.video_user = accounts.authenticate(request.cookies.get(COOKIE))
+        # Never accept the old shared-password session as membership authorization.
+        session['authenticated'] = bool(g.video_user)
+        if g.video_user:
+            session['owner'] = 'member:' + g.video_user['id']
+        else:
+            session.pop('owner', None)
+    if request.path.startswith(BASE + '/api/') and request.path not in (BASE + '/api/login', BASE + '/api/register', BASE + '/api/logout', BASE + '/api/session'):
+        if not session.get('authenticated'):
+            return jsonify(error='Panele giriş yap.'), 401
+
+
+@app.after_request
+def headers(response):
+    user = getattr(g, 'video_user', None)
+    if user and user['remember'] and request.path not in (BASE + '/api/logout', BASE + '/api/login'):
+        # Browsers cap cookie lifetimes. Renew on use; the database session has no idle/absolute timeout.
+        response.set_cookie(COOKIE, request.cookies[COOKIE], max_age=COOKIE_DAYS * 86400,
+                            secure=True, httponly=True, samesite='Strict', path=BASE)
+    response.headers['Cache-Control'] = (
+        'private, max-age=86400' if request.path.startswith(BASE + '/static/')
+        and request.args.get('v') and response.status_code == 200 else 'no-store')
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    response.headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    return response
+
+
+@app.get(BASE + '/')
+def index():
+    return send_file(ROOT / 'static' / 'index.html')
+
+
+@app.get(BASE + '/sw.js')
+def service_worker():
+    return send_file(ROOT/'static'/'sw.js',mimetype='application/javascript')
+
+
+@app.get(BASE + '/api/session')
+def session_info():
+    user = getattr(g, 'video_user', None)
+    return jsonify(authenticated=bool(user), email=user['email'] if user else None)
+
+
+@app.post(BASE + '/api/login')
+def login():
+    payload = request.get_json()
+    if accounts.limited('login-ip', request.remote_addr or '', 20, 300):
+        return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
+    try:
+        email = email_address(payload.get('email'))
+        if accounts.limited('login-email', email, 10, 300):
+            return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
+        if not isinstance(payload.get('remember', False), bool):
+            raise ValueError('Geçersiz giriş tercihi.')
+        token = accounts.login(email, payload.get('password'), payload.get('remember', False))
+    except ValueError as error:
+        return jsonify(error=str(error)), 401
+    except PermissionError as error:
+        return jsonify(error=str(error)), 403
+    accounts.logout(request.cookies.get(COOKIE))
+    session.clear()
+    response = jsonify(ok=True)
+    response.set_cookie(COOKIE, token, max_age=COOKIE_DAYS * 86400 if payload.get('remember') else None,
+                        secure=True, httponly=True, samesite='Strict', path=BASE)
+    return response
+
+
+@app.post(BASE + '/api/register')
+def register():
+    if accounts.limited('register', request.remote_addr or '', 5, 3600):
+        return jsonify(error='Çok fazla kayıt isteği. Daha sonra tekrar dene.'), 429
+    payload = request.get_json()
+    try:
+        accounts.create(payload.get('email'), payload.get('password'))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(ok=True, message='Üyeliğin oluşturuldu. Yönetici onayından sonra giriş yapabilirsin.'), 201
+
+
+@app.post(BASE + '/api/logout')
+def logout():
+    accounts.logout(request.cookies.get(COOKIE))
+    session.clear()
+    response = jsonify(ok=True)
+    response.delete_cookie(COOKIE, path=BASE, secure=True, httponly=True, samesite='Strict')
+    return response
+
+
+@app.route('/internal/video-members', methods=['GET', 'POST'])
+def manage_members():
+    # This path is not published by Nginx. Dashboard additionally authenticates its administrator.
+    supplied = request.headers.get('X-Members-Key', '')
+    if request.remote_addr not in ('127.0.0.1', '::1') or not MEMBERS_ADMIN_KEY or not hmac.compare_digest(supplied, MEMBERS_ADMIN_KEY):
+        return jsonify(error='Yetkisiz işlem.'), 403
+    if request.method == 'GET':
+        return jsonify(members=accounts.listing())
+    payload = request.get_json()
+    try:
+        if payload.get('action') == 'create':
+            member_id = accounts.create(payload.get('email'), payload.get('password'), approved=True)
+            return jsonify(ok=True, id=member_id), 201
+        accounts.manage(payload.get('id'), payload.get('action'))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(ok=True)
+
+
+def video_key(url, platform):
+    u = urlsplit(url)
+    path = u.path.rstrip('/')
+    if platform == 'YouTube':
+        identity = parse_qs(u.query).get('v', [''])[0] if path == '/watch' else path.split('/')[-1]
+    elif platform == 'X':
+        identity = re.search(r'/status/(\d+)', path).group(1)
+    else:
+        identity = u.hostname.lower() + path
+    return platform + ':' + identity
+
+
+@app.post(BASE + '/api/inspect')
+def inspect():
+    body = request.get_json(silent=True) or {}
+    requested_quality = body.get('quality')
+    if requested_quality is not None and requested_quality != 'best' and not (
+            type(requested_quality) is int and 1 <= requested_quality <= 8640):
+        return jsonify(error='Geçerli bir video kalitesi seç.'), 400
+    try:
+        url, platform = validate_url(body.get('url'))
+    except (ValueError, OSError):
+        return jsonify(error='Geçerli, herkese açık bir YouTube, X, TikTok veya Instagram HTTPS bağlantısı gir.'), 400
+    with lock:
+        owned = [j for j in jobs.values() if j['owner'] == session['owner']]
+        key = video_key(url, platform)
+        if requested_quality is not None:
+            for previous in owned:
+                if (previous.get('_cache_key') != key or
+                        previous.get('requested_quality') != requested_quality or
+                        time.time() - previous['updated'] >= TTL):
+                    continue
+                if previous['status'] == 'complete' and (DATA / previous['id'] / 'video.mp4').is_file():
+                    previous['updated'] = time.time()
+                    previous['cache_hits'] = previous.get('cache_hits', 0) + 1
+                    return jsonify(id=previous['id'], cached=True), 202
+                if previous['status'] in ACTIVE:
+                    return jsonify(id=previous['id'], reused=True), 202
+        if len(owned) >= 24 or len(jobs) >= 96 or work.full():
+            return jsonify(error='İşlem sınırına ulaşıldı. Daha sonra tekrar dene.'), 429
+        job_id = secrets.token_hex(16)
+        jobs[job_id] = dict(id=job_id, url=url, platform=platform, owner=session['owner'],
+                            status='queued', updated=time.time(), progress=0,
+                            auto_prepare=requested_quality is not None, requested_quality=requested_quality,
+                            timings={}, _started=time.monotonic(), _cache_key=key)
+        accounts.add_job(job_id,g.video_user['id'],platform)
+        work.put_nowait((job_id, 'inspect'))
+    return jsonify(id=job_id), 202
+
+
+def owned_job(job_id):
+    job = jobs.get(job_id)
+    return job if job and job['owner'] == session.get('owner') else None
+
+
+@app.get(BASE + '/api/jobs/<job_id>')
+def job_status(job_id):
+    with lock:
+        job = owned_job(job_id)
+        if not job:
+            return jsonify(error='İşlem bulunamadı veya süresi doldu. Linki yeniden gönder.'), 404
+        return jsonify({k: v for k, v in job.items() if k not in ('owner', 'url') and not k.startswith('_')})
+
+
+@app.post(BASE + '/api/jobs/<job_id>/download')
+def download(job_id):
+    payload=request.get_json()
+    quality=payload.get('quality');mode=payload.get('mode','video')
+    if mode not in ('video','audio'):return jsonify(error='Geçerli bir dosya türü seç.'),400
+    with lock:
+        job = owned_job(job_id)
+        if not job:
+            return jsonify(error='İşlem bulunamadı.'), 404
+        allowed=(type(quality) is int and quality in AUDIO_RATES and job.get('audio_available',True)) if mode=='audio' else (type(quality) is int or quality=='best') and quality in job.get('qualities',[])
+        if job['status'] != 'ready' or not allowed:
+            return jsonify(error='Listeden bir kalite seç.'), 400
+        if work.full():
+            return jsonify(error='Sıra dolu. Biraz sonra tekrar dene.'), 429
+        job.update(status='queued', quality=quality, mode=mode, updated=time.time())
+        work.put_nowait((job_id, 'download'))
+    return jsonify(ok=True), 202
+
+
+@app.post(BASE + '/api/batch')
+def batch_inspect():
+    values=request.get_json().get('urls')
+    if not isinstance(values,list) or not 1<=len(values)<=10:
+        return jsonify(error='Bir defada 1–10 bağlantı ekle.'),400
+    try:
+        validated=list(dict.fromkeys(validate_url(value) for value in values))
+    except (ValueError,TypeError,OSError):return jsonify(error='Listedeki tüm bağlantılar geçerli ve desteklenen video bağlantıları olmalı.'),400
+    with lock:
+        owned=[j for j in jobs.values() if j['owner']==session['owner']]
+        if len(owned)+len(validated)>24 or len(jobs)+len(validated)>96 or work.qsize()+len(validated)>work.maxsize:
+            return jsonify(error='İşlem sınırı dolu. Devam eden işlemlerden sonra yeniden dene.'),429
+        result=[]
+        for url,platform in validated:
+            job_id=secrets.token_hex(16)
+            jobs[job_id]=dict(id=job_id,url=url,platform=platform,owner=session['owner'],status='queued',
+                auto_prepare=False,requested_quality=None,timings={},_started=time.monotonic(),_cache_key=video_key(url,platform),updated=time.time(),progress=0)
+            accounts.add_job(job_id,g.video_user['id'],platform)
+            work.put_nowait((job_id,'inspect'));result.append(dict(id=job_id,url=url))
+    return jsonify(items=result),202
+
+
+@app.post(BASE + '/api/jobs/<job_id>/cancel')
+def cancel_job(job_id):
+    with lock:
+        job=owned_job(job_id)
+        if not job:return jsonify(error='İşlem bulunamadı.'),404
+        if job['status'] in ('complete','error','cancelled'):
+            return jsonify(error='Bu işlem zaten tamamlandı.'),409
+        job['cancel_requested']=True
+        job['status']='cancelling' if job['status'] in ('inspecting','downloading','cancelling') else 'cancelled'
+        job['updated']=time.time()
+        if job['status']=='cancelled':
+            accounts.finish_job(job_id,'cancelled',job)
+    return jsonify(ok=True),202
+
+
+@app.post(BASE + '/api/history/delete')
+def delete_history():
+    job_id=request.get_json().get('id')
+    if not isinstance(job_id,str) or not re.fullmatch('[a-f0-9]{32}',job_id):
+        return jsonify(error='Geçerli bir geçmiş kaydı seç.'),400
+    accounts.delete_history(g.video_user['id'],job_id)
+    return jsonify(ok=True)
+
+
+@app.get('/internal/video-statistics')
+def video_statistics():
+    if request.remote_addr not in ('127.0.0.1','::1') or not MEMBERS_ADMIN_KEY or not hmac.compare_digest(request.headers.get('X-Members-Key',''),MEMBERS_ADMIN_KEY):
+        return jsonify(error='Forbidden'),403
+    return jsonify(accounts.statistics())
+
+
+@app.get(BASE + '/api/history')
+def download_history():
+    try:
+        offset=int(request.args.get('offset','0'))
+        if offset<0 or offset>1000000:
+            raise ValueError()
+    except ValueError:
+        return jsonify(error='Geçerli bir sayfa seç.'),400
+    rows,has_more=accounts.download_history(g.video_user['id'],offset,request.args.get('q',''),request.args.get('platform','all'))
+    with lock:
+        for row in rows:
+            job=owned_job(row['job_id'])
+            row['available']=bool(job and job['status']=='complete' and (DATA/row['job_id']/('video.'+extension(row))).is_file())
+    return jsonify(items=rows,has_more=has_more)
+
+
+@app.get(BASE + '/api/jobs/<job_id>/file')
+def file(job_id):
+    with lock:
+        job = owned_job(job_id)
+        if not job or job['status'] != 'complete':
+            return jsonify(error='Dosya bulunamadı veya henüz hazır değil.'), 404
+        ext=extension(job);mime='audio/mpeg' if ext=='mp3' else 'video/mp4'
+        if not (DATA / job_id / ('video.'+ext)).is_file():
+            return jsonify(error='Dosyanın süresi doldu. Videoyu yeniden hazırla.'),404
+        if request.method=='GET':
+            accounts.record_download(g.video_user['id'],job_id,job)
+        job['updated'] = time.time()
+        title = re.sub(r'[^\w .-]', '', job['title'])[:100].strip() or 'video'
+        if NGINX_ACCEL:
+            filename = title + '.'+ext
+            fallback = re.sub(r'[^A-Za-z0-9 ._-]', '', title).strip() or 'video'
+            return Response(headers={
+                'X-Accel-Redirect': f'/_video_files/{job_id}/video.{ext}',
+                'Content-Type': mime,
+                'Content-Disposition': f'attachment; filename="{fallback}.{ext}"; filename*=UTF-8\'\'{quote(filename)}',
+                'Cache-Control': 'private, no-store',
+            })
+        return send_file(DATA / job_id / ('video.'+ext), as_attachment=True,
+                         download_name=title + '.'+ext, mimetype=mime, conditional=True)
+
+
+threading.Thread(target=worker, daemon=True).start()
+threading.Thread(target=cleaner, daemon=True).start()

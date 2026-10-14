@@ -1,0 +1,31 @@
+"""Private, sequential yt-dlp worker; its pipes are owned by the panel service."""
+import contextlib
+import json
+import sys
+import traceback
+
+import yt_dlp
+
+
+def main():
+    # Recycle periodically to bound growth in library caches.
+    for index in range(24):
+        line = sys.stdin.readline()
+        if not line:
+            return
+        request = json.loads(line)
+        code = 0
+        with open(request['log'], 'w', encoding='utf-8', buffering=1) as log:
+            with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                try:
+                    yt_dlp.main(request['args'])
+                except SystemExit as exc:
+                    code = exc.code if isinstance(exc.code, int) else int(bool(exc.code))
+                except Exception:
+                    traceback.print_exc()
+                    code = 1
+        print(json.dumps({'returncode': code, 'retire': index == 23}), flush=True)
+
+
+if __name__ == '__main__':
+    main()

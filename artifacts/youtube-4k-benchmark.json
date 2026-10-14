@@ -1,0 +1,14 @@
+{
+  "video": "zExseVP7C6o",
+  "quality": "2160p60 AV1 + Opus",
+  "bytes": 288191598,
+  "native_seconds": 49.46,
+  "aria2_four_connections_seconds": 59.67,
+  "parallel_external_download_total_bytes_per_second": 6183928,
+  "youtube_small_panel_ms": 1649,
+  "instagram_small_panel_ms": 2231,
+  "production_downloader_changed": false,
+  "warp_protocol": "MASQUE",
+  "warp_health": "plus verified",
+  "note": "Observed throughput, not a confirmed Oracle account bandwidth limit."
+}

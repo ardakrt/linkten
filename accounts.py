@@ -1,0 +1,234 @@
+"""SQLite accounts and revocable browser sessions for the video panel."""
+import hashlib
+import secrets
+import sqlite3
+import time
+import re
+from contextlib import contextmanager
+
+from werkzeug.security import generate_password_hash, check_password_hash
+
+COOKIE = 'video_auth'
+COOKIE_DAYS = 400
+
+
+def email_address(value):
+    if not isinstance(value, str):
+        raise ValueError('Geçerli bir e-posta adresi gir.')
+    value = value.strip().lower()
+    if len(value) > 254 or not re.fullmatch(r'[a-z0-9.!#$%&\x27*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}', value):
+        raise ValueError('Geçerli bir e-posta adresi gir.')
+    return value
+
+
+def password_value(value):
+    if not isinstance(value, str) or not 10 <= len(value) <= 128:
+        raise ValueError('Şifre 10–128 karakter uzunluğunda olmalı.')
+    return value
+
+
+class Accounts:
+    def __init__(self, path):
+        self.path = str(path)
+        self.dummy = generate_password_hash(secrets.token_urlsafe(32), method='pbkdf2:sha256:1000000')
+        with self.db() as db:
+            db.executescript('''
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS members (
+                    id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0,
+                    video_access INTEGER NOT NULL DEFAULT 0,
+                    created REAL NOT NULL, last_login REAL);
+                CREATE TABLE IF NOT EXISTS browser_sessions (
+                    token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+                    remember INTEGER NOT NULL, expires REAL, created REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS sessions_member ON browser_sessions(member_id);
+                CREATE TABLE IF NOT EXISTS download_history (
+                    job_id TEXT PRIMARY KEY,
+                    member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL, platform TEXT NOT NULL, url TEXT NOT NULL,
+                    thumbnail TEXT, quality TEXT, size INTEGER NOT NULL, downloaded REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS history_member_date ON download_history(member_id, downloaded DESC);
+                CREATE TABLE IF NOT EXISTS job_metrics (
+                    job_id TEXT PRIMARY KEY,member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+                    platform TEXT NOT NULL,created REAL NOT NULL,status TEXT NOT NULL DEFAULT 'queued',
+                    mode TEXT NOT NULL DEFAULT 'video',size INTEGER NOT NULL DEFAULT 0,
+                    elapsed REAL,error TEXT,downloaded INTEGER NOT NULL DEFAULT 0);
+                CREATE INDEX IF NOT EXISTS metrics_member ON job_metrics(member_id);
+                CREATE TABLE IF NOT EXISTS transfer_events (
+                    id TEXT PRIMARY KEY,member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+                    job_id TEXT NOT NULL,bytes INTEGER NOT NULL,created REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS transfers_member ON transfer_events(member_id);
+                CREATE TABLE IF NOT EXISTS traffic_checkpoint(source TEXT PRIMARY KEY,inode TEXT NOT NULL,offset INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS auth_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, started REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS membership_audit (id INTEGER PRIMARY KEY, member_id TEXT, action TEXT NOT NULL, created REAL NOT NULL);
+            ''')
+
+        with self.db() as db:
+            if 'mode' not in {row[1] for row in db.execute('PRAGMA table_info(download_history)')}:
+                db.execute("ALTER TABLE download_history ADD COLUMN mode TEXT NOT NULL DEFAULT 'video'")
+            db.execute('''INSERT OR IGNORE INTO job_metrics(job_id,member_id,platform,created,status,mode,size,downloaded)
+                SELECT job_id,member_id,platform,downloaded,'complete',mode,size,1 FROM download_history''')
+
+    @contextmanager
+    def db(self):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.create_function('searchfold',1,lambda value:(value or '').casefold().replace('i\u0307','i').replace('ı','i'))
+        db.execute('PRAGMA foreign_keys=ON')
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def add_job(self,job_id,member_id,platform):
+        with self.db() as db:
+            db.execute('INSERT INTO job_metrics(job_id,member_id,platform,created) SELECT ?,id,?,? FROM members WHERE id=?',
+                       (job_id,platform,time.time(),member_id))
+
+    def finish_job(self,job_id,status,job):
+        with self.db() as db:
+            db.execute('UPDATE job_metrics SET status=?,mode=?,size=?,elapsed=?,error=? WHERE job_id=?',
+                       (status,job.get('mode','video'),job.get('size',0),job.get('timings',{}).get('total'),job.get('error'),job_id))
+
+    def delete_history(self,member_id,job_id):
+        with self.db() as db:db.execute('DELETE FROM download_history WHERE member_id=? AND job_id=?',(member_id,job_id))
+
+    def statistics(self):
+        with self.db() as db:
+            totals=dict(db.execute('''SELECT COUNT(*) AS jobs,COALESCE(SUM(status='complete'),0) AS completed,
+                COALESCE(SUM(status='error'),0) AS errors,COALESCE(SUM(status='cancelled'),0) AS cancelled,
+                COALESCE(SUM(downloaded),0) AS downloads,COALESCE(SUM(CASE WHEN status='complete' THEN size ELSE 0 END),0) AS prepared_bytes
+                FROM job_metrics''').fetchone())
+            totals['traffic_bytes']=db.execute('SELECT COALESCE(SUM(bytes),0) FROM transfer_events').fetchone()[0]
+            users=[dict(row) for row in db.execute('''SELECT m.id,m.email,
+                (SELECT COALESCE(SUM(downloaded),0) FROM job_metrics j WHERE j.member_id=m.id) AS downloads,
+                (SELECT COUNT(*) FROM job_metrics j WHERE j.member_id=m.id AND j.status='error') AS errors,
+                (SELECT COALESCE(SUM(bytes),0) FROM transfer_events t WHERE t.member_id=m.id) AS traffic_bytes
+                FROM members m ORDER BY traffic_bytes DESC,email''')]
+            errors=[dict(row) for row in db.execute('''SELECT m.email,j.platform,j.error,j.created
+                FROM job_metrics j JOIN members m ON m.id=j.member_id WHERE j.status='error' ORDER BY j.created DESC LIMIT 15''')]
+        return dict(totals=totals,users=users,errors=errors)
+
+    def limited(self, operation, identity, maximum, seconds):
+        key = hashlib.sha256((operation + ':' + identity).encode()).hexdigest()
+        now = time.time()
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('DELETE FROM auth_limits WHERE started < ?', (now - 86400,))
+            row = db.execute('SELECT * FROM auth_limits WHERE key=?', (key,)).fetchone()
+            if row and now - row['started'] < seconds:
+                if row['count'] >= maximum:
+                    return True
+                db.execute('UPDATE auth_limits SET count=count+1 WHERE key=?', (key,))
+            else:
+                db.execute('INSERT OR REPLACE INTO auth_limits VALUES (?,1,?)', (key, now))
+        return False
+
+    def create(self, email, password, approved=False):
+        email = email_address(email)
+        hashed = generate_password_hash(password_value(password), method='pbkdf2:sha256:1000000')
+        member_id = secrets.token_hex(16)
+        try:
+            with self.db() as db:
+                db.execute('INSERT INTO members(id,email,password_hash,approved,video_access,created) VALUES (?,?,?,?,?,?)',
+                           (member_id, email, hashed, int(approved), int(approved), time.time()))
+                db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id, 'create', time.time()))
+        except sqlite3.IntegrityError:
+            raise ValueError('Bu e-posta ile zaten bir üyelik var. Giriş yap veya yöneticiye başvur.')
+        return member_id
+
+    def login(self, email, password, remember):
+        email = email_address(email)
+        if not isinstance(password, str) or len(password) > 128:
+            raise ValueError('E-posta veya şifre yanlış.')
+        with self.db() as db:
+            row = db.execute('SELECT * FROM members WHERE email=?', (email,)).fetchone()
+        valid = check_password_hash(row['password_hash'] if row else self.dummy, password)
+        if not row or not valid:
+            raise ValueError('E-posta veya şifre yanlış.')
+        if not row['approved']:
+            raise PermissionError('Üyeliğin yönetici onayı bekliyor. Onaydan sonra giriş yapabilirsin.')
+        if not row['video_access']:
+            raise PermissionError('Video paneline erişimin kapalı. Yöneticiye başvur.')
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        with self.db() as db:
+            # Recheck authorization inside the write transaction: approval may have changed during hashing.
+            db.execute('BEGIN IMMEDIATE')
+            current = db.execute('SELECT approved,video_access FROM members WHERE id=?', (row['id'],)).fetchone()
+            if not current or not current['approved'] or not current['video_access']:
+                raise PermissionError('Video paneline erişimin kapalı. Yöneticiye başvur.')
+            db.execute('DELETE FROM browser_sessions WHERE expires IS NOT NULL AND expires < ?', (now,))
+            db.execute('INSERT INTO browser_sessions VALUES (?,?,?,?,?)',
+                       (self.digest(token), row['id'], int(remember), None if remember else now + 43200, now))
+            db.execute('UPDATE members SET last_login=? WHERE id=?', (now, row['id']))
+        return token
+
+    @staticmethod
+    def digest(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def authenticate(self, token):
+        if not token or len(token) > 128:
+            return None
+        with self.db() as db:
+            row = db.execute('''SELECT m.id,m.email,s.remember FROM browser_sessions s
+                JOIN members m ON m.id=s.member_id WHERE s.token_hash=? AND m.approved=1 AND m.video_access=1
+                AND (s.expires IS NULL OR s.expires>?)''', (self.digest(token), time.time())).fetchone()
+        return dict(row) if row else None
+
+    def logout(self, token):
+        if token and len(token) <= 128:
+            with self.db() as db:
+                db.execute('DELETE FROM browser_sessions WHERE token_hash=?', (self.digest(token),))
+
+    def listing(self):
+        with self.db() as db:
+            return [dict(row) for row in db.execute('''SELECT id,email,approved,video_access,created,last_login,
+                (SELECT COUNT(*) FROM browser_sessions s WHERE s.member_id=m.id AND (s.expires IS NULL OR s.expires>?)) AS sessions
+                FROM members m ORDER BY approved,created DESC''', (time.time(),))]
+
+    def manage(self, member_id, action):
+        if action not in ('approve', 'grant', 'revoke', 'delete'):
+            raise ValueError('Geçersiz üyelik işlemi.')
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT id,approved FROM members WHERE id=?', (member_id,)).fetchone()
+            if not row:
+                raise ValueError('Üyelik bulunamadı. Listeyi yenile.')
+            if action == 'delete':
+                db.execute('DELETE FROM members WHERE id=?', (member_id,))
+            elif action == 'approve':
+                db.execute('UPDATE members SET approved=1,video_access=1 WHERE id=?', (member_id,))
+            elif action == 'grant':
+                if not row['approved']:
+                    raise ValueError('Önce üyeliği onayla.')
+                db.execute('UPDATE members SET video_access=1 WHERE id=?', (member_id,))
+            elif action == 'revoke':
+                db.execute('UPDATE members SET video_access=0 WHERE id=?', (member_id,))
+            if action in ('delete', 'revoke'):
+                db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
+            db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id, action, time.time()))
+
+    def record_download(self, member_id, job_id, job):
+        # Range requests and download-manager retries must not create duplicate rows.
+        with self.db() as db:
+            db.execute('UPDATE job_metrics SET downloaded=1 WHERE job_id=? AND member_id=?',(job_id,member_id))
+            db.execute('''INSERT OR IGNORE INTO download_history
+                (job_id,member_id,title,platform,url,thumbnail,quality,size,downloaded,mode)
+                SELECT ?,id,?,?,?,?,?,?,?,? FROM members WHERE id=?''',
+                (job_id, job['title'], job['platform'], job['url'], job.get('thumbnail'),
+                 str(job.get('quality') or 'best'), job['size'], time.time(), job.get('mode','video'), member_id))
+
+    def download_history(self, member_id, offset=0, query='', platform='all'):
+        where='member_id=?';args=[member_id]
+        if query:
+            where+=' AND instr(searchfold(title),searchfold(?))>0';args.append(query[:150])
+        if platform!='all':
+            where+=' AND platform=?';args.append(platform)
+        with self.db() as db:
+            rows=db.execute('SELECT job_id,title,platform,url,thumbnail,quality,size,downloaded,mode FROM download_history WHERE '+where+
+                ' ORDER BY downloaded DESC,job_id DESC LIMIT 51 OFFSET ?',args+[offset]).fetchall()
+        return [dict(row) for row in rows[:50]],len(rows)>50
