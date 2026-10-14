@@ -3,14 +3,13 @@ let batchEntries=[],batchTimer=null,batchVersion=0;
 function resetBatch(){batchVersion++;clearTimeout(batchTimer);batchEntries=[];$('batchItems').replaceChildren();$('batchQueue').hidden=true;}
 function keepMainJob(id,url,job){
   if(batchEntries.some(entry=>entry.id===id))return;
-  if(batchEntries.length>=20)throw new Error('İşlem listesi dolu. Yeni liste için sayfayı yenile.');
   const entry={id,url,mode:job.mode||outputMode,job:{...job}};
   batchEntries.push(entry);renderBatchEntry(entry);$('batchQueue').hidden=false;
   clearTimeout(batchTimer);pollBatch(++batchVersion);
 }
 function batchText(entry){
   const job=entry.job;
-  return job.status==='queued'?'Sırada bekliyor':job.status==='inspecting'?'Bilgiler alınıyor…':job.status==='ready'?'Bir kalite seç':job.status==='downloading'?'Hazırlanıyor · '+Math.round(job.progress||0)+'%':job.status==='cancelling'?'İptal ediliyor…':job.status==='cancelled'?'İptal edildi':job.status==='error'?(job.error||'Hazırlanamadı'):job.status==='complete'?'Hazır · '+qualityLabel(job)+' · '+(job.size/1024/1024).toFixed(1)+' MB':'';
+  return job.status==='queued'?'Sırada bekliyor'+(job.position?' · '+job.position+'. sıra':''):job.status==='inspecting'?'Bilgiler alınıyor…':job.status==='ready'?'Bir kalite seç':job.status==='downloading'?Math.round(job.progress||0)+'% · '+transferDetails(job):job.status==='cancelling'?'İptal ediliyor…':job.status==='cancelled'?'İptal edildi':job.status==='error'?(job.error||'Hazırlanamadı'):job.status==='complete'?'Hazır · '+qualityLabel(job)+' · '+(job.size/1024/1024).toFixed(1)+' MB':'';
 }
 function renderBatchEntry(entry,force=false){
   if(!entry.element){entry.element=document.createElement('article');entry.element.className='batch-entry';$('batchItems').append(entry.element);}
@@ -56,26 +55,51 @@ function renderBatchEntry(entry,force=false){
     const cancel=document.createElement('button');cancel.className='quiet';cancel.type='button';cancel.textContent='İptal et';cancel.disabled=entry.sending;
     cancel.addEventListener('click',async()=>{cancel.disabled=true;try{await api('jobs/'+entry.id+'/cancel',{});entry.job.status='cancelling';renderBatchEntry(entry,true);}catch(e){entry.error=e.message;renderBatchEntry(entry,true);}});controls.append(cancel);
   }
+  if(['error','cancelled'].includes(entry.job.status)){
+    const retry=document.createElement('button');retry.type='button';retry.className='quiet';retry.textContent='Yeniden dene';retry.disabled=entry.sending;
+    retry.addEventListener('click',async()=>{if(entry.sending)return;entry.sending=true;retry.disabled=true;try{await api('jobs/'+entry.id+'/retry',{});entry.error='';entry.job.status='queued';}catch(e){entry.error=e.message;}finally{entry.sending=false;renderBatchEntry(entry,true);}});controls.append(retry);
+  }
+  if(entry.job.status==='queued'){
+    for(const [direction,label] of [[-1,'Öne al'],[1,'Geri al']]){
+      const move=document.createElement('button');move.type='button';move.className='quiet';move.textContent=label;move.setAttribute('aria-label',(entry.job.title||'Video')+' · '+label);
+      move.addEventListener('click',async()=>{move.disabled=true;try{await api('queue/move',{id:entry.id,direction});await syncQueue(batchVersion);}catch(e){entry.error=e.message;renderBatchEntry(entry,true);}finally{move.disabled=false;}});controls.append(move);
+    }
+  }
   if(entry.error){const error=document.createElement('p');error.className='hint';error.textContent=entry.error;controls.append(error);}
+}
+async function syncQueue(version){
+  const result=await api('jobs');if(version!==batchVersion)return;
+  const next=[];
+  for(const job of result.items){
+    if(job.id===jobId)continue;
+    let entry=batchEntries.find(e=>e.id===job.id);
+    if(!entry)entry={id:job.id,url:job.url,mode:job.mode||'video'};
+    entry.job=job;renderBatchEntry(entry);next.push(entry);
+  }
+  for(const old of batchEntries)if(!next.includes(old))old.element?.remove();
+  batchEntries=next;
+  batchEntries.forEach((entry,index)=>{const container=$('batchItems');if(container.children[index]!==entry.element)container.insertBefore(entry.element,container.children[index]||null);});
+  $('batchQueue').hidden=!batchEntries.length;
+  const waiting=result.items.filter(j=>j.status==='queued').length;
+  $('cancelWaiting').disabled=!waiting;
+  $('queueNotice').textContent=waiting?waiting+' video sırada bekliyor.':'İşlemlerin bu hesapta saklanır.';
 }
 async function pollBatch(version){
   if(version!==batchVersion)return;
-  const pending=batchEntries.filter(e=>!['complete','error','cancelled'].includes(e.job.status));
-  const results=await Promise.allSettled(pending.map(entry=>api('jobs/'+entry.id)));
-  if(version!==batchVersion)return;
-  results.forEach((result,index)=>{
-    const entry=pending[index];
-    const recovered=entry.networkError;
-    if(result.status==='fulfilled'){entry.job=result.value;if(recovered)entry.error='';entry.networkError=false;}
-    else{entry.error=result.reason.message;entry.networkError=true;if(result.reason.status===404){entry.job.status='error';entry.job.error=entry.error;}}
-    renderBatchEntry(entry,recovered||entry.networkError);
-  });
-  if(batchEntries.some(e=>!['complete','error','cancelled'].includes(e.job.status)))batchTimer=setTimeout(()=>pollBatch(version),1500);
+  try{await syncQueue(version);if(version!==batchVersion)return;$('queueError').textContent='';}
+  catch(e){if(version!==batchVersion)return;$('queueError').textContent=e.message+' Liste yeniden yüklenecek.';}
+  if(version===batchVersion)batchTimer=setTimeout(()=>pollBatch(version),1500);
 }
+function restoreQueue(){clearTimeout(batchTimer);pollBatch(++batchVersion);}
+$('cancelWaiting').addEventListener('click',async()=>{
+  $('cancelWaiting').disabled=true;
+  try{const result=await api('queue/cancel',{});announce(result.count+' bekleyen işlem iptal edildi.');await syncQueue(batchVersion);}
+  catch(e){$('queueError').textContent=e.message;}finally{$('cancelWaiting').disabled=false;}
+});
+$('queueRefresh').addEventListener('click',()=>restoreQueue());
 async function addQueuedLinks(urls){
   if(addingLinks)return false;
   if(!urls.length||urls.length>10||urls.some(url=>!supportedLink(url)))throw new Error('Her satıra bir desteklenen video bağlantısı ekle; bir defada en fazla 10 bağlantı.');
-  if(batchEntries.length+urls.length>20)throw new Error('Bu listede en fazla 20 işlem tutabilirsin. Yeni liste için sayfayı yenile.');
   const authToken=authVersion;
   addingLinks=true;$('batchAdd').disabled=true;$('inspectButton').disabled=true;$('batchNotice').textContent='Bağlantılar ekleniyor…';
   try{

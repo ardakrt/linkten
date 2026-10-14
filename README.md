@@ -106,3 +106,12 @@ Kalite arayüzü sadeleştirmesi: v14 sürümünde seçenekler kompakt çözün�
 
 ## Hazırlama sırasında yeni bağlantılar (v16)
 Ana bağlantı alanı hazırlama sırasında açık kalır; yeni yapıştırılan bağlantılar mevcut işi sıfırlamadan işlem listesine eklenir. Sunucudaki tek işçi sırası ve kapasite sınırları korunur. Tamamlanan/kalite bekleyen ana sonuç, başka bağlantı açılırken listeye taşınır; indirme düğmesi kaybolmaz. Geçmişten yeniden hazırlama da mevcut iş sürerken sıraya eklenebilir. İkinci inspect isteğinin reddedilmemesi ve kuyruk sınırlarının korunması için iki regresyon testi eklendi; toplam 36 test yerelde ve sunucuda geçti. Backend yedeği `/opt/backups/akis-link-queue-20261014-232027`.
+# Kalıcı kuyruk ve servis sağlığı (v17)
+
+- İşlemler özel `jobs.sqlite3` kaydına yazılır. Giriş/sayfa yenilemede hesaba ait liste geri gelir; servis başlangıcında yarım kalan işler aynı kalite/tür ile sıraya döner. Tamamlanan dosyalar mevcut bir saatlik süre boyunca kullanılabilir.
+- Geçici ağ/zaman aşımı/5xx hatalarında en fazla iki otomatik yeniden deneme; erişim engeli ve oturum hataları otomatik tekrarlanmaz. Hatalı/iptal işlemler tek düğmeyle tekrar başlatılır; seçilmiş MP4/MP3 kalitesi korunur.
+- Gerçek yt-dlp aktarım verisinden hız, yaklaşık kalan süre, aktarılmış boyut ve indirme/birleştirme/dönüştürme/kontrol aşaması gösterilir. Birleştirme süresi için yapay geri sayım yapılmaz.
+- Bekleyenleri iptal, yalnızca sahibinin henüz başlamamış işlerine uygulanır. Öne/geri taşıma başka üyelerin sıra konumlarını değiştirmez.
+- Yönetimde gerçek disk alanı, kuyruk/kapasite, çalışan işçi, aktif işler ve platformlara göre hata oranı/ortalama hazırlama süresi; görünür sekmede 15 saniyede bir yenilenir.
+- Bildirim izni veya tarayıcı bildirimi eklenmedi.
+
