@@ -24,7 +24,8 @@ def estimate_sizes(info,qualities):
     return {'video':result,'audio':{str(rate):round(seconds*rate*1000/8) if seconds else None for rate in AUDIO_RATES}}
 
 def output_options(directory,quality,mode,rate):
-    common=['--newline','--progress','--no-colors','--limit-rate',rate,'--concurrent-fragments','4']
+    template='download:AKIS_PROGRESS {"format":%(info.format_id)j,"progress":{"downloaded_bytes":%(progress.downloaded_bytes|0)s,"total_bytes":%(progress.total_bytes|0)s,"total_bytes_estimate":%(progress.total_bytes_estimate|0)s,"speed":%(progress.speed|0)s}}'
+    common=['--newline','--progress','--progress-template',template,'--no-colors','--limit-rate',rate,'--concurrent-fragments','4']
     if mode=='audio':
         return common+['-f','ba/b','-x','--audio-format','mp3','--audio-quality',str(quality)+'K','-o',str(directory/'video.%(ext)s')]
     fmt=('bv*+ba/b' if quality=='best' else f'bv*[height<={quality}][ext=mp4]+ba[ext=m4a]/b[height<={quality}][ext=mp4]/bv*[height<={quality}]+ba/b[height<={quality}]/b')

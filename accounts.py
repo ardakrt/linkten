@@ -109,7 +109,11 @@ class Accounts:
                 FROM members m ORDER BY traffic_bytes DESC,email''')]
             errors=[dict(row) for row in db.execute('''SELECT m.email,j.platform,j.error,j.created
                 FROM job_metrics j JOIN members m ON m.id=j.member_id WHERE j.status='error' ORDER BY j.created DESC LIMIT 15''')]
-        return dict(totals=totals,users=users,errors=errors)
+            platforms=[dict(row) for row in db.execute('''SELECT platform,COUNT(*) AS jobs,
+                SUM(status='complete') AS completed,SUM(status='error') AS errors,
+                AVG(CASE WHEN status='complete' THEN elapsed END) AS average_seconds
+                FROM job_metrics GROUP BY platform ORDER BY platform''')]
+        return dict(totals=totals,users=users,errors=errors,platforms=platforms)
 
     def limited(self, operation, identity, maximum, seconds):
         key = hashlib.sha256((operation + ':' + identity).encode()).hexdigest()

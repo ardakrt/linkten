@@ -38,6 +38,19 @@ async function loadStats(){
     $('statDownloads').textContent=data.totals.downloads.toLocaleString('tr-TR');$('statTraffic').textContent=bytes(data.totals.traffic_bytes);$('statPrepared').textContent=bytes(data.totals.prepared_bytes);$('statErrors').textContent=data.totals.errors.toLocaleString('tr-TR');
     $('usageUsers').replaceChildren(...data.users.map(user=>{const tr=document.createElement('tr');for(const [index,value] of [user.email,user.downloads,bytes(user.traffic_bytes),user.errors].entries()){const cell=document.createElement('td');cell.textContent=value;cell.dataset.label=['E-posta','Dosya','Trafik','Hata'][index];tr.append(cell);}return tr;}));
     $('usageErrors').replaceChildren(...(data.errors.length?data.errors:[null]).map(error=>{const li=document.createElement('li');if(!error){li.textContent='Kayıtlı hata yok.';return li;}const title=document.createElement('strong');title.textContent=error.platform+' · '+error.email;const detail=document.createElement('p');detail.textContent=error.error||'İşlem tamamlanamadı.';const stamp=document.createElement('time');stamp.textContent=date(error.created);stamp.dateTime=new Date(error.created*1000).toISOString();li.append(title,detail,stamp);return li;}));
+    const health=data.health;
+    $('healthStatus').textContent=!health.worker_alive?'Hazırlama servisi yanıt vermiyor.':health.status==='low_disk'?'Disk alanı azalıyor. Yeni işlemler için en az 3 GB boş alan gerekli.':'Hazırlama servisi çalışıyor.';
+    $('healthDisk').textContent=Math.round(100*health.disk_used/health.disk_total)+'%';$('healthFree').textContent=bytes(health.disk_free);
+    $('healthQueue').textContent=health.queue+' / '+health.capacity;$('healthActive').textContent=health.active+' / '+health.ready;
+    $('healthChecked').textContent='Son kontrol: '+date(health.checked)+' · 15 saniyede bir güncellenir.';
+    $('healthPlatforms').replaceChildren(...data.platforms.map(platform=>{
+      const tr=document.createElement('tr'),finished=platform.completed+platform.errors;
+      const seconds=platform.average_seconds;
+      const elapsed=seconds==null?'Henüz ölçüm yok':seconds<60?Math.round(seconds)+' sn':Math.floor(seconds/60)+' dk '+Math.round(seconds%60)+' sn';
+      for(const [i,value] of [platform.platform,platform.completed,finished?(100*platform.errors/finished).toFixed(1)+'%':'—',elapsed].entries()){
+        const td=document.createElement('td');td.textContent=value;td.dataset.label=['Platform','Hazır dosya','Hata oranı','Ortalama süre'][i];tr.append(td);
+      }return tr;
+    }));
   }catch(error){$('statsNotice').textContent=error.message;}
 }
 async function load(){await Promise.all([api().then(data=>{members=data.members;render();}),loadStats()]);}
@@ -60,3 +73,4 @@ $('createForm').addEventListener('submit',async event=>{
 $('search').addEventListener('input',render);$('filter').addEventListener('change',render);
 $('refresh').addEventListener('click',async()=>{if(busy)return;$('refresh').disabled=true;try{await load();notice();}catch(error){notice(error.message,true);}finally{$('refresh').disabled=false;}});
 load().catch(error=>{$('loading').hidden=true;notice(error.message,true);});
+setInterval(()=>{if(!document.hidden)loadStats();},15000);

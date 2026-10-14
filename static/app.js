@@ -29,7 +29,7 @@ function setActive(value) {
   active=value; $('cancelButton').hidden=!value; $('cancelButton').disabled=!jobId; $('result').setAttribute('aria-busy',String(value)); $('inspectButton').disabled=addingLinks; $('url').disabled=false; $('qualitySettings').disabled=value;
   $('inspectButton').firstChild.textContent=value?'Sıraya ekle ':'Kaliteleri bul ';
 }
-function reset() { generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; jobQuality=null; readyForSelection=false; setActive(false); $('qualitySettings').hidden=true; $('result').hidden=true; announce(''); }
+function reset() { generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false); $('qualitySettings').hidden=true; $('result').hidden=true;$('retryButton').hidden=true;announce(''); }
 function showAuth(authenticated) {
   authVersion++;
   document.body.classList.toggle('authenticated', authenticated);
@@ -38,6 +38,7 @@ function showAuth(authenticated) {
   historyVersion++; historyLoading=false; $('historyList').replaceChildren();
   if(!authenticated&&typeof resetBatch==='function')resetBatch();
   if(!authenticated){reset(); $('email').focus();}
+  else if(typeof restoreQueue==='function')restoreQueue();
 }
 function sizeLabel(value){return value?'≈ '+(value/1024/1024).toFixed(1)+' MB':'Boyut bilinmiyor';}
 function qualityLabel(item){return item.mode==='audio'?'MP3 · '+item.quality+' kbps':item.quality==='best'?'Kaynak kalitesi':item.quality+'p';}
@@ -130,6 +131,7 @@ async function start(){
   }
   if(jobId&&currentJob){try{keepMainJob(jobId,currentUrl,currentJob);}catch(e){message(e.message);return;}}
   currentJob=null;currentUrl=url;
+  $('retryButton').hidden=true;$('transferDetails').textContent='';
   const token=++generation;jobId=null; message(); clearTimeout(timer); setActive(true);
   jobQuality=null; readyForSelection=false; $('qualitySettings').hidden=true;
   $('result').hidden=false; $('video').hidden=true; $('completed').hidden=true; $('busy').hidden=false;
@@ -138,11 +140,21 @@ async function start(){
   catch(e){if(token===generation){message(e.message);$('busy').hidden=true;setActive(false);announce('Video hazırlanamadı.');}}
 }
 function duration(seconds){if(!seconds)return '';const total=Math.round(seconds);return `${Math.floor(total/60)} dk ${total%60} sn`;}
+function transferDetails(job){
+  const phase={download:'İndiriliyor',merge:'Ses ve video birleştiriliyor',convert:'Ses dosyası dönüştürülüyor',verify:'Dosya kontrol ediliyor',retry:'Bağlantı kesildi · otomatik yeniden deneniyor'}[job.phase];
+  const parts=phase?[phase]:[];
+  if(job.downloaded_bytes)parts.push((job.downloaded_bytes/1024/1024).toFixed(1)+(job.total_bytes?' / '+(job.total_bytes/1024/1024).toFixed(1):'')+' MB');
+  if(job.speed)parts.push((job.speed/1024/1024).toFixed(1)+' MB/sn');
+  if(job.eta&&job.phase==='download')parts.push('yaklaşık '+duration(job.eta)+' kaldı');
+  return parts.join(' · ');
+}
 async function poll(token){
   if(token!==generation||!jobId)return;
   try {
     const job=await api('jobs/'+jobId); if(token!==generation)return;
     currentJob=job;
+    $('retryButton').hidden=!['error','cancelled'].includes(job.status);
+    $('transferDetails').textContent=transferDetails(job);
     if(job.title){
       $('video').hidden=false; $('title').textContent=job.title; $('platform').textContent=job.platform; $('duration').textContent=duration(job.duration);
       if(job.thumbnail&&/^https:\/\//.test(job.thumbnail)){if($('thumbnail').getAttribute('src')!==job.thumbnail)$('thumbnail').src=job.thumbnail;$('thumbnail').hidden=false;}else{$('thumbnail').hidden=true;}
@@ -237,4 +249,9 @@ $('cancelButton').addEventListener('click',async()=>{
   if(!jobId)return;const current=jobId,token=generation;$('cancelButton').disabled=true;
   try{await api('jobs/'+current+'/cancel',{});if(token!==generation)return;clearTimeout(timer);poll(token);}
   catch(e){if(token===generation){message(e.message);$('cancelButton').disabled=false;}}
+});
+$('retryButton').addEventListener('click',async()=>{
+  if(!jobId)return;const token=generation;$('retryButton').disabled=true;
+  try{await api('jobs/'+jobId+'/retry',{});if(token!==generation)return;message();setActive(true);$('retryButton').hidden=true;$('busy').hidden=false;poll(token);}
+  catch(e){if(token===generation)message(e.message);}finally{$('retryButton').disabled=false;}
 });

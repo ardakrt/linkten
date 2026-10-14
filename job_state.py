@@ -1,0 +1,88 @@
+"""Private snapshots and a single-worker queue, with owner-scoped ordering."""
+import json
+import queue
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+
+class JobState:
+    def __init__(self, path):
+        self.path = str(path)
+        with self.db() as db:
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute('CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+        Path(self.path).chmod(0o600)
+
+    @contextmanager
+    def db(self):
+        db=sqlite3.connect(self.path,timeout=10)
+        try:
+            with db:yield db
+        finally:db.close()
+
+    def save(self, job):
+        if not job.get('id') or not job.get('owner'):
+            return
+        body = json.dumps({k: v for k, v in job.items() if k != '_started'})
+        with self.db() as db:
+            db.execute('INSERT OR REPLACE INTO snapshots VALUES (?,?)', (job['id'], body))
+
+    def delete(self, key):
+        with self.db() as db:
+            db.execute('DELETE FROM snapshots WHERE id=?', (key,))
+
+    def load(self):
+        with self.db() as db:
+            return [json.loads(row[0]) for row in db.execute('SELECT body FROM snapshots')]
+
+
+class JobQueue(queue.Queue):
+    def __init__(self, jobs, state, maximum=12):
+        super().__init__(maximum)
+        self.jobs, self.state = jobs, state
+
+    def _put(self, item):
+        key, action = item
+        job = self.jobs[key]
+        job.update(_action=action, _order=time.time_ns())
+        self.state.save(job)
+        super()._put(item)
+
+    def pending(self):
+        with self.mutex:
+            return list(self.queue)
+
+    def discard(self, key):
+        with self.mutex:
+            items = [item for item in self.queue if item[0] == key]
+            for item in items:
+                self.queue.remove(item)
+            self.unfinished_tasks -= len(items)
+            self.not_full.notify_all()
+            if not self.unfinished_tasks:
+                self.all_tasks_done.notify_all()
+
+    def move(self, key, owner, direction):
+        # Exchange only this owner's slots; other owners keep their positions.
+        with self.mutex:
+            items = list(self.queue)
+            slots = [i for i, item in enumerate(items) if self.jobs[item[0]]['owner'] == owner]
+            selected = next((i for i in slots if items[i][0] == key), None)
+            if selected is None:
+                raise ValueError('İşlem başlamış olabilir. Listeyi yenile.')
+            target = slots.index(selected) + direction
+            if not 0 <= target < len(slots):
+                return
+            other = slots[target]
+            a, b = self.jobs[items[selected][0]], self.jobs[items[other][0]]
+            a['_order'], b['_order'] = b['_order'], a['_order']
+            items[selected], items[other] = items[other], items[selected]
+            # Commit both snapshots together so a restart cannot undo half a move.
+            with self.state.db() as db:
+                for job in (a, b):
+                    db.execute('INSERT OR REPLACE INTO snapshots VALUES (?,?)',
+                               (job['id'], json.dumps({k:v for k,v in job.items() if k!='_started'})))
+            self.queue.clear()
+            self.queue.extend(items)

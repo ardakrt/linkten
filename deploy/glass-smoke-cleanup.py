@@ -8,6 +8,11 @@ with store.db() as db:
     member=db.execute('SELECT email FROM members WHERE id=?',(uid,)).fetchone()
     assert member and member['email'].startswith('glass-smoke-') and member['email'].endswith('@example.invalid')
     keys=[row[0] for row in db.execute('SELECT job_id FROM job_metrics WHERE member_id=?',(uid,))]
+if Path('/var/lib/video-downloader/jobs.sqlite3').is_file():
+    from job_state import JobState
+    state=JobState('/var/lib/video-downloader/jobs.sqlite3')
+    keys=list(set(keys)|{job['id'] for job in state.load() if job['owner']=='member:'+uid})
+    for key in keys:state.delete(key)
 for key in keys:
     assert re.fullmatch('[a-f0-9]{32}',key)
     path=(Path('/var/lib/video-downloader')/key).resolve()

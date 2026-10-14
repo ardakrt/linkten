@@ -11,6 +11,8 @@ from unittest.mock import patch, MagicMock
 from accounts import Accounts
 from media import estimate_sizes, output_options
 from traffic_meter import consume
+from job_state import JobState, JobQueue
+from progress_info import update_progress
 
 
 class MediaTests(unittest.TestCase):
@@ -48,7 +50,7 @@ class FeatureTests(unittest.TestCase):
         self.uid=self.store.create('features@example.com','feature-test-password',True)
         self.other=self.store.create('elsewhere@example.com','feature-test-password',True)
         self.ids=[];self.addCleanup(lambda:[self.module.jobs.pop(key,None) for key in self.ids])
-        for attr,value in [('accounts',self.store),('DATA',self.root),('NGINX_ACCEL',False)]:
+        for attr,value in [('accounts',self.store),('DATA',self.root),('NGINX_ACCEL',False),('state',JobState(self.root/'jobs.sqlite3'))]:
             handle=patch.object(self.module,attr,value);handle.start();self.addCleanup(handle.stop)
         self.auth=patch.object(self.store,'authenticate',return_value={'id':self.uid,'remember':False}).start()
         self.enqueue=patch.object(self.module.work,'put_nowait').start()
@@ -77,6 +79,94 @@ class FeatureTests(unittest.TestCase):
         with patch.object(self.module,'NGINX_ACCEL',True):
             response=self.client.get('/indir/api/jobs/'+key+'/file')
             self.assertEqual(response.headers['X-Accel-Redirect'],'/_video_files/'+key+'/video.mp3')
+
+    def test_retry_preserves_selected_format_and_is_private(self):
+        key,job=self.job('error');job.update(mode='audio',quality=192,cancel_requested=True)
+        self.auth.return_value={'id':self.other,'remember':False}
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/retry',json={}).status_code,404)
+        self.auth.return_value={'id':self.uid,'remember':False}
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/retry',json={}).status_code,202)
+        self.assertEqual(job['requested_quality'],192);self.assertEqual(job['mode'],'audio')
+        self.assertTrue(job['auto_prepare']);self.assertFalse(job['cancel_requested'])
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/retry',json={}).status_code,409)
+
+    def test_audio_retry_reinspects_without_changing_bitrate_to_video_height(self):
+        key,job=self.job('queued');job.update(mode='audio',quality=192,requested_quality=192,auto_prepare=True)
+        def extract(args,directory,*rest):
+            if '--dump-single-json' in args:
+                return json.dumps(dict(title='Audio',duration=5,formats=[dict(height=720,vcodec='avc1',acodec='aac')]))
+            self.assertEqual(args[args.index('--audio-quality')+1],'192K')
+            (directory/'video.mp3').write_bytes(b'ID3-test');return ''
+        with patch.object(self.module,'run_process',side_effect=extract),patch.object(self.module.subprocess,'run') as probe:
+            probe.return_value.stdout='5.0';self.module.process(key,'inspect')
+        self.assertEqual(job['status'],'complete');self.assertEqual(job['quality'],192)
+
+    def test_queue_listing_and_bulk_cancel_are_owner_scoped(self):
+        first,a=self.job('queued','a');second,b=self.job('queued','b');third,c=self.job('downloading','c')
+        b['owner']='member:'+self.other
+        work=JobQueue(self.module.jobs,self.module.state)
+        with patch.object(self.module,'work',work):
+            work.put((first,'inspect'));work.put((second,'inspect'))
+            result=self.client.get('/indir/api/jobs').json
+            self.assertEqual({j['id'] for j in result['items']},{first,third})
+            self.assertNotIn('owner',result['items'][0]);self.assertNotIn('_action',result['items'][0])
+            self.assertEqual(self.client.post('/indir/api/queue/cancel',json={}).json['count'],1)
+            self.assertEqual(a['status'],'cancelled');self.assertEqual(b['status'],'queued');self.assertEqual(c['status'],'downloading')
+            self.assertEqual(work.pending(),[(second,'inspect')])
+
+    def test_restart_restores_pending_ready_and_finished_jobs(self):
+        first,a=self.job('downloading','a');second,b=self.job('ready','b');third,c=self.job('complete','c')
+        folder=self.root/third;folder.mkdir();(folder/'video.mp4').write_bytes(b'test')
+        a['_action']='download';a['progress']=55
+        for job in (a,b,c):self.module.state.save(job)
+        for key in (first,second,third):self.module.jobs.pop(key)
+        work=JobQueue(self.module.jobs,self.module.state)
+        with patch.object(self.module,'work',work):
+            self.module.restore_jobs()
+            self.assertEqual(work.pending(),[(first,'download')])
+            self.assertEqual(self.module.jobs[first]['status'],'queued')
+            self.assertEqual(self.module.jobs[second]['status'],'ready')
+            self.assertEqual(self.module.jobs[third]['status'],'complete')
+
+    def test_reorder_preserves_other_members_slots_and_survives_restart(self):
+        first,a=self.job('queued','a');second,b=self.job('queued','b');third,c=self.job('queued','c')
+        b['owner']='member:'+self.other
+        work=JobQueue(self.module.jobs,self.module.state)
+        with patch.object(self.module,'work',work):
+            for key in (first,second,third):work.put((key,'inspect'))
+            self.assertEqual(self.client.post('/indir/api/queue/move',json={'id':third,'direction':-1}).status_code,200)
+            self.assertEqual([i[0] for i in work.pending()],[third,second,first])
+            saved=sorted(self.module.state.load(),key=lambda j:j['_order'])
+            self.assertEqual([j['id'] for j in saved],[third,second,first])
+            self.assertEqual(self.client.post('/indir/api/queue/move',json={'id':second,'direction':-1}).status_code,404)
+
+    def test_transient_retry_is_bounded_and_success_is_retained(self):
+        key,job=self.job('queued')
+        work=MagicMock();work.get.side_effect=[(key,'inspect'),SystemExit()]
+        def process(*args):
+            if process.calls<2:
+                process.calls+=1;raise self.module.TransientError('timeout')
+            job['status']='ready'
+        process.calls=0
+        with patch.object(self.module,'work',work),patch.object(self.module,'process',side_effect=process),patch.object(self.module.time,'sleep'):
+            with self.assertRaises(SystemExit):self.module.worker()
+        self.assertEqual(process.calls,2);self.assertEqual(job['status'],'ready');self.assertEqual(job['retry_count'],2)
+        work.task_done.assert_called_once()
+
+    def test_access_errors_are_not_automatically_retried(self):
+        key,job=self.job('queued');work=MagicMock();work.get.side_effect=[(key,'inspect'),SystemExit()]
+        with patch.object(self.module,'work',work),patch.object(self.module,'process',side_effect=ValueError('Platform erişimi engelledi.')) as process:
+            with self.assertRaises(SystemExit):self.module.worker()
+        process.assert_called_once();self.assertEqual(job['status'],'error')
+
+    def test_progress_combines_streams_and_reports_postprocessing(self):
+        job=dict(mode='video',quality=720,estimates={'video':{'720':2000}},progress=0)
+        for fmt,amount in [('video',1000),('audio',500)]:
+            update_progress(job,'AKIS_PROGRESS '+json.dumps({'format':fmt,'progress':dict(downloaded_bytes=amount,total_bytes=1000,speed=100)}))
+        self.assertEqual(job['downloaded_bytes'],1500);self.assertEqual(job['total_bytes'],2000)
+        self.assertEqual(job['eta'],5);self.assertAlmostEqual(job['progress'],71.25)
+        update_progress(job,'[Merger] Merging formats')
+        self.assertEqual(job['phase'],'merge');self.assertIsNone(job['speed']);self.assertGreater(job['progress'],95)
 
     def test_invalid_audio_rate_and_no_audio_are_rejected(self):
         key,job=self.job()
