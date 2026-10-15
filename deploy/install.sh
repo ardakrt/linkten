@@ -5,9 +5,9 @@ id videodl >/dev/null 2>&1 || sudo useradd --system --home-dir /var/lib/video-do
 sudo install -d -o opc -g opc /opt/video-downloader /opt/video-downloader/bin
 sudo install -d -o videodl -g videodl -m 700 /var/lib/video-downloader
 tar -xf /home/opc/video-downloader-source.tar -C /opt/video-downloader
-python3 -m venv /opt/video-downloader/.venv
-/opt/video-downloader/.venv/bin/pip install --disable-pip-version-check -r /opt/video-downloader/requirements.txt
 sudo dnf -y install python3.11
+python3.11 -m venv /opt/video-downloader/.venv
+/opt/video-downloader/.venv/bin/pip install --disable-pip-version-check -r /opt/video-downloader/requirements.txt
 python3.11 -m venv /opt/video-downloader/yt-runtime
 /opt/video-downloader/yt-runtime/bin/pip install --disable-pip-version-check -r /opt/video-downloader/requirements-extractor.txt
 curl -fL --retry 2 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64 -o /opt/video-downloader/bin/yt-dlp

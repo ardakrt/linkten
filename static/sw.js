@@ -1,5 +1,5 @@
-const CACHE='akis-shell-v18';
-const SHELL=['/indir/','/indir/static/style.css?v=18','/indir/static/app.js?v=18','/indir/static/extras.js?v=18','/indir/static/akis.svg?v=18'];
+const CACHE='akis-shell-v27';
+const SHELL=['/indir/static/theme.js?v=27','/indir/','/indir/static/style.css?v=27','/indir/static/settings.js?v=27','/indir/static/app.js?v=27','/indir/static/extras.js?v=27','/indir/static/akis.svg?v=27'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('akis-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',event=>{

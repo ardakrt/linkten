@@ -30,6 +30,7 @@ def write(path,body,mode=0o644):
 def copy(source,target):
     backup(target);target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
     target.chmod(0o644);os.chown(target,0,0)
+    run('/usr/sbin/restorecon','-F',str(target))
 
 def prepare():
     if not RUNTIME.exists():run('/usr/bin/python3.11','-m','venv',str(RUNTIME))
@@ -39,18 +40,10 @@ def prepare():
     # Test code with fresh temporary databases and without any production environment file.
     run(str(RUNTIME/'bin/python'),'-m','unittest','discover','-s','tests','-p','test_security.py','-q',cwd=SOURCE)
 
-def apply():
-    if hashlib.sha256((APP/'app.py').read_bytes()).hexdigest()!='f591599e4a9c6b376ac2f47755451f08976346d3b5374d0dd84a2f47be6a84bf':
-        raise RuntimeError('Production code changed since audit; refusing overwrite.')
-    BACKUP.mkdir(mode=0o700,parents=True,exist_ok=True);BACKUP.chmod(0o700)
-    for file in ('members.sqlite3','jobs.sqlite3'):
-        with sqlite3.connect('/var/lib/video-downloader/'+file) as src,sqlite3.connect(str(BACKUP/file)) as dst:src.backup(dst)
-    if run('/usr/bin/getent','passwd','jellypanel-web',capture_output=True).stdout:
-        pass
-
 def deploy():
+    write(Path('/etc/tmpfiles.d/akis-security-backup.conf'),'d /opt/backups/akis-security-20261015 0700 root root 7d -\n')
     # Existing work is persisted. Brief restart resumes it using the authorization checks.
-    for name in ('app.py','accounts.py','job_state.py','extractor_worker.py','network_guard.py'):
+    for name in ('app.py','accounts.py','job_state.py','extractor_worker.py','network_guard.py','requirements.txt'):
         copy(SOURCE/name,APP/name)
     for name in ('index.html','app.js','sw.js'):
         copy(SOURCE/'static'/name,APP/'static'/name)
@@ -124,12 +117,38 @@ WantedBy=multi-user.target
     run('/usr/bin/systemctl','is-active','video-downloader.service','dashboard.service','jellypanel-admin.service')
 
 
+def rollback():
+    # Restore code/config only: never roll back live membership/session databases.
+    for root in ('opt/video-downloader','etc/nginx/conf.d'):
+        directory=BACKUP/root
+        if directory.exists():
+            for file in directory.rglob('*'):
+                if file.is_file():shutil.copy2(file,Path('/')/file.relative_to(BACKUP))
+    for file in ('/etc/systemd/system/video-downloader.service.d/security.conf','/etc/systemd/system/dashboard.service.d/security.conf'):
+        path=Path(file)
+        if (BACKUP/file.lstrip('/')).exists():shutil.copy2(BACKUP/file.lstrip('/'),path)
+        else:path.unlink(missing_ok=True)
+    # New optional session columns remain in place. Keep the old INSERT compatible
+    # without deleting any current user/session data or reversing schema migrations.
+    accounts_file=APP/'accounts.py'
+    body=accounts_file.read_text().replace('INSERT INTO browser_sessions VALUES (?,?,?,?,?)',
+        'INSERT INTO browser_sessions(token_hash,member_id,remember,expires,created) VALUES (?,?,?,?,?)')
+    accounts_file.write_text(body)
+    run('/usr/bin/systemctl','daemon-reload')
+    run('/usr/bin/systemctl','restart','video-downloader.service','dashboard.service')
+    run('/usr/sbin/nginx','-t');run('/usr/bin/systemctl','reload','nginx.service')
+    subprocess.run(['/usr/bin/systemctl','disable','--now','jellypanel-admin.service','akis-egress.service'])
+    subprocess.run(['/usr/sbin/nft','delete','table','inet','akis_egress'])
+
+
 if __name__=='__main__':
     if sys.argv[1]=='prepare':prepare()
+    elif sys.argv[1]=='rollback':rollback()
     elif sys.argv[1]=='apply':
         # Validate and back up before replacing anything.
         if hashlib.sha256((APP/'app.py').read_bytes()).hexdigest()!='f591599e4a9c6b376ac2f47755451f08976346d3b5374d0dd84a2f47be6a84bf':raise RuntimeError('Production changed')
         BACKUP.mkdir(mode=0o700,parents=True,exist_ok=True)
         for file in ('members.sqlite3','jobs.sqlite3'):
             with sqlite3.connect('/var/lib/video-downloader/'+file) as src,sqlite3.connect(str(BACKUP/file)) as dst:src.backup(dst)
+            (BACKUP/file).chmod(0o600)
         deploy()
