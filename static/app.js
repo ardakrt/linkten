@@ -1,4 +1,18 @@
 const $ = id => document.getElementById(id);
+function closeAccountMenu(restoreFocus=false){
+  $('accountMenuToggle').setAttribute('aria-expanded','false');
+  $('accountNav').classList.remove('is-open');
+  if(restoreFocus)$('accountMenuToggle').focus();
+}
+$('accountMenuToggle').addEventListener('click',()=>{
+  const open=$('accountMenuToggle').getAttribute('aria-expanded')!=='true';
+  $('accountMenuToggle').setAttribute('aria-expanded',String(open));
+  $('accountNav').classList.toggle('is-open',open);
+});
+$('accountNav').addEventListener('click',event=>{if(event.target.closest('button'))closeAccountMenu();});
+document.addEventListener('click',event=>{if(!event.target.closest('.account-controls'))closeAccountMenu();});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('accountMenuToggle').getAttribute('aria-expanded')==='true'){closeAccountMenu(true);event.preventDefault();}});
+window.matchMedia('(max-width:740px)').addEventListener('change',()=>closeAccountMenu());
 let jobId = null, timer = null, inputTimer = null, active = false, generation = 0;
 let jobQuality = null, registering = false, readyForSelection = false;
 let historyVersion=0, historyOffset=0, historyLoading=false;
@@ -27,10 +41,13 @@ function setProgress(value=null) {
 }
 function setActive(value) {
   active=value; $('cancelButton').hidden=!value; $('cancelButton').disabled=!jobId; $('result').setAttribute('aria-busy',String(value)); $('inspectButton').disabled=addingLinks; $('url').disabled=false; $('qualitySettings').disabled=value;
-  $('inspectButton').firstChild.textContent=value?'Sıraya ekle ':'Kaliteleri bul ';
+  $('inspectButton').firstChild.textContent='Kaliteleri bul ';
 }
 function reset() { generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false); $('qualitySettings').hidden=true; $('result').hidden=true;$('retryButton').hidden=true;announce(''); }
 function showAuth(authenticated) {
+  closeAccountMenu();$('accountMenuToggle').hidden=!authenticated;
+  if(typeof clearProfile==='function')clearProfile();
+  resetSessionConfirmation();
   authVersion++;
   document.body.classList.toggle('authenticated', authenticated);
   $('login').hidden=authenticated; $('panel').hidden=!authenticated; $('logout').hidden=!authenticated;
@@ -118,19 +135,26 @@ $('url').addEventListener('input',()=>{
   if(supportedLink(value))inputTimer=setTimeout(start,400);
 });
 $('linkForm').addEventListener('submit',event=>{event.preventDefault();clearTimeout(inputTimer);start();});
+$('pasteButton').addEventListener('click',async()=>{
+  const button=$('pasteButton');button.disabled=true;
+  try{
+    if(!navigator.clipboard?.readText)throw new Error('clipboard-unavailable');
+    const text=(await navigator.clipboard.readText()).trim();
+    if($('panel').hidden)return;
+    if(!text){message('Panoda bir bağlantı yok. Önce video bağlantısını kopyala.');$('url').focus();return;}
+    $('url').value=text;$('url').focus();
+    $('url').dispatchEvent(new Event('input',{bubbles:true}));
+  }catch{
+    if(!$('panel').hidden){message('Panoya erişilemedi. Bağlantı alanına basılı tutarak veya Ctrl+V ile yapıştırabilirsin.');$('url').focus();}
+  }finally{button.disabled=false;}
+});
 async function start(){
   if(addingLinks)return;
   const url=$('url').value.trim(); if(!url)return;
   if(active){
-    const authToken=authVersion;message();
-    try{
-      const added=await addQueuedLinks([url]);if(authToken!==authVersion||!added)return;
-      if($('url').value.trim()===url)$('url').value='';
-      else if(supportedLink($('url').value.trim())){clearTimeout(inputTimer);inputTimer=setTimeout(start,400);}
-    }catch(e){if(authToken===authVersion)message(e.message);}
+    message('Mevcut video hazırlanıyor. Lütfen tamamlanmasını bekle veya iptal et.');
     return;
   }
-  if(jobId&&currentJob){try{keepMainJob(jobId,currentUrl,currentJob);}catch(e){message(e.message);return;}}
   currentJob=null;currentUrl=url;
   $('retryButton').hidden=true;$('transferDetails').textContent='';
   const token=++generation;jobId=null; message(); clearTimeout(timer); setActive(true);
@@ -275,11 +299,19 @@ async function loadSessions(){
 $('sessionsButton').addEventListener('click',()=>{
   if(!$('sessionsPanel').hidden){$('sessionsBack').click();return;}
   $('history').hidden=true;$('historyButton').setAttribute('aria-expanded','false');$('panel').hidden=true;
-  $('sessionsPanel').hidden=false;$('sessionsButton').setAttribute('aria-expanded','true');$('sessionsTitle').focus();loadSessions();
+  resetSessionConfirmation();$('sessionsPanel').hidden=false;$('sessionsButton').setAttribute('aria-expanded','true');$('sessionsTitle').focus();loadSessions();
 });
 $('sessionsBack').addEventListener('click',()=>{sessionsVersion++;$('sessionsPanel').hidden=true;$('sessionsButton').setAttribute('aria-expanded','false');$('panel').hidden=false;$('sessionsButton').focus();});
+function resetSessionConfirmation(){
+  $('logoutAllQuestion').hidden=true;$('logoutAllCancel').hidden=true;
+  $('logoutAll').textContent='Tüm cihazlardan çıkış yap';
+}
+$('logoutAllCancel').addEventListener('click',()=>{resetSessionConfirmation();$('logoutAll').focus();});
 $('logoutAll').addEventListener('click',async()=>{
-  if(!window.confirm('Bu cihaz dahil tüm açık oturumların kapatılsın mı?'))return;
+  if($('logoutAllQuestion').hidden){
+    $('logoutAllQuestion').hidden=false;$('logoutAllCancel').hidden=false;
+    $('logoutAll').textContent='Evet, tüm cihazlardan çıkış yap';return;
+  }
   $('logoutAll').disabled=true;
   try{await api('sessions/revoke',{id:'all'});showAuth(false);}catch(e){$('sessionsNotice').textContent=e.message;}
   finally{$('logoutAll').disabled=false;}

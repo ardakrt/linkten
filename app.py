@@ -138,8 +138,15 @@ def job_expired(job, now=None):
 
 
 def owner_bytes(owner):
-    return sum(p.stat().st_size for j in jobs.values() if j['owner']==owner
-               for p in (DATA/j['id']).glob('*') if p.is_file())
+    total=0
+    for job in jobs.values():
+        if job['owner']!=owner:continue
+        for path in (DATA/job['id']).glob('*'):
+            try:
+                if path.is_file():total+=path.stat().st_size
+            except FileNotFoundError:
+                pass  # A finished cancellation can remove files during a scan.
+    return total
 
 
 def admit_work(owner, amount=1):
@@ -428,7 +435,12 @@ def access():
         if not isinstance(request.get_json(silent=True), dict):
             return jsonify(error='Geçersiz istek.'), 400
     if request.path.startswith(BASE + '/api/'):
-        g.video_user = accounts.authenticate(request.cookies.get(COOKIE))
+        g.shortcut_request = request.path.startswith(BASE + '/api/shortcut/')
+        if g.shortcut_request:
+            authorization = request.headers.get('Authorization','')
+            g.video_user = accounts.authenticate_shortcut(authorization[7:] if authorization.startswith('Bearer ') else '')
+        else:
+            g.video_user = accounts.authenticate(request.cookies.get(COOKIE))
         # Never accept the old shared-password session as membership authorization.
         session['authenticated'] = bool(g.video_user)
         if g.video_user:
@@ -540,6 +552,24 @@ def logout():
 @app.get(BASE + '/api/sessions')
 def sessions():
     return jsonify(items=accounts.sessions(g.video_user['id'],request.cookies.get(COOKIE,'')))
+
+
+@app.route(BASE + '/api/profile', methods=['GET','POST'])
+def profile_settings():
+    member_id = g.video_user['id']
+    if request.method == 'GET':
+        return jsonify(profile=accounts.profile(member_id))
+    if accounts.limited('profile-update', member_id, 15, 300):
+        return jsonify(error='Çok fazla ayar değişikliği. 5 dakika sonra tekrar dene.'),429
+    if not login_slots.acquire(blocking=False):
+        return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'),429
+    try:
+        profile = accounts.update_profile(member_id,request.cookies.get(COOKIE,''),request.get_json())
+    except ValueError as error:
+        return jsonify(error=str(error)),400
+    finally:
+        login_slots.release()
+    return jsonify(ok=True,profile=profile)
 
 
 @app.post(BASE + '/api/sessions/revoke')
@@ -872,14 +902,73 @@ def file(job_id):
                          download_name=title + '.'+ext, mimetype=mime, conditional=True)
 
 
+@app.route(BASE + '/api/shortcut-key', methods=['GET','POST'])
+def shortcut_key():
+    member_id = g.video_user['id']
+    if request.method == 'GET':
+        return jsonify(accounts.shortcut_status(member_id))
+    action = request.get_json().get('action')
+    if action not in ('create','revoke'):
+        return jsonify(error='Geçerli bir kestirme işlemi seç.'),400
+    if accounts.limited('shortcut-key',member_id,10,300):
+        return jsonify(error='Çok fazla değişiklik. 5 dakika sonra tekrar dene.'),429
+    if action == 'revoke':
+        accounts.revoke_shortcut(member_id)
+        return jsonify(ok=True,enabled=False)
+    token = accounts.rotate_shortcut(member_id)
+    return jsonify(ok=True,enabled=True,token=token)
+
+
+@app.post(BASE + '/api/shortcut/inspect')
+def shortcut_inspect():
+    # Do not accept auto-prepare: the shortcut must ask for a quality first.
+    if request.get_json().get('quality') is not None:
+        return jsonify(error='Önce kaliteleri bul.'),400
+    return inspect()
+
+
+@app.get(BASE + '/api/shortcut/jobs/<job_id>')
+def shortcut_job(job_id):
+    with lock:
+        job = owned_job(job_id)
+        if not job or job_expired(job):
+            return jsonify(error='İşlem bulunamadı veya süresi doldu.'),404
+        choices = [str(q)+'p' for q in sorted((q for q in job.get('qualities',[]) if type(q) is int),reverse=True)]
+        if not choices and job['status']=='ready':
+            choices=['En yüksek kalite']
+        return jsonify(id=job_id,status=job['status'],title=job.get('title',''),
+                       choices=choices,progress=job.get('progress',0),error=job.get('error',''))
+
+
+@app.post(BASE + '/api/shortcut/jobs/<job_id>/download')
+def shortcut_download(job_id):
+    body = request.get_json()
+    quality = body.get('quality')
+    if quality == 'En yüksek kalite':
+        body['quality'] = 'best'
+    elif isinstance(quality,str) and re.fullmatch(r'[1-9][0-9]{1,3}p',quality):
+        body['quality'] = int(quality[:-1])
+    else:
+        return jsonify(error='Listeden bir kalite seç.'),400
+    body['mode']='video'
+    return download(job_id)
+
+
+@app.get(BASE + '/api/shortcut/jobs/<job_id>/file')
+def shortcut_file(job_id):
+    return file(job_id)
+
+
 def restore_jobs():
     work.maxsize=96  # A running job plus a full waiting queue may survive a restart.
     with accounts.db() as db:
         members={row[0] for row in db.execute('SELECT id FROM members')}
     for job in sorted(state.load(),key=lambda j:j.get('_order',0)):
         key=job['id']
-        if not re.fullmatch('[a-f0-9]{32}',key) or job.get('owner','').removeprefix('member:') not in members:
+        if not re.fullmatch('[a-f0-9]{32}',key):
             state.delete(key);continue
+        if job.get('owner','').removeprefix('member:') not in members:
+            state.delete(key);shutil.rmtree(DATA/key,ignore_errors=True);continue
         if job['status'] not in ACTIVE and job_expired(job):
             state.delete(key);continue
         job['_started']=time.monotonic()

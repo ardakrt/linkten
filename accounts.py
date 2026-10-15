@@ -43,6 +43,9 @@ class Accounts:
                     token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
                     remember INTEGER NOT NULL, expires REAL, created REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS sessions_member ON browser_sessions(member_id);
+                CREATE TABLE IF NOT EXISTS shortcut_keys (
+                    member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+                    token_hash TEXT UNIQUE NOT NULL, created REAL NOT NULL, last_seen REAL);
                 CREATE TABLE IF NOT EXISTS download_history (
                     job_id TEXT PRIMARY KEY,
                     member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
@@ -65,6 +68,8 @@ class Accounts:
             ''')
 
         with self.db() as db:
+            if 'display_name' not in {row[1] for row in db.execute('PRAGMA table_info(members)')}:
+                db.execute("ALTER TABLE members ADD COLUMN display_name TEXT NOT NULL DEFAULT ''")
             columns={row[1] for row in db.execute('PRAGMA table_info(browser_sessions)')}
             for name in ('device','last_seen'):
                 if name not in columns:
@@ -200,15 +205,88 @@ class Accounts:
                 AND (s.expires IS NULL OR s.expires>?)''', (self.digest(token), time.time())).fetchone()
         return dict(row) if row else None
 
+    def shortcut_status(self, member_id):
+        with self.db() as db:
+            row = db.execute('SELECT created,last_seen FROM shortcut_keys WHERE member_id=?', (member_id,)).fetchone()
+        return dict(enabled=bool(row), **(dict(row) if row else {}))
+
+    def rotate_shortcut(self, member_id):
+        token = 'akis_' + secrets.token_urlsafe(32)
+        with self.db() as db:
+            db.execute('INSERT OR REPLACE INTO shortcut_keys(member_id,token_hash,created) VALUES (?,?,?)',
+                       (member_id,self.digest(token),time.time()))
+        return token
+
+    def revoke_shortcut(self, member_id):
+        with self.db() as db:
+            db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
+
+    def authenticate_shortcut(self, token):
+        if not isinstance(token,str) or not token.startswith('akis_') or len(token)>128:
+            return None
+        with self.db() as db:
+            row = db.execute('''SELECT m.id,m.email FROM shortcut_keys k JOIN members m ON m.id=k.member_id
+                WHERE k.token_hash=? AND m.approved=1 AND m.video_access=1''', (self.digest(token),)).fetchone()
+            if row:
+                db.execute('UPDATE shortcut_keys SET last_seen=? WHERE member_id=? AND (last_seen IS NULL OR last_seen<?)',
+                           (time.time(),row['id'],time.time()-300))
+        return dict(row,remember=False) if row else None
+
     def sessions(self, member_id, current_token):
         with self.db() as db:
             rows=db.execute('SELECT token_hash,created,device,last_seen FROM browser_sessions WHERE member_id=? AND (expires IS NULL OR expires>?) ORDER BY created DESC', (member_id,time.time())).fetchall()
         return [dict(id=r['token_hash'],created=r['created'],device=r['device'] or 'Önceki oturum',last_seen=r['last_seen'],current=secrets.compare_digest(r['token_hash'],self.digest(current_token))) for r in rows]
 
+    def profile(self, member_id):
+        with self.db() as db:
+            row = db.execute('SELECT display_name,email,created FROM members WHERE id=?', (member_id,)).fetchone()
+        if not row:
+            raise ValueError('Hesap bulunamadı. Yeniden giriş yap.')
+        return dict(row)
+
+    def update_profile(self, member_id, token, payload):
+        """Update only the authenticated account; credentials require reauthentication."""
+        action = payload.get('action')
+        if action not in ('name', 'email', 'password'):
+            raise ValueError('Geçerli bir ayar seç.')
+        if action == 'name':
+            value = payload.get('display_name')
+            if not isinstance(value, str) or len(value) > 80 or any(ord(c) < 32 for c in value):
+                raise ValueError('Profil adı en fazla 80 karakter olmalı ve kontrol karakteri içermemeli.')
+            value = value.strip()
+        elif action == 'email':
+            value = email_address(payload.get('email'))
+        else:
+            value = generate_password_hash(password_value(payload.get('new_password')), method='pbkdf2:sha256:1000000')
+        with self.db() as db:
+            original = db.execute('SELECT password_hash FROM members WHERE id=?', (member_id,)).fetchone()
+        if action != 'name':
+            password = payload.get('current_password')
+            if not isinstance(password, str) or len(password) > 128 or not original or not check_password_hash(original['password_hash'], password):
+                raise ValueError('Mevcut şifren yanlış. Kontrol edip tekrar dene.')
+        try:
+            with self.db() as db:
+                db.execute('BEGIN IMMEDIATE')
+                current = db.execute('''SELECT m.password_hash FROM members m JOIN browser_sessions s ON s.member_id=m.id
+                    WHERE m.id=? AND s.token_hash=? AND m.approved=1 AND m.video_access=1
+                    AND (s.expires IS NULL OR s.expires>?)''', (member_id,self.digest(token),time.time())).fetchone()
+                if not current or not original or current['password_hash'] != original['password_hash']:
+                    raise ValueError('Oturum bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+                column = {'name':'display_name','email':'email','password':'password_hash'}[action]
+                db.execute('UPDATE members SET '+column+'=? WHERE id=?', (value,member_id))
+                if action != 'name':
+                    db.execute('DELETE FROM browser_sessions WHERE member_id=? AND token_hash<>?', (member_id,self.digest(token)))
+                    db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
+                db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id,'profile-'+action,time.time()))
+        except sqlite3.IntegrityError:
+            raise ValueError('Bu e-posta kullanılamıyor. Farklı bir adres dene.')
+        return self.profile(member_id)
+
     def revoke_session(self, member_id, token_hash=None):
         with self.db() as db:
             if token_hash is None:
                 db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
+                db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
             else:
                 db.execute('DELETE FROM browser_sessions WHERE member_id=? AND token_hash=?', (member_id,token_hash))
 
@@ -243,6 +321,7 @@ class Accounts:
                 db.execute('UPDATE members SET video_access=0 WHERE id=?', (member_id,))
             if action in ('delete', 'revoke'):
                 db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
+                db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
             db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id, action, time.time()))
 
     def record_download(self, member_id, job_id, job):
