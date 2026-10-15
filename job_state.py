@@ -25,6 +25,9 @@ class JobState:
     def save(self, job):
         if not job.get('id') or not job.get('owner'):
             return
+        if job.get('_purge'):
+            self.delete(job['id'])
+            return
         body = json.dumps({k: v for k, v in job.items() if k != '_started'})
         with self.db() as db:
             db.execute('INSERT OR REPLACE INTO snapshots VALUES (?,?)', (job['id'], body))
@@ -42,6 +45,16 @@ class JobQueue(queue.Queue):
     def __init__(self, jobs, state, maximum=12):
         super().__init__(maximum)
         self.jobs, self.state = jobs, state
+        self.last_owner = None
+
+    def _get(self):
+        # Rotate between owners while preserving each owner's selected job order.
+        index=next((i for i,item in enumerate(self.queue)
+                    if self.jobs[item[0]]['owner'] != self.last_owner),0)
+        item=self.queue[index]
+        del self.queue[index]
+        self.last_owner=self.jobs[item[0]]['owner']
+        return item
 
     def _put(self, item):
         key, action = item

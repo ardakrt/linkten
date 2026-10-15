@@ -51,13 +51,29 @@ function renderBatchEntry(entry,force=false){
   }
   if(entry.job.status==='complete'){
     const file=document.createElement('a');file.className='button';file.href='api/jobs/'+entry.id+'/file';file.textContent='Dosyayı indir';controls.append(file);
+    const remove=document.createElement('button');remove.type='button';remove.className='quiet';remove.textContent='Kaldır';remove.disabled=entry.sending;
+    remove.addEventListener('click',async()=>{
+      if(entry.sending)return;entry.sending=true;remove.disabled=true;
+      try{await api('jobs/'+entry.id+'/dismiss',{});entry.element?.remove();batchEntries=batchEntries.filter(e=>e.id!==entry.id);updateQueueVisibility();announce('İşlem listeden kaldırıldı.');}
+      catch(e){entry.error=e.message;renderBatchEntry(entry,true);}finally{entry.sending=false;}
+    });controls.append(remove);
   }else if(!['error','cancelled','cancelling'].includes(entry.job.status)){
     const cancel=document.createElement('button');cancel.className='quiet';cancel.type='button';cancel.textContent='İptal et';cancel.disabled=entry.sending;
-    cancel.addEventListener('click',async()=>{cancel.disabled=true;try{await api('jobs/'+entry.id+'/cancel',{});entry.job.status='cancelling';renderBatchEntry(entry,true);}catch(e){entry.error=e.message;renderBatchEntry(entry,true);}});controls.append(cancel);
+    cancel.addEventListener('click',async()=>{
+      if(entry.sending)return;entry.sending=true;cancel.disabled=true;
+      try{await api('jobs/'+entry.id+'/cancel',{});try{await api('jobs/'+entry.id+'/dismiss',{});}catch(_){}entry.element?.remove();batchEntries=batchEntries.filter(e=>e.id!==entry.id);updateQueueVisibility();announce('İşlem iptal edildi.');}
+      catch(e){entry.error=e.message;renderBatchEntry(entry,true);}finally{entry.sending=false;}
+    });controls.append(cancel);
   }
   if(['error','cancelled'].includes(entry.job.status)){
     const retry=document.createElement('button');retry.type='button';retry.className='quiet';retry.textContent='Yeniden dene';retry.disabled=entry.sending;
     retry.addEventListener('click',async()=>{if(entry.sending)return;entry.sending=true;retry.disabled=true;try{await api('jobs/'+entry.id+'/retry',{});entry.error='';entry.job.status='queued';}catch(e){entry.error=e.message;}finally{entry.sending=false;renderBatchEntry(entry,true);}});controls.append(retry);
+    const remove=document.createElement('button');remove.type='button';remove.className='quiet';remove.textContent='Kaldır';remove.disabled=entry.sending;
+    remove.addEventListener('click',async()=>{
+      if(entry.sending)return;entry.sending=true;remove.disabled=true;
+      try{await api('jobs/'+entry.id+'/dismiss',{});entry.element?.remove();batchEntries=batchEntries.filter(e=>e.id!==entry.id);updateQueueVisibility();announce('İşlem listeden kaldırıldı.');}
+      catch(e){entry.error=e.message;renderBatchEntry(entry,true);}finally{entry.sending=false;}
+    });controls.append(remove);
   }
   if(entry.job.status==='queued'){
     for(const [direction,label] of [[-1,'Öne al'],[1,'Geri al']]){
@@ -66,6 +82,15 @@ function renderBatchEntry(entry,force=false){
     }
   }
   if(entry.error){const error=document.createElement('p');error.className='hint';error.textContent=entry.error;controls.append(error);}
+}
+function updateQueueVisibility(items=null){
+  $('batchQueue').hidden=!batchEntries.length;
+  const currentItems=items||batchEntries.map(e=>e.job).filter(Boolean);
+  const waiting=currentItems.filter(j=>j.status==='queued').length;
+  $('cancelWaiting').disabled=!waiting;
+  const clearBtn=$('clearFinished');
+  if(clearBtn)clearBtn.hidden=!currentItems.some(j=>['complete','error','cancelled'].includes(j.status));
+  $('queueNotice').textContent=waiting?waiting+' video sırada bekliyor.':'İşlemlerin bu hesapta saklanır.';
 }
 async function syncQueue(version){
   const result=await api('jobs');if(version!==batchVersion)return;
@@ -79,10 +104,7 @@ async function syncQueue(version){
   for(const old of batchEntries)if(!next.includes(old))old.element?.remove();
   batchEntries=next;
   batchEntries.forEach((entry,index)=>{const container=$('batchItems');if(container.children[index]!==entry.element)container.insertBefore(entry.element,container.children[index]||null);});
-  $('batchQueue').hidden=!batchEntries.length;
-  const waiting=result.items.filter(j=>j.status==='queued').length;
-  $('cancelWaiting').disabled=!waiting;
-  $('queueNotice').textContent=waiting?waiting+' video sırada bekliyor.':'İşlemlerin bu hesapta saklanır.';
+  updateQueueVisibility(result.items);
 }
 async function pollBatch(version){
   if(version!==batchVersion)return;
@@ -96,6 +118,14 @@ $('cancelWaiting').addEventListener('click',async()=>{
   try{const result=await api('queue/cancel',{});announce(result.count+' bekleyen işlem iptal edildi.');await syncQueue(batchVersion);}
   catch(e){$('queueError').textContent=e.message;}finally{$('cancelWaiting').disabled=false;}
 });
+const clearFinishedBtn=$('clearFinished');
+if(clearFinishedBtn){
+  clearFinishedBtn.addEventListener('click',async()=>{
+    clearFinishedBtn.disabled=true;
+    try{const result=await api('queue/clear',{});announce((result.count||0)+' işlem temizlendi.');await syncQueue(batchVersion);}
+    catch(e){$('queueError').textContent=e.message;}finally{clearFinishedBtn.disabled=false;}
+  });
+}
 $('queueRefresh').addEventListener('click',()=>restoreQueue());
 async function addQueuedLinks(urls){
   if(addingLinks)return false;

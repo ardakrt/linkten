@@ -35,6 +35,7 @@ function showAuth(authenticated) {
   document.body.classList.toggle('authenticated', authenticated);
   $('login').hidden=authenticated; $('panel').hidden=!authenticated; $('logout').hidden=!authenticated;
   $('historyButton').hidden=!authenticated; $('history').hidden=true; $('historyButton').setAttribute('aria-expanded','false');
+  $('sessionsButton').hidden=!authenticated; $('sessionsPanel').hidden=true; $('sessionsButton').setAttribute('aria-expanded','false');
   historyVersion++; historyLoading=false; $('historyList').replaceChildren();
   if(!authenticated&&typeof resetBatch==='function')resetBatch();
   if(!authenticated){reset(); $('email').focus();}
@@ -234,6 +235,7 @@ async function loadHistory(append=false) {
   finally{if(version===historyVersion){historyLoading=false;$('historyRefresh').disabled=false;}}
 }
 $('historyButton').addEventListener('click',()=>{
+  $('sessionsPanel').hidden=true;$('sessionsButton').setAttribute('aria-expanded','false');
   if(!$('history').hidden){closeHistory();$('url').focus();return;}
   $('panel').hidden=true;$('history').hidden=false;$('historyButton').setAttribute('aria-expanded','true');
   $('historyTitle').focus();loadHistory();
@@ -245,6 +247,43 @@ $('historyMore').addEventListener('click',()=>loadHistory(true));
 let historySearchTimer;
 $('historySearch').addEventListener('input',()=>{clearTimeout(historySearchTimer);historySearchTimer=setTimeout(()=>loadHistory(),250);});
 $('historyPlatform').addEventListener('change',()=>loadHistory());
+
+let sessionsVersion=0;
+async function loadSessions(){
+  const version=++sessionsVersion,auth=authVersion;
+  $('sessionsNotice').textContent='Oturumlar yükleniyor…';$('sessionsList').replaceChildren();
+  try{
+    const data=await api('sessions');
+    if(version!==sessionsVersion||auth!==authVersion||$('sessionsPanel').hidden)return;
+    for(const item of data.items){
+      const row=document.createElement('article');row.className='history-row';
+      const copy=document.createElement('div');copy.className='history-copy';
+      const title=document.createElement('h2');title.textContent=item.current?'Bu cihaz':'Diğer oturum';
+      const device=document.createElement('p');device.className='hint';device.textContent=item.device;
+      const date=document.createElement('p');date.className='hint';date.textContent='Giriş: '+new Intl.DateTimeFormat('tr-TR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.created*1000));
+      const button=document.createElement('button');button.type='button';button.className='quiet';button.textContent=item.current?'Bu oturumu kapat':'Oturumu kapat';
+      button.addEventListener('click',async()=>{
+        button.disabled=true;
+        try{const result=await api('sessions/revoke',{id:item.id});if(result.logged_out)showAuth(false);else await loadSessions();}
+        catch(e){$('sessionsNotice').textContent=e.message;button.disabled=false;}
+      });
+      copy.append(title,device,date);row.append(copy,button);$('sessionsList').append(row);
+    }
+    $('sessionsNotice').textContent=data.items.length+' açık oturum';
+  }catch(e){if(auth===authVersion)$('sessionsNotice').textContent=e.message;}
+}
+$('sessionsButton').addEventListener('click',()=>{
+  if(!$('sessionsPanel').hidden){$('sessionsBack').click();return;}
+  $('history').hidden=true;$('historyButton').setAttribute('aria-expanded','false');$('panel').hidden=true;
+  $('sessionsPanel').hidden=false;$('sessionsButton').setAttribute('aria-expanded','true');$('sessionsTitle').focus();loadSessions();
+});
+$('sessionsBack').addEventListener('click',()=>{sessionsVersion++;$('sessionsPanel').hidden=true;$('sessionsButton').setAttribute('aria-expanded','false');$('panel').hidden=false;$('sessionsButton').focus();});
+$('logoutAll').addEventListener('click',async()=>{
+  if(!window.confirm('Bu cihaz dahil tüm açık oturumların kapatılsın mı?'))return;
+  $('logoutAll').disabled=true;
+  try{await api('sessions/revoke',{id:'all'});showAuth(false);}catch(e){$('sessionsNotice').textContent=e.message;}
+  finally{$('logoutAll').disabled=false;}
+});
 $('cancelButton').addEventListener('click',async()=>{
   if(!jobId)return;const current=jobId,token=generation;$('cancelButton').disabled=true;
   try{await api('jobs/'+current+'/cancel',{});if(token!==generation)return;clearTimeout(timer);poll(token);}
