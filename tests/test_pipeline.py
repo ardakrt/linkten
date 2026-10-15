@@ -16,9 +16,13 @@ sys.path.insert(0, str(Path.cwd()))
 app = importlib.import_module('app')
 
 class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.owner=app.accounts.create(self._testMethodName+'@example.invalid','pipeline-test-password',True)
+        self.addCleanup(lambda:app.accounts.manage(self.owner,'delete'))
+
     def execute(self, expired=False):
         job_id = ('a' if expired else 'b') * 32
-        app.jobs[job_id] = dict(url='https://www.youtube.com/watch?v=jNQXAC9IVRw',
+        app.jobs[job_id] = dict(id=job_id,owner='member:'+self.owner,url='https://www.youtube.com/watch?v=jNQXAC9IVRw',
             status='queued', auto_prepare=True, requested_quality=720, timings={},
             _started=time.monotonic())
         calls = []

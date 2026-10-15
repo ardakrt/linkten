@@ -5,9 +5,11 @@ import sys
 import traceback
 
 import yt_dlp
+from network_guard import install
 
 
 def main():
+    install()
     # Recycle periodically to bound growth in library caches.
     for index in range(24):
         line = sys.stdin.readline()

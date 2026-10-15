@@ -65,6 +65,10 @@ class Accounts:
             ''')
 
         with self.db() as db:
+            columns={row[1] for row in db.execute('PRAGMA table_info(browser_sessions)')}
+            for name in ('device','last_seen'):
+                if name not in columns:
+                    db.execute('ALTER TABLE browser_sessions ADD COLUMN '+name+(' REAL' if name=='last_seen' else ' TEXT'))
             if 'mode' not in {row[1] for row in db.execute('PRAGMA table_info(download_history)')}:
                 db.execute("ALTER TABLE download_history ADD COLUMN mode TEXT NOT NULL DEFAULT 'video'")
             db.execute('''INSERT OR IGNORE INTO job_metrics(job_id,member_id,platform,created,status,mode,size,downloaded)
@@ -115,7 +119,7 @@ class Accounts:
                 FROM job_metrics GROUP BY platform ORDER BY platform''')]
         return dict(totals=totals,users=users,errors=errors,platforms=platforms)
 
-    def limited(self, operation, identity, maximum, seconds):
+    def limited(self, operation, identity, maximum, seconds, amount=1):
         key = hashlib.sha256((operation + ':' + identity).encode()).hexdigest()
         now = time.time()
         with self.db() as db:
@@ -123,11 +127,12 @@ class Accounts:
             db.execute('DELETE FROM auth_limits WHERE started < ?', (now - 86400,))
             row = db.execute('SELECT * FROM auth_limits WHERE key=?', (key,)).fetchone()
             if row and now - row['started'] < seconds:
-                if row['count'] >= maximum:
+                if row['count'] + amount > maximum:
                     return True
-                db.execute('UPDATE auth_limits SET count=count+1 WHERE key=?', (key,))
+                db.execute('UPDATE auth_limits SET count=count+? WHERE key=?', (amount,key))
             else:
-                db.execute('INSERT OR REPLACE INTO auth_limits VALUES (?,1,?)', (key, now))
+                if amount > maximum:return True
+                db.execute('INSERT OR REPLACE INTO auth_limits VALUES (?,?,?)', (key, amount, now))
         return False
 
     def create(self, email, password, approved=False):
@@ -143,7 +148,19 @@ class Accounts:
             raise ValueError('Bu e-posta ile zaten bir üyelik var. Giriş yap veya yöneticiye başvur.')
         return member_id
 
-    def login(self, email, password, remember):
+    def clear_limit(self, operation, identity):
+        with self.db() as db:
+            db.execute('DELETE FROM auth_limits WHERE key=?', (self.digest(operation+':'+identity),))
+
+    def authorized(self, member_id):
+        with self.db() as db:
+            return db.execute('SELECT 1 FROM members WHERE id=? AND approved=1 AND video_access=1', (member_id,)).fetchone() is not None
+
+    def exists(self, member_id):
+        with self.db() as db:
+            return db.execute('SELECT 1 FROM members WHERE id=?', (member_id,)).fetchone() is not None
+
+    def login(self, email, password, remember, device=''):
         email = email_address(email)
         if not isinstance(password, str) or len(password) > 128:
             raise ValueError('E-posta veya şifre yanlış.')
@@ -165,8 +182,8 @@ class Accounts:
             if not current or not current['approved'] or not current['video_access']:
                 raise PermissionError('Video paneline erişimin kapalı. Yöneticiye başvur.')
             db.execute('DELETE FROM browser_sessions WHERE expires IS NOT NULL AND expires < ?', (now,))
-            db.execute('INSERT INTO browser_sessions VALUES (?,?,?,?,?)',
-                       (self.digest(token), row['id'], int(remember), None if remember else now + 43200, now))
+            db.execute('INSERT INTO browser_sessions(token_hash,member_id,remember,expires,created,device,last_seen) VALUES (?,?,?,?,?,?,?)',
+                       (self.digest(token), row['id'], int(remember), None if remember else now + 43200, now, device[:250], now))
             db.execute('UPDATE members SET last_login=? WHERE id=?', (now, row['id']))
         return token
 
@@ -182,6 +199,18 @@ class Accounts:
                 JOIN members m ON m.id=s.member_id WHERE s.token_hash=? AND m.approved=1 AND m.video_access=1
                 AND (s.expires IS NULL OR s.expires>?)''', (self.digest(token), time.time())).fetchone()
         return dict(row) if row else None
+
+    def sessions(self, member_id, current_token):
+        with self.db() as db:
+            rows=db.execute('SELECT token_hash,created,device,last_seen FROM browser_sessions WHERE member_id=? AND (expires IS NULL OR expires>?) ORDER BY created DESC', (member_id,time.time())).fetchall()
+        return [dict(id=r['token_hash'],created=r['created'],device=r['device'] or 'Önceki oturum',last_seen=r['last_seen'],current=secrets.compare_digest(r['token_hash'],self.digest(current_token))) for r in rows]
+
+    def revoke_session(self, member_id, token_hash=None):
+        with self.db() as db:
+            if token_hash is None:
+                db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
+            else:
+                db.execute('DELETE FROM browser_sessions WHERE member_id=? AND token_hash=?', (member_id,token_hash))
 
     def logout(self, token):
         if token and len(token) <= 128:

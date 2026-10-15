@@ -189,6 +189,19 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/cancel',json={}).status_code,202)
         self.assertEqual(job['status'],'cancelling')
 
+    def test_dismiss_and_clear_remove_jobs_from_queue_and_state(self):
+        key,job=self.job('cancelled')
+        self.auth.return_value={'id':self.other,'remember':False}
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/dismiss',json={}).status_code,404)
+        self.auth.return_value={'id':self.uid,'remember':False}
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/dismiss',json={}).status_code,200)
+        self.assertNotIn(key,self.module.jobs)
+        self.assertNotIn(key,[j['id'] for j in self.client.get('/indir/api/jobs').json['items']])
+        k1,j1=self.job('complete','1');k2,j2=self.job('cancelled','2');k3,j3=self.job('queued','3')
+        self.assertEqual(self.client.post('/indir/api/queue/clear',json={}).json['count'],2)
+        remaining={j['id'] for j in self.client.get('/indir/api/jobs').json['items']}
+        self.assertIn(k3,remaining);self.assertNotIn(k1,remaining);self.assertNotIn(k2,remaining)
+
     def test_cancel_stops_only_the_active_extractor(self):
         key,job=self.job('downloading');job['cancel_requested']=True
         folder=self.root/key;folder.mkdir()

@@ -57,6 +57,9 @@ class TransientError(ValueError):
     pass
 MAX_BYTES = 500 * 1024 * 1024
 TTL = 3600
+MEMBER_PENDING = 4
+MEMBER_DISK_BYTES = 2 * 1024 ** 3
+login_slots = threading.BoundedSemaphore(2)
 DOMAINS = {'youtube.com': 'YouTube', 'youtu.be': 'YouTube', 'x.com': 'X',
            'twitter.com': 'X', 'tiktok.com': 'TikTok', 'instagram.com': 'Instagram'}
 HOSTS = {'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be',
@@ -125,6 +128,49 @@ def stop_extractor():
         extractor_worker = None
 
 
+def check_job_access(job):
+    if job.get('cancel_requested') or not accounts.authorized(job['owner'].removeprefix('member:')):
+        raise Cancelled()
+
+
+def job_expired(job, now=None):
+    return (now or time.time()) >= job.get('_expires_at',job.get('updated',0)+TTL)
+
+
+def owner_bytes(owner):
+    return sum(p.stat().st_size for j in jobs.values() if j['owner']==owner
+               for p in (DATA/j['id']).glob('*') if p.is_file())
+
+
+def admit_work(owner, amount=1):
+    """Caller holds lock; all routes and retries share this reservation check."""
+    if work.full() or work.qsize()+amount>work.maxsize:
+        raise ValueError('Sıra dolu. Biraz sonra tekrar dene.')
+    if sum(j['owner']==owner and j['status'] in ACTIVE for j in jobs.values())+amount>MEMBER_PENDING:
+        raise ValueError('Aynı anda en fazla 4 işlem ekleyebilirsin. Hazırlanan işlemlerden sonra tekrar dene.')
+    if owner_bytes(owner)>=MEMBER_DISK_BYTES:
+        raise ValueError('Dosya kotan dolu. Dosyaların süresi dolduktan sonra tekrar dene.')
+    if accounts.limited('job-budget',owner,60,3600,amount):
+        raise ValueError('Saatlik işlem sınırına ulaştın. Daha sonra tekrar dene.')
+
+
+def invalidate_member_jobs(member_id, delete=False):
+    """Cancel queued and running work without racing a worker holding a job reference."""
+    pending={key for key,action in work.pending()}
+    for key,job in list(jobs.items()):
+        if job['owner']!='member:'+member_id:continue
+        job['cancel_requested']=True
+        if delete:job['_purge']=True
+        running=job['status'] in ACTIVE and key not in pending
+        if key in pending:work.discard(key)
+        job.update(status='cancelling' if running else 'cancelled',_action=None)
+        accounts.finish_job(key,'cancelled',job)
+        state.save(job)
+        if not running:
+            shutil.rmtree(DATA/key,ignore_errors=True)
+            if delete:jobs.pop(key,None)
+
+
 def run_process(args, directory, timeout, job_id):
     global extractor_worker
     logfile = directory / 'process.log'
@@ -146,10 +192,17 @@ def run_process(args, directory, timeout, job_id):
         returncode = None
         retire = False
         start = time.monotonic()
+        security_check = 0
         try:
             while True:
                 if jobs[job_id].get('cancel_requested'):
                     raise Cancelled()
+                if time.monotonic() >= security_check:
+                    check_job_access(jobs[job_id])
+                    with lock:
+                        if owner_bytes(jobs[job_id]['owner'])>MEMBER_DISK_BYTES:
+                            raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
+                    security_check=time.monotonic()+1
                 if persistent and select.select([proc.stdout], [], [], 0)[0]:
                     reply = proc.stdout.readline()
                     if not reply:
@@ -204,7 +257,7 @@ def run_process(args, directory, timeout, job_id):
 
 def process(job_id, action):
     job = jobs[job_id]
-    if job.get('cancel_requested'):raise Cancelled()
+    check_job_access(job)
     phase_start = time.monotonic()
     directory = DATA / job_id
     directory.mkdir(exist_ok=True)
@@ -232,7 +285,7 @@ def process(job_id, action):
         if maximum and maximum not in qualities:
             qualities.append(maximum)
         with lock:
-            if job.get('cancel_requested'):raise Cancelled()
+            check_job_access(job)
             job.update(status='ready', title=info.get('title') or 'Video',
                        duration=info.get('duration'), thumbnail=info.get('thumbnail'),
                        qualities=['best'] + sorted(qualities), max_height=maximum, updated=time.time(),
@@ -285,9 +338,9 @@ def process(job_id, action):
             subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:r--', str(file)],
                            check=True, timeout=10)
         with lock:
-            if job.get('cancel_requested'):raise Cancelled()
+            check_job_access(job)
             job['timings']['total'] = round(time.monotonic() - job['_started'], 3)
-            job.update(status='complete', phase='complete', progress=100, size=file.stat().st_size, updated=time.time())
+            job.update(status='complete', phase='complete', progress=100, size=file.stat().st_size, updated=time.time(),_expires_at=time.time()+TTL)
             state.save(job)
         accounts.finish_job(job_id,'complete',job)
 
@@ -296,11 +349,14 @@ def worker():
     while True:
         job_id, action = work.get()
         try:
-            if jobs[job_id]['status']=='cancelled':continue
-            job=jobs[job_id]
+            with lock:
+                job=jobs[job_id]
+                check_job_access(job)
+                if job['status']=='cancelled':continue
             job['_started']=time.monotonic()
             for attempt in range(3):
                 try:
+                    check_job_access(job)
                     process(job_id, action)
                     break
                 except TransientError:
@@ -312,21 +368,34 @@ def worker():
                         if job.get('cancel_requested'):raise Cancelled()
                         time.sleep(.1)
         except Cancelled:
-            with lock:jobs[job_id].update(status='cancelled',updated=time.time())
-            accounts.finish_job(job_id,'cancelled',jobs[job_id])
+            with lock:
+                if job_id in jobs:
+                    if jobs[job_id].get('dismiss_requested'):
+                        accounts.finish_job(job_id,'cancelled',jobs[job_id])
+                        state.delete(job_id)
+                        del jobs[job_id]
+                    else:
+                        jobs[job_id].update(status='cancelled',updated=time.time())
+                        accounts.finish_job(job_id,'cancelled',jobs[job_id])
             shutil.rmtree(DATA/job_id,ignore_errors=True)
         except Exception as error:
             app.logger.warning('Job %s failed: %s', job_id, type(error).__name__)
             with lock:
-                jobs[job_id].update(status='error', error=str(error) if isinstance(error, ValueError)
-                                    else 'İşlem tamamlanamadı. Başka bir bağlantı dene.', updated=time.time())
-            accounts.finish_job(job_id,'error',jobs[job_id])
+                if job_id in jobs:
+                    jobs[job_id].update(status='error', error=str(error) if isinstance(error, ValueError)
+                                        else 'İşlem tamamlanamadı. Başka bir bağlantı dene.', updated=time.time())
+                    accounts.finish_job(job_id,'error',jobs[job_id])
             shutil.rmtree(DATA / job_id, ignore_errors=True)
         finally:
             with lock:
                 if job_id in jobs:
                     jobs[job_id]['_action']=None
-                    state.save(jobs[job_id])
+                    if jobs[job_id].get('dismiss_requested') or jobs[job_id].get('_purge'):
+                        shutil.rmtree(DATA/job_id,ignore_errors=True)
+                        state.delete(job_id)
+                        del jobs[job_id]
+                    else:
+                        state.save(jobs[job_id])
             work.task_done()
 
 
@@ -334,7 +403,11 @@ def cleaner():
     while True:
         with lock:
             for job_id, job in list(jobs.items()):
-                if job['status'] not in ACTIVE and time.time() - job['updated'] > TTL:
+                member_id=job['owner'].removeprefix('member:')
+                if not accounts.exists(member_id):
+                    invalidate_member_jobs(member_id,True)
+                    continue
+                if job['status'] not in ACTIVE and job_expired(job):
                     shutil.rmtree(DATA / job_id, ignore_errors=True)
                     del jobs[job_id]
                     state.delete(job_id)
@@ -370,7 +443,7 @@ def access():
 @app.after_request
 def headers(response):
     user = getattr(g, 'video_user', None)
-    if user and user['remember'] and request.path not in (BASE + '/api/logout', BASE + '/api/login'):
+    if user and user['remember'] and request.path not in (BASE + '/api/logout', BASE + '/api/login', BASE + '/api/sessions/revoke'):
         # Browsers cap cookie lifetimes. Renew on use; the database session has no idle/absolute timeout.
         response.set_cookie(COOKIE, request.cookies[COOKIE], max_age=COOKIE_DAYS * 86400,
                             secure=True, httponly=True, samesite='Strict', path=BASE)
@@ -419,11 +492,18 @@ def login():
         return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
     try:
         email = email_address(payload.get('email'))
-        if accounts.limited('login-email', email, 10, 300):
+        identity=(request.remote_addr or '')+'|'+email
+        if accounts.limited('login-pair', identity, 10, 300):
             return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
         if not isinstance(payload.get('remember', False), bool):
             raise ValueError('Geçersiz giriş tercihi.')
-        token = accounts.login(email, payload.get('password'), payload.get('remember', False))
+        if not login_slots.acquire(blocking=False):
+            return jsonify(error='Giriş servisi meşgul. Biraz sonra tekrar dene.'),429
+        try:
+            token = accounts.login(email, payload.get('password'), payload.get('remember', False),request.user_agent.string)
+        finally:
+            login_slots.release()
+        accounts.clear_limit('login-pair',identity)
     except ValueError as error:
         return jsonify(error=str(error)), 401
     except PermissionError as error:
@@ -457,6 +537,25 @@ def logout():
     return response
 
 
+@app.get(BASE + '/api/sessions')
+def sessions():
+    return jsonify(items=accounts.sessions(g.video_user['id'],request.cookies.get(COOKIE,'')))
+
+
+@app.post(BASE + '/api/sessions/revoke')
+def revoke_session():
+    selected=request.get_json().get('id')
+    if selected!='all' and (not isinstance(selected,str) or not re.fullmatch('[a-f0-9]{64}',selected)):
+        return jsonify(error='Geçerli bir oturum seç.'),400
+    current=accounts.digest(request.cookies.get(COOKIE,''))
+    accounts.revoke_session(g.video_user['id'],None if selected=='all' else selected)
+    response=jsonify(ok=True,logged_out=selected in ('all',current))
+    if selected in ('all',current):
+        session.clear()
+        response.delete_cookie(COOKIE,path=BASE,secure=True,httponly=True,samesite='Strict')
+    return response
+
+
 @app.route('/internal/video-members', methods=['GET', 'POST'])
 def manage_members():
     # This path is not published by Nginx. Dashboard additionally authenticates its administrator.
@@ -470,7 +569,10 @@ def manage_members():
         if payload.get('action') == 'create':
             member_id = accounts.create(payload.get('email'), payload.get('password'), approved=True)
             return jsonify(ok=True, id=member_id), 201
-        accounts.manage(payload.get('id'), payload.get('action'))
+        with lock:
+            accounts.manage(payload.get('id'), payload.get('action'))
+            if payload.get('action') in ('revoke','delete'):
+                invalidate_member_jobs(payload['id'],payload['action']=='delete')
     except ValueError as error:
         return jsonify(error=str(error)), 400
     return jsonify(ok=True)
@@ -506,10 +608,9 @@ def inspect():
             for previous in owned:
                 if (previous.get('_cache_key') != key or
                         previous.get('requested_quality') != requested_quality or
-                        time.time() - previous['updated'] >= TTL):
+                        job_expired(previous)):
                     continue
                 if previous['status'] == 'complete' and (DATA / previous['id'] / 'video.mp4').is_file():
-                    previous['updated'] = time.time()
                     previous['cache_hits'] = previous.get('cache_hits', 0) + 1
                     state.save(previous)
                     return jsonify(id=previous['id'], cached=True), 202
@@ -517,6 +618,8 @@ def inspect():
                     return jsonify(id=previous['id'], reused=True), 202
         if len(owned) >= 24 or len(jobs) >= 96 or work.full():
             return jsonify(error='İşlem sınırına ulaşıldı. Daha sonra tekrar dene.'), 429
+        try:admit_work(session['owner'])
+        except ValueError as error:return jsonify(error=str(error)),429
         job_id = secrets.token_hex(16)
         jobs[job_id] = dict(id=job_id, url=url, platform=platform, owner=session['owner'],
                             status='queued', updated=time.time(), progress=0,
@@ -542,7 +645,7 @@ def public_job(job, include_url=False):
 def list_jobs():
     with lock:
         pending=[key for key,action in work.pending()]
-        owned=[j for j in jobs.values() if j['owner']==session['owner']]
+        owned=[j for j in jobs.values() if j['owner']==session.get('owner') and not j.get('dismiss_requested')]
         items=[]
         for job in sorted(owned,key=lambda j:j.get('_order',j['updated']*1e9)):
             item=public_job(job,True)
@@ -588,7 +691,8 @@ def retry_job(job_id):
         if not job:return jsonify(error='İşlem bulunamadı.'),404
         if job['status'] not in ('error','cancelled'):
             return jsonify(error='Yalnızca başarısız veya iptal edilen işlemler yeniden denenebilir.'),409
-        if work.full():return jsonify(error='Sıra dolu. Biraz sonra tekrar dene.'),429
+        try:admit_work(session['owner'])
+        except ValueError as error:return jsonify(error=str(error)),429
         selected=job.get('quality')
         job.update(status='queued',phase='queued',progress=0,error=None,cancel_requested=False,retry_count=0,
                    auto_prepare=selected is not None,requested_quality=selected,timings={},updated=time.time())
@@ -619,8 +723,8 @@ def download(job_id):
         allowed=(type(quality) is int and quality in AUDIO_RATES and job.get('audio_available',True)) if mode=='audio' else (type(quality) is int or quality=='best') and quality in job.get('qualities',[])
         if job['status'] != 'ready' or not allowed:
             return jsonify(error='Listeden bir kalite seç.'), 400
-        if work.full():
-            return jsonify(error='Sıra dolu. Biraz sonra tekrar dene.'), 429
+        try:admit_work(session['owner'])
+        except ValueError as error:return jsonify(error=str(error)),429
         job.update(status='queued', quality=quality, mode=mode, updated=time.time(),progress=0,phase='queued')
         work.put_nowait((job_id, 'download'))
     return jsonify(ok=True), 202
@@ -638,6 +742,8 @@ def batch_inspect():
         owned=[j for j in jobs.values() if j['owner']==session['owner']]
         if len(owned)+len(validated)>24 or len(jobs)+len(validated)>96 or work.qsize()+len(validated)>work.maxsize:
             return jsonify(error='İşlem sınırı dolu. Devam eden işlemlerden sonra yeniden dene.'),429
+        try:admit_work(session['owner'],len(validated))
+        except ValueError as error:return jsonify(error=str(error)),429
         result=[]
         for url,platform in validated:
             job_id=secrets.token_hex(16)
@@ -664,6 +770,41 @@ def cancel_job(job_id):
             shutil.rmtree(DATA/job_id,ignore_errors=True)
         state.save(job)
     return jsonify(ok=True),202
+
+
+@app.post(BASE + '/api/jobs/<job_id>/dismiss')
+def dismiss_job(job_id):
+    with lock:
+        job=owned_job(job_id)
+        if not job:return jsonify(error='İşlem bulunamadı.'),404
+        if job['status'] in ('inspecting','downloading','cancelling'):
+            job['cancel_requested']=True
+            job['dismiss_requested']=True
+            job['status']='cancelling'
+            job['updated']=time.time()
+            state.save(job)
+        else:
+            work.discard(job_id)
+            jobs.pop(job_id,None)
+            state.delete(job_id)
+            if job['status'] not in ('complete','error'):
+                accounts.finish_job(job_id,'cancelled',job)
+            shutil.rmtree(DATA/job_id,ignore_errors=True)
+    return jsonify(ok=True)
+
+
+@app.post(BASE + '/api/queue/clear')
+def clear_finished():
+    count=0
+    with lock:
+        for key,job in list(jobs.items()):
+            if job['owner']==session.get('owner') and job['status'] in ('complete','error','cancelled'):
+                work.discard(key)
+                jobs.pop(key,None)
+                state.delete(key)
+                shutil.rmtree(DATA/key,ignore_errors=True)
+                count+=1
+    return jsonify(ok=True,count=count)
 
 
 @app.post(BASE + '/api/history/delete')
@@ -702,7 +843,7 @@ def download_history():
     with lock:
         for row in rows:
             job=owned_job(row['job_id'])
-            row['available']=bool(job and job['status']=='complete' and (DATA/row['job_id']/('video.'+extension(row))).is_file())
+            row['available']=bool(job and job['status']=='complete' and not job_expired(job) and (DATA/row['job_id']/('video.'+extension(row))).is_file())
     return jsonify(items=rows,has_more=has_more)
 
 
@@ -710,15 +851,13 @@ def download_history():
 def file(job_id):
     with lock:
         job = owned_job(job_id)
-        if not job or job['status'] != 'complete':
+        if not job or job['status'] != 'complete' or job_expired(job):
             return jsonify(error='Dosya bulunamadı veya henüz hazır değil.'), 404
         ext=extension(job);mime='audio/mpeg' if ext=='mp3' else 'video/mp4'
         if not (DATA / job_id / ('video.'+ext)).is_file():
             return jsonify(error='Dosyanın süresi doldu. Videoyu yeniden hazırla.'),404
         if request.method=='GET':
             accounts.record_download(g.video_user['id'],job_id,job)
-        job['updated'] = time.time()
-        state.save(job)
         title = re.sub(r'[^\w .-]', '', job['title'])[:100].strip() or 'video'
         if NGINX_ACCEL:
             filename = title + '.'+ext
@@ -741,7 +880,7 @@ def restore_jobs():
         key=job['id']
         if not re.fullmatch('[a-f0-9]{32}',key) or job.get('owner','').removeprefix('member:') not in members:
             state.delete(key);continue
-        if job['status'] not in ACTIVE and time.time()-job['updated']>TTL:
+        if job['status'] not in ACTIVE and job_expired(job):
             state.delete(key);continue
         job['_started']=time.monotonic()
         if job['status']=='cancelling':job.update(status='cancelled',_action=None)
@@ -751,6 +890,11 @@ def restore_jobs():
         if job['status']=='complete' and not (DATA/key/('video.'+extension(job))).is_file():
             job.update(status='error',error='Dosyanın süresi doldu. Yeniden hazırla.')
         jobs[key]=job
+        if not accounts.authorized(job['owner'].removeprefix('member:')):
+            job.update(status='cancelled',cancel_requested=True,_action=None)
+            shutil.rmtree(DATA/key,ignore_errors=True)
+            state.save(job)
+            continue
         if job['status']=='queued':
             work.put_nowait((key,job.get('_action') or ('download' if job.get('quality') is not None else 'inspect')))
         else:state.save(job)
