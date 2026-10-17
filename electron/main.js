@@ -372,6 +372,15 @@ ipcMain.on('akis:install-update', () => {
   autoUpdater.quitAndInstall(false, true);
 });
 
+ipcMain.on('akis:check-updates', () => {
+  checkForUpdates(true);
+});
+
+ipcMain.handle('akis:get-app-info', () => ({
+  version: app.getVersion(),
+  platform: process.platform
+}));
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();

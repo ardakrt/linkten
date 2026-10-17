@@ -139,6 +139,32 @@ window.addEventListener('DOMContentLoaded', () => {
     attributes: true,
     attributeFilter: ['data-theme']
   });
+
+  const aboutClient = document.getElementById('aboutClient');
+  if (aboutClient) {
+    aboutClient.textContent = 'Masaüstü Uygulaması (Windows)';
+    ipcRenderer
+      .invoke('akis:get-app-info')
+      .then((info) => {
+        const ver = `v${info?.version || '1.0.0'}`;
+        const vEl = document.getElementById('aboutVersion');
+        const bEl = document.getElementById('aboutVersionBadge');
+        if (vEl) vEl.textContent = ver;
+        if (bEl) bEl.textContent = ver;
+      })
+      .catch(() => {});
+
+    const updaterBox = document.getElementById('aboutDesktopUpdater');
+    const checkBtn = document.getElementById('aboutCheckUpdate');
+    const notice = document.getElementById('aboutUpdateNotice');
+    if (updaterBox) updaterBox.hidden = false;
+    if (checkBtn) {
+      checkBtn.addEventListener('click', () => {
+        if (notice) notice.textContent = 'GitHub üzerinden denetleniyor…';
+        ipcRenderer.send('akis:check-updates');
+      });
+    }
+  }
 });
 
 ipcRenderer.on('akis:paste-url', (_event, url) => {
@@ -164,6 +190,7 @@ ipcRenderer.on('akis:update-status', (_event, payload) => {
   const bar = updateShadow.getElementById('toastBar');
   const fill = updateShadow.getElementById('toastFill');
   const actions = updateShadow.getElementById('toastActions');
+  const aboutNotice = document.getElementById('aboutUpdateNotice');
 
   if (payload.state === 'available') {
     card.hidden = false;
@@ -172,6 +199,7 @@ ipcRenderer.on('akis:update-status', (_event, payload) => {
     bar.hidden = false;
     fill.style.transform = 'scaleX(0.05)';
     actions.hidden = true;
+    if (aboutNotice) aboutNotice.textContent = `Yeni sürüm (v${payload.version}) indiriliyor…`;
   } else if (payload.state === 'progress') {
     card.hidden = false;
     const pct = Math.max(0, Math.min(100, Math.round(payload.percent || 0)));
@@ -180,18 +208,21 @@ ipcRenderer.on('akis:update-status', (_event, payload) => {
     bar.hidden = false;
     fill.style.transform = `scaleX(${pct / 100})`;
     actions.hidden = true;
+    if (aboutNotice) aboutNotice.textContent = `İndiriliyor (%${pct})`;
   } else if (payload.state === 'downloaded') {
     card.hidden = false;
     title.textContent = `Yeni sürüm hazır (v${payload.version})`;
     sub.textContent = 'Uygulama yeniden başlatıldığında kurulacak.';
     bar.hidden = true;
     actions.hidden = false;
+    if (aboutNotice) aboutNotice.textContent = `Yeni sürüm hazır (v${payload.version}).`;
   } else if (payload.state === 'up-to-date' && payload.manual) {
     card.hidden = false;
     title.textContent = 'Akış güncel ✓';
     sub.textContent = `Mevcut sürüm: v${payload.version || '1.0.0'}`;
     bar.hidden = true;
     actions.hidden = true;
+    if (aboutNotice) aboutNotice.textContent = `En güncel sürümdesin (v${payload.version || '1.0.0'}).`;
     hideTimer = setTimeout(() => {
       card.hidden = true;
     }, 3500);
@@ -201,6 +232,7 @@ ipcRenderer.on('akis:update-status', (_event, payload) => {
     sub.textContent = payload.message || 'Daha sonra tekrar dene.';
     bar.hidden = true;
     actions.hidden = true;
+    if (aboutNotice) aboutNotice.textContent = payload.message || 'Güncelleme denetlenemedi.';
     hideTimer = setTimeout(() => {
       card.hidden = true;
     }, 4000);
