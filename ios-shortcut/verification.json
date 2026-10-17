@@ -1,7 +1,7 @@
 {
   "structural_checks": "PASS",
-  "actions": 273,
-  "control_flow_groups": 33,
+  "actions": 247,
+  "control_flow_groups": 30,
   "mocked_workflow_scenarios": [
     "single photo bypasses video encoding",
     "photo album saves every image in order",

@@ -14,7 +14,7 @@
 				<key>CustomOutputName</key>
 				<string>configuredKey</string>
 				<key>UUID</key>
-				<string>d9425119-a731-4d07-aebf-3c710f8d3a50</string>
+				<string>12a140b2-3496-44d0-a853-9d504a59ab05</string>
 				<key>WFTextActionText</key>
 				<string></string>
 			</dict>
@@ -27,7 +27,7 @@
 				<key>CustomOutputName</key>
 				<string>Text</string>
 				<key>UUID</key>
-				<string>4aa4d03e-7471-4461-bfea-55ab46c6e0bf</string>
+				<string>0197574a-1272-4a36-a2f3-74811ea577f2</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -39,7 +39,7 @@
 								<key>OutputName</key>
 								<string>configuredKey</string>
 								<key>OutputUUID</key>
-								<string>d9425119-a731-4d07-aebf-3c710f8d3a50</string>
+								<string>12a140b2-3496-44d0-a853-9d504a59ab05</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -64,7 +64,7 @@
 						<key>OutputName</key>
 						<string>Text</string>
 						<key>OutputUUID</key>
-						<string>4aa4d03e-7471-4461-bfea-55ab46c6e0bf</string>
+						<string>0197574a-1272-4a36-a2f3-74811ea577f2</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -83,7 +83,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>fe23333e-5a12-4585-87ba-b99d8acc9247</string>
+				<string>0f6393f1-8bd2-40ec-b557-ee29ab79baa2</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -115,7 +115,7 @@
 				<key>CustomOutputName</key>
 				<string>enteredKey</string>
 				<key>UUID</key>
-				<string>97977332-f800-4418-8e7d-50d2d287ed34</string>
+				<string>3cf74c70-f675-4cd7-bf75-40f4c8832b6a</string>
 				<key>WFAskActionPrompt</key>
 				<string>AKIŞ kişisel anahtarını yapıştır. Kalıcı olması için kestirmenin ilk Metin adımına da ekleyebilirsin.</string>
 				<key>WFInputType</key>
@@ -130,7 +130,7 @@
 				<key>CustomOutputName</key>
 				<string>Text 1</string>
 				<key>UUID</key>
-				<string>ee9829fb-593d-4999-ba11-c84626af8899</string>
+				<string>560267ac-5838-4dba-8f46-0338a15b1bb5</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -142,7 +142,7 @@
 								<key>OutputName</key>
 								<string>enteredKey</string>
 								<key>OutputUUID</key>
-								<string>97977332-f800-4418-8e7d-50d2d287ed34</string>
+								<string>3cf74c70-f675-4cd7-bf75-40f4c8832b6a</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -167,7 +167,7 @@
 						<key>OutputName</key>
 						<string>Text 1</string>
 						<key>OutputUUID</key>
-						<string>ee9829fb-593d-4999-ba11-c84626af8899</string>
+						<string>560267ac-5838-4dba-8f46-0338a15b1bb5</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -190,9 +190,9 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>fe23333e-5a12-4585-87ba-b99d8acc9247</string>
+				<string>0f6393f1-8bd2-40ec-b557-ee29ab79baa2</string>
 				<key>UUID</key>
-				<string>c2886286-c2db-41eb-99f1-da3414de5e93</string>
+				<string>5305e388-88cf-4bcd-8b8d-84bfe17849a2</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -209,7 +209,7 @@
 				<key>CustomOutputName</key>
 				<string>keyTrimmed</string>
 				<key>UUID</key>
-				<string>ce90a628-b5a7-4f27-9298-04bdddf7ec7e</string>
+				<string>526f6472-5522-4ed6-a7e7-20e95bdfc2c2</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -240,7 +240,7 @@
 				<key>CustomOutputName</key>
 				<string>key</string>
 				<key>UUID</key>
-				<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+				<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -252,7 +252,7 @@
 								<key>OutputName</key>
 								<string>keyTrimmed</string>
 								<key>OutputUUID</key>
-								<string>ce90a628-b5a7-4f27-9298-04bdddf7ec7e</string>
+								<string>526f6472-5522-4ed6-a7e7-20e95bdfc2c2</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -281,7 +281,7 @@
 				<key>CustomOutputName</key>
 				<string>validKey</string>
 				<key>UUID</key>
-				<string>b19e090f-5626-4501-85fc-ea0956acce3d</string>
+				<string>c22c66bc-b27b-4741-a8eb-80194fc2b412</string>
 				<key>WFMatchTextPattern</key>
 				<string>^akis_[A-Za-z0-9_-]{43}$</string>
 				<key>text</key>
@@ -295,7 +295,7 @@
 								<key>OutputName</key>
 								<string>key</string>
 								<key>OutputUUID</key>
-								<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+								<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -314,7 +314,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>9cf809f3-2a3c-4205-aa56-57478b8eefc8</string>
+				<string>25aae8d1-18f6-4ebb-ac77-ae3344d50eb5</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -330,7 +330,7 @@
 							<key>OutputName</key>
 							<string>validKey</string>
 							<key>OutputUUID</key>
-							<string>b19e090f-5626-4501-85fc-ea0956acce3d</string>
+							<string>c22c66bc-b27b-4741-a8eb-80194fc2b412</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -367,9 +367,9 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>9cf809f3-2a3c-4205-aa56-57478b8eefc8</string>
+				<string>25aae8d1-18f6-4ebb-ac77-ae3344d50eb5</string>
 				<key>UUID</key>
-				<string>31a8cd17-586d-4b10-9e98-5ecb905af254</string>
+				<string>c996e469-713c-4662-8eb4-3998b03e46e9</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -386,7 +386,7 @@
 				<key>CustomOutputName</key>
 				<string>links</string>
 				<key>UUID</key>
-				<string>b7de5090-d4f0-4d18-9660-9cbc664f3f62</string>
+				<string>e3641181-d410-4395-9ee1-f9e3bb7e9ac8</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -415,7 +415,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>da54a8d7-271c-437e-9450-d609eee92d09</string>
+				<string>6b3b5794-1839-4bcd-a9c6-6af76762c7da</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -431,7 +431,7 @@
 							<key>OutputName</key>
 							<string>links</string>
 							<key>OutputUUID</key>
-							<string>b7de5090-d4f0-4d18-9660-9cbc664f3f62</string>
+							<string>e3641181-d410-4395-9ee1-f9e3bb7e9ac8</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -468,9 +468,9 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>da54a8d7-271c-437e-9450-d609eee92d09</string>
+				<string>6b3b5794-1839-4bcd-a9c6-6af76762c7da</string>
 				<key>UUID</key>
-				<string>b257ef5f-6f58-43d1-8823-dad1db662214</string>
+				<string>dbc6bb13-bef4-4987-8809-96d3f53e3493</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -487,7 +487,7 @@
 				<key>CustomOutputName</key>
 				<string>videoLink</string>
 				<key>UUID</key>
-				<string>2f7af544-2756-4ef9-9b96-063978e4627b</string>
+				<string>08328021-cd96-4fba-8ee2-da3877f7186f</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -495,7 +495,7 @@
 						<key>OutputName</key>
 						<string>links</string>
 						<key>OutputUUID</key>
-						<string>b7de5090-d4f0-4d18-9660-9cbc664f3f62</string>
+						<string>e3641181-d410-4395-9ee1-f9e3bb7e9ac8</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -514,7 +514,7 @@
 				<key>CustomOutputName</key>
 				<string>allowedLink</string>
 				<key>UUID</key>
-				<string>70f9c006-b74c-47aa-9630-0c5e4f0678b8</string>
+				<string>75a703d2-4536-4cc0-bd49-ee2c020efaa7</string>
 				<key>WFMatchTextCaseSensitive</key>
 				<false/>
 				<key>WFMatchTextPattern</key>
@@ -530,7 +530,7 @@
 								<key>OutputName</key>
 								<string>videoLink</string>
 								<key>OutputUUID</key>
-								<string>2f7af544-2756-4ef9-9b96-063978e4627b</string>
+								<string>08328021-cd96-4fba-8ee2-da3877f7186f</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -549,7 +549,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>e9e14d5f-ea19-4a19-9be6-cda4d893bbc6</string>
+				<string>6be594c5-e185-49e6-b8a8-3ab01ad2a9e1</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -565,7 +565,7 @@
 							<key>OutputName</key>
 							<string>allowedLink</string>
 							<key>OutputUUID</key>
-							<string>70f9c006-b74c-47aa-9630-0c5e4f0678b8</string>
+							<string>75a703d2-4536-4cc0-bd49-ee2c020efaa7</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -602,9 +602,9 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>e9e14d5f-ea19-4a19-9be6-cda4d893bbc6</string>
+				<string>6be594c5-e185-49e6-b8a8-3ab01ad2a9e1</string>
 				<key>UUID</key>
-				<string>2f403368-ece7-4df0-978b-e193d4a6b15f</string>
+				<string>813aed45-8758-4f00-af7a-1c29839f9f1b</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -621,7 +621,7 @@
 				<key>CustomOutputName</key>
 				<string>baseURL</string>
 				<key>UUID</key>
-				<string>99d056c6-d9c9-4549-890e-50bae98daeb5</string>
+				<string>6ba615d2-b7f8-4c65-bc10-c727c40cf77f</string>
 				<key>WFTextActionText</key>
 				<string>https://video.ardakaratas.com.tr/indir/api/shortcut</string>
 			</dict>
@@ -634,7 +634,7 @@
 				<key>CustomOutputName</key>
 				<string>created</string>
 				<key>UUID</key>
-				<string>7b871611-aa74-4610-963c-89b1b863a6c4</string>
+				<string>9571a41d-fd54-4d9e-bbbc-c2b87bffc8b6</string>
 				<key>WFHTTPBodyType</key>
 				<string>JSON</string>
 				<key>WFHTTPHeaders</key>
@@ -665,7 +665,7 @@
 												<key>OutputName</key>
 												<string>key</string>
 												<key>OutputUUID</key>
-												<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+												<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -720,48 +720,6 @@
 									<key>Value</key>
 									<dict>
 										<key>string</key>
-										<string>ios_compatible</string>
-									</dict>
-									<key>WFSerializationType</key>
-									<string>WFTextTokenString</string>
-								</dict>
-								<key>WFValue</key>
-								<dict>
-									<key>Value</key>
-									<true/>
-									<key>WFSerializationType</key>
-									<string>WFNumberSubstitutableState</string>
-								</dict>
-							</dict>
-							<dict>
-								<key>WFItemType</key>
-								<integer>4</integer>
-								<key>WFKey</key>
-								<dict>
-									<key>Value</key>
-									<dict>
-										<key>string</key>
-										<string>include_photos</string>
-									</dict>
-									<key>WFSerializationType</key>
-									<string>WFTextTokenString</string>
-								</dict>
-								<key>WFValue</key>
-								<dict>
-									<key>Value</key>
-									<true/>
-									<key>WFSerializationType</key>
-									<string>WFNumberSubstitutableState</string>
-								</dict>
-							</dict>
-							<dict>
-								<key>WFItemType</key>
-								<integer>4</integer>
-								<key>WFKey</key>
-								<dict>
-									<key>Value</key>
-									<dict>
-										<key>string</key>
 										<string>select_quality</string>
 									</dict>
 									<key>WFSerializationType</key>
@@ -797,7 +755,7 @@
 												<key>OutputName</key>
 												<string>videoLink</string>
 												<key>OutputUUID</key>
-												<string>2f7af544-2756-4ef9-9b96-063978e4627b</string>
+												<string>08328021-cd96-4fba-8ee2-da3877f7186f</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -807,6 +765,48 @@
 									</dict>
 									<key>WFSerializationType</key>
 									<string>WFTextTokenString</string>
+								</dict>
+							</dict>
+							<dict>
+								<key>WFItemType</key>
+								<integer>4</integer>
+								<key>WFKey</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>ios_compatible</string>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+								<key>WFValue</key>
+								<dict>
+									<key>Value</key>
+									<true/>
+									<key>WFSerializationType</key>
+									<string>WFNumberSubstitutableState</string>
+								</dict>
+							</dict>
+							<dict>
+								<key>WFItemType</key>
+								<integer>4</integer>
+								<key>WFKey</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>include_photos</string>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+								<key>WFValue</key>
+								<dict>
+									<key>Value</key>
+									<true/>
+									<key>WFSerializationType</key>
+									<string>WFNumberSubstitutableState</string>
 								</dict>
 							</dict>
 						</array>
@@ -825,7 +825,7 @@
 								<key>OutputName</key>
 								<string>baseURL</string>
 								<key>OutputUUID</key>
-								<string>99d056c6-d9c9-4549-890e-50bae98daeb5</string>
+								<string>6ba615d2-b7f8-4c65-bc10-c727c40cf77f</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -846,7 +846,7 @@
 				<key>CustomOutputName</key>
 				<string>createdDictionary</string>
 				<key>UUID</key>
-				<string>abea28f0-5c8d-46ab-8e85-6385775f0852</string>
+				<string>8e0162c7-e55b-4c30-8b37-92fdf39aa117</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -854,7 +854,7 @@
 						<key>OutputName</key>
 						<string>created</string>
 						<key>OutputUUID</key>
-						<string>7b871611-aa74-4610-963c-89b1b863a6c4</string>
+						<string>9571a41d-fd54-4d9e-bbbc-c2b87bffc8b6</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -871,7 +871,7 @@
 				<key>CustomOutputName</key>
 				<string>jobID</string>
 				<key>UUID</key>
-				<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+				<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 				<key>WFDictionaryKey</key>
 				<string>id</string>
 				<key>WFGetDictionaryValueType</key>
@@ -883,7 +883,7 @@
 						<key>OutputName</key>
 						<string>createdDictionary</string>
 						<key>OutputUUID</key>
-						<string>abea28f0-5c8d-46ab-8e85-6385775f0852</string>
+						<string>8e0162c7-e55b-4c30-8b37-92fdf39aa117</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -900,7 +900,7 @@
 				<key>CustomOutputName</key>
 				<string>validID</string>
 				<key>UUID</key>
-				<string>30b4cb58-56b7-43fe-ad8b-5a1cafb1ac2f</string>
+				<string>a9abf796-ec89-418e-b639-a1d1effce991</string>
 				<key>WFMatchTextPattern</key>
 				<string>^[a-f0-9]{32}$</string>
 				<key>text</key>
@@ -914,7 +914,7 @@
 								<key>OutputName</key>
 								<string>jobID</string>
 								<key>OutputUUID</key>
-								<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+								<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -933,7 +933,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>20935018-9e89-421a-8f0a-ef46ccc1269f</string>
+				<string>01cce752-a4c4-4130-8af7-9ad16f385e9b</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -949,7 +949,7 @@
 							<key>OutputName</key>
 							<string>validID</string>
 							<key>OutputUUID</key>
-							<string>30b4cb58-56b7-43fe-ad8b-5a1cafb1ac2f</string>
+							<string>a9abf796-ec89-418e-b639-a1d1effce991</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -967,7 +967,7 @@
 				<key>CustomOutputName</key>
 				<string>createError</string>
 				<key>UUID</key>
-				<string>6367b8af-97dd-448a-a65d-95094e1fd073</string>
+				<string>14124cb8-3c0b-4112-a6e6-26fc7ecd1cb6</string>
 				<key>WFDictionaryKey</key>
 				<string>error</string>
 				<key>WFGetDictionaryValueType</key>
@@ -979,7 +979,7 @@
 						<key>OutputName</key>
 						<string>createdDictionary</string>
 						<key>OutputUUID</key>
-						<string>abea28f0-5c8d-46ab-8e85-6385775f0852</string>
+						<string>8e0162c7-e55b-4c30-8b37-92fdf39aa117</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1006,7 +1006,7 @@
 								<key>OutputName</key>
 								<string>createError</string>
 								<key>OutputUUID</key>
-								<string>6367b8af-97dd-448a-a65d-95094e1fd073</string>
+								<string>14124cb8-3c0b-4112-a6e6-26fc7ecd1cb6</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1037,9 +1037,9 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>20935018-9e89-421a-8f0a-ef46ccc1269f</string>
+				<string>01cce752-a4c4-4130-8af7-9ad16f385e9b</string>
 				<key>UUID</key>
-				<string>077d1216-1c75-43d8-8e93-660182cd4ff3</string>
+				<string>33fefae9-1ffb-4601-adaf-6b90b44493eb</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -1056,7 +1056,7 @@
 				<key>CustomOutputName</key>
 				<string>jobURL</string>
 				<key>UUID</key>
-				<string>e490ba97-922f-410c-838c-f4f434c24541</string>
+				<string>8522835c-859b-425e-8db5-16ec51be2fb8</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -1068,7 +1068,7 @@
 								<key>OutputName</key>
 								<string>baseURL</string>
 								<key>OutputUUID</key>
-								<string>99d056c6-d9c9-4549-890e-50bae98daeb5</string>
+								<string>6ba615d2-b7f8-4c65-bc10-c727c40cf77f</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1077,7 +1077,7 @@
 								<key>OutputName</key>
 								<string>jobID</string>
 								<key>OutputUUID</key>
-								<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+								<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1098,7 +1098,7 @@
 				<key>CustomOutputName</key>
 				<string>Text 2</string>
 				<key>UUID</key>
-				<string>1c5e7861-416b-45a9-a80d-195a35b3d5ee</string>
+				<string>b0cdc695-34b9-4382-8c1d-d71cc74ac6e4</string>
 				<key>WFTextActionText</key>
 				<string>no</string>
 			</dict>
@@ -1115,7 +1115,7 @@
 						<key>OutputName</key>
 						<string>Text 2</string>
 						<key>OutputUUID</key>
-						<string>1c5e7861-416b-45a9-a80d-195a35b3d5ee</string>
+						<string>b0cdc695-34b9-4382-8c1d-d71cc74ac6e4</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1130,49 +1130,11 @@
 		</dict>
 		<dict>
 			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.gettext</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>CustomOutputName</key>
-				<string>Text 3</string>
-				<key>UUID</key>
-				<string>e1199e3c-32e4-4c26-b75a-e7bddcb1efc9</string>
-				<key>WFTextActionText</key>
-				<string></string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.setvariable</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFInput</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>OutputName</key>
-						<string>Text 3</string>
-						<key>OutputUUID</key>
-						<string>e1199e3c-32e4-4c26-b75a-e7bddcb1efc9</string>
-						<key>Type</key>
-						<string>ActionOutput</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenAttachment</string>
-				</dict>
-				<key>WFSerializationType</key>
-				<string>WFTextTokenAttachment</string>
-				<key>WFVariableName</key>
-				<string>lastStage</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
 			<string>is.workflow.actions.repeat.count</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>7332d288-2aaf-47f3-a30d-c93417101c0d</string>
+				<string>74d6fc34-e9c4-4ee2-a518-54fa105fd803</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFRepeatCount</key>
@@ -1210,7 +1172,7 @@
 				<key>CustomOutputName</key>
 				<string>response</string>
 				<key>UUID</key>
-				<string>a0cead7f-0815-427b-8a66-b0e842aac359</string>
+				<string>f6a4b960-ee29-41a7-9d15-40292ac53404</string>
 				<key>WFHTTPHeaders</key>
 				<dict>
 					<key>Value</key>
@@ -1239,7 +1201,7 @@
 												<key>OutputName</key>
 												<string>key</string>
 												<key>OutputUUID</key>
-												<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+												<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -1269,7 +1231,7 @@
 								<key>OutputName</key>
 								<string>jobURL</string>
 								<key>OutputUUID</key>
-								<string>e490ba97-922f-410c-838c-f4f434c24541</string>
+								<string>8522835c-859b-425e-8db5-16ec51be2fb8</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1290,7 +1252,7 @@
 				<key>CustomOutputName</key>
 				<string>state</string>
 				<key>UUID</key>
-				<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
+				<string>d7b0e972-9c98-45f2-9b07-07e27ab146ae</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -1298,7 +1260,7 @@
 						<key>OutputName</key>
 						<string>response</string>
 						<key>OutputUUID</key>
-						<string>a0cead7f-0815-427b-8a66-b0e842aac359</string>
+						<string>f6a4b960-ee29-41a7-9d15-40292ac53404</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1315,7 +1277,7 @@
 				<key>CustomOutputName</key>
 				<string>statusValue</string>
 				<key>UUID</key>
-				<string>738a159d-9d21-495f-9998-5dae1d62168c</string>
+				<string>922c40e4-8f7d-4aad-a166-175a4d2b6c2f</string>
 				<key>WFDictionaryKey</key>
 				<string>status</string>
 				<key>WFGetDictionaryValueType</key>
@@ -1327,7 +1289,7 @@
 						<key>OutputName</key>
 						<string>state</string>
 						<key>OutputUUID</key>
-						<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
+						<string>d7b0e972-9c98-45f2-9b07-07e27ab146ae</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1342,9 +1304,9 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 4</string>
+				<string>Text 3</string>
 				<key>UUID</key>
-				<string>9607b8f7-b933-4709-bd38-1ca9097435cc</string>
+				<string>6a9d16f3-244a-4fd9-9e7e-1d00ada92a5d</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -1356,7 +1318,7 @@
 								<key>OutputName</key>
 								<string>statusValue</string>
 								<key>OutputUUID</key>
-								<string>738a159d-9d21-495f-9998-5dae1d62168c</string>
+								<string>922c40e4-8f7d-4aad-a166-175a4d2b6c2f</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1379,9 +1341,9 @@
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 4</string>
+						<string>Text 3</string>
 						<key>OutputUUID</key>
-						<string>9607b8f7-b933-4709-bd38-1ca9097435cc</string>
+						<string>6a9d16f3-244a-4fd9-9e7e-1d00ada92a5d</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1400,7 +1362,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8455c479-57eb-49d4-a04f-6fddd5929c83</string>
+				<string>972ed8c0-cc7b-49d8-b5d6-6b7766268358</string>
 				<key>WFCondition</key>
 				<integer>4</integer>
 				<key>WFConditionalActionString</key>
@@ -1434,7 +1396,7 @@
 				<key>CustomOutputName</key>
 				<string>failure</string>
 				<key>UUID</key>
-				<string>3efc8b03-cc00-4ba5-9784-87cae178cca1</string>
+				<string>6b85f35b-4ce2-4070-a175-a02a95f8b7e9</string>
 				<key>WFDictionaryKey</key>
 				<string>error</string>
 				<key>WFGetDictionaryValueType</key>
@@ -1446,7 +1408,7 @@
 						<key>OutputName</key>
 						<string>state</string>
 						<key>OutputUUID</key>
-						<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
+						<string>d7b0e972-9c98-45f2-9b07-07e27ab146ae</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1463,7 +1425,7 @@
 				<key>CustomOutputName</key>
 				<string>recoveryChoices</string>
 				<key>UUID</key>
-				<string>dced1e4a-cae5-4464-b325-498627603a3f</string>
+				<string>374202ca-5966-4e41-9edb-74d3ba9f5e06</string>
 				<key>WFDictionaryKey</key>
 				<string>recovery_choices</string>
 				<key>WFGetDictionaryValueType</key>
@@ -1475,7 +1437,7 @@
 						<key>OutputName</key>
 						<string>state</string>
 						<key>OutputUUID</key>
-						<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
+						<string>d7b0e972-9c98-45f2-9b07-07e27ab146ae</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1490,9 +1452,9 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 5</string>
+				<string>Text 4</string>
 				<key>UUID</key>
-				<string>b51f6552-4692-43b2-82e7-9fc933bb594a</string>
+				<string>f47d7dc5-4ec0-4cf0-bb2d-1a296b319658</string>
 				<key>WFTextActionText</key>
 				<string>no</string>
 			</dict>
@@ -1507,9 +1469,9 @@
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 5</string>
+						<string>Text 4</string>
 						<key>OutputUUID</key>
-						<string>b51f6552-4692-43b2-82e7-9fc933bb594a</string>
+						<string>f47d7dc5-4ec0-4cf0-bb2d-1a296b319658</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1528,7 +1490,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>6f3d2ffd-0b1d-482e-a1e5-d6f3487a8659</string>
+				<string>b26d3a70-6e02-47a9-a8e2-58453002ca65</string>
 				<key>WFCondition</key>
 				<integer>100</integer>
 				<key>WFControlFlowMode</key>
@@ -1544,7 +1506,7 @@
 							<key>OutputName</key>
 							<string>recoveryChoices</string>
 							<key>OutputUUID</key>
-							<string>dced1e4a-cae5-4464-b325-498627603a3f</string>
+							<string>374202ca-5966-4e41-9edb-74d3ba9f5e06</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -1562,7 +1524,7 @@
 				<key>CustomOutputName</key>
 				<string>recoveryChoice</string>
 				<key>UUID</key>
-				<string>b1e480b1-6e50-40b6-98ec-93e4dd141cd4</string>
+				<string>8424af57-9a9b-4cac-823b-75990c4904f8</string>
 				<key>WFChooseFromListActionPrompt</key>
 				<dict>
 					<key>Value</key>
@@ -1574,7 +1536,7 @@
 								<key>OutputName</key>
 								<string>failure</string>
 								<key>OutputUUID</key>
-								<string>3efc8b03-cc00-4ba5-9784-87cae178cca1</string>
+								<string>6b85f35b-4ce2-4070-a175-a02a95f8b7e9</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1593,7 +1555,7 @@ Nasıl devam edilsin?</string>
 						<key>OutputName</key>
 						<string>recoveryChoices</string>
 						<key>OutputUUID</key>
-						<string>dced1e4a-cae5-4464-b325-498627603a3f</string>
+						<string>374202ca-5966-4e41-9edb-74d3ba9f5e06</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1608,9 +1570,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 6</string>
+				<string>Text 5</string>
 				<key>UUID</key>
-				<string>21baf417-adbe-40e0-9f1f-2adb9ae6d937</string>
+				<string>9c436da5-90df-4797-acc9-aae88e3f9fae</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -1622,7 +1584,7 @@ Nasıl devam edilsin?</string>
 								<key>OutputName</key>
 								<string>recoveryChoice</string>
 								<key>OutputUUID</key>
-								<string>b1e480b1-6e50-40b6-98ec-93e4dd141cd4</string>
+								<string>8424af57-9a9b-4cac-823b-75990c4904f8</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1645,9 +1607,9 @@ Nasıl devam edilsin?</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 6</string>
+						<string>Text 5</string>
 						<key>OutputUUID</key>
-						<string>21baf417-adbe-40e0-9f1f-2adb9ae6d937</string>
+						<string>9c436da5-90df-4797-acc9-aae88e3f9fae</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1666,7 +1628,7 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>2734efe7-7fbd-44f2-91e2-2953fc27c356</string>
+				<string>6500cc86-0c7c-4e51-b71e-02284fe05027</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -1704,9 +1666,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>2734efe7-7fbd-44f2-91e2-2953fc27c356</string>
+				<string>6500cc86-0c7c-4e51-b71e-02284fe05027</string>
 				<key>UUID</key>
-				<string>d74e9384-7f22-458b-9074-49f9168d29ae</string>
+				<string>3f92f1f5-575f-4189-8bfd-999c99d6fddf</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -1721,7 +1683,7 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>5e16bff2-d533-4903-bd09-f7083238beff</string>
+				<string>87aaeaef-a0cd-4049-a618-d6f880e9d349</string>
 				<key>WFCondition</key>
 				<integer>5</integer>
 				<key>WFConditionalActionString</key>
@@ -1755,7 +1717,7 @@ Nasıl devam edilsin?</string>
 				<key>CustomOutputName</key>
 				<string>retryResponse</string>
 				<key>UUID</key>
-				<string>59560773-808f-4020-804b-aee070a50a68</string>
+				<string>28a4c1c1-e4fc-4242-8907-1efb66b35feb</string>
 				<key>WFHTTPBodyType</key>
 				<string>JSON</string>
 				<key>WFHTTPHeaders</key>
@@ -1786,7 +1748,7 @@ Nasıl devam edilsin?</string>
 												<key>OutputName</key>
 												<string>key</string>
 												<key>OutputUUID</key>
-												<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+												<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -1881,7 +1843,7 @@ Nasıl devam edilsin?</string>
 								<key>OutputName</key>
 								<string>jobURL</string>
 								<key>OutputUUID</key>
-								<string>e490ba97-922f-410c-838c-f4f434c24541</string>
+								<string>8522835c-859b-425e-8db5-16ec51be2fb8</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1902,7 +1864,7 @@ Nasıl devam edilsin?</string>
 				<key>CustomOutputName</key>
 				<string>retryResult</string>
 				<key>UUID</key>
-				<string>51b54048-b08a-4074-ac31-dc0448a50287</string>
+				<string>c2c661f4-0aa9-49c9-a624-0fe5650d80c8</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -1910,7 +1872,7 @@ Nasıl devam edilsin?</string>
 						<key>OutputName</key>
 						<string>retryResponse</string>
 						<key>OutputUUID</key>
-						<string>59560773-808f-4020-804b-aee070a50a68</string>
+						<string>28a4c1c1-e4fc-4242-8907-1efb66b35feb</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1927,7 +1889,7 @@ Nasıl devam edilsin?</string>
 				<key>CustomOutputName</key>
 				<string>retryAccepted</string>
 				<key>UUID</key>
-				<string>de95c509-4dc2-4a98-860d-96cea41c5338</string>
+				<string>bde45568-458e-48e0-9ba5-c753b70e3311</string>
 				<key>WFDictionaryKey</key>
 				<string>accepted</string>
 				<key>WFGetDictionaryValueType</key>
@@ -1939,7 +1901,7 @@ Nasıl devam edilsin?</string>
 						<key>OutputName</key>
 						<string>retryResult</string>
 						<key>OutputUUID</key>
-						<string>51b54048-b08a-4074-ac31-dc0448a50287</string>
+						<string>c2c661f4-0aa9-49c9-a624-0fe5650d80c8</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -1954,9 +1916,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 7</string>
+				<string>Text 6</string>
 				<key>UUID</key>
-				<string>c794f4a3-7c9d-4852-871b-1730f65b0d20</string>
+				<string>dc6c32e9-e578-4173-972c-344842fe5af1</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -1968,7 +1930,7 @@ Nasıl devam edilsin?</string>
 								<key>OutputName</key>
 								<string>retryAccepted</string>
 								<key>OutputUUID</key>
-								<string>de95c509-4dc2-4a98-860d-96cea41c5338</string>
+								<string>bde45568-458e-48e0-9ba5-c753b70e3311</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -1991,9 +1953,9 @@ Nasıl devam edilsin?</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 7</string>
+						<string>Text 6</string>
 						<key>OutputUUID</key>
-						<string>c794f4a3-7c9d-4852-871b-1730f65b0d20</string>
+						<string>dc6c32e9-e578-4173-972c-344842fe5af1</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2012,7 +1974,7 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>16ead229-ad62-4aa3-a3a0-7058893030bf</string>
+				<string>2fd678d8-b62e-4266-b975-7535e53c0db8</string>
 				<key>WFCondition</key>
 				<integer>5</integer>
 				<key>WFConditionalActionString</key>
@@ -2046,7 +2008,7 @@ Nasıl devam edilsin?</string>
 				<key>CustomOutputName</key>
 				<string>retryError</string>
 				<key>UUID</key>
-				<string>7b078e0e-c0ce-4d88-841e-35971421f838</string>
+				<string>2c593386-d760-45c9-a9f4-104af07901a1</string>
 				<key>WFDictionaryKey</key>
 				<string>error</string>
 				<key>WFGetDictionaryValueType</key>
@@ -2058,7 +2020,7 @@ Nasıl devam edilsin?</string>
 						<key>OutputName</key>
 						<string>retryResult</string>
 						<key>OutputUUID</key>
-						<string>51b54048-b08a-4074-ac31-dc0448a50287</string>
+						<string>c2c661f4-0aa9-49c9-a624-0fe5650d80c8</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2085,7 +2047,7 @@ Nasıl devam edilsin?</string>
 								<key>OutputName</key>
 								<string>retryError</string>
 								<key>OutputUUID</key>
-								<string>7b078e0e-c0ce-4d88-841e-35971421f838</string>
+								<string>2c593386-d760-45c9-a9f4-104af07901a1</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -2114,9 +2076,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>16ead229-ad62-4aa3-a3a0-7058893030bf</string>
+				<string>2fd678d8-b62e-4266-b975-7535e53c0db8</string>
 				<key>UUID</key>
-				<string>9dd602aa-2cc4-4af3-90e1-1535433d8cc2</string>
+				<string>2d918104-61cd-43b4-b87c-7b919c78a736</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -2131,9 +2093,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 8</string>
+				<string>Text 7</string>
 				<key>UUID</key>
-				<string>29853b07-7e31-42bb-a3ff-181652cae2f5</string>
+				<string>aa74c90e-053b-4ebc-9778-10879865282f</string>
 				<key>WFTextActionText</key>
 				<string>yes</string>
 			</dict>
@@ -2148,9 +2110,9 @@ Nasıl devam edilsin?</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 8</string>
+						<string>Text 7</string>
 						<key>OutputUUID</key>
-						<string>29853b07-7e31-42bb-a3ff-181652cae2f5</string>
+						<string>aa74c90e-053b-4ebc-9778-10879865282f</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2169,9 +2131,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 9</string>
+				<string>Text 8</string>
 				<key>UUID</key>
-				<string>37891637-5403-4712-9958-c45a4d207cc9</string>
+				<string>91fd6d03-4052-4f07-9f21-4fa3c7bcb8fe</string>
 				<key>WFTextActionText</key>
 				<string>no</string>
 			</dict>
@@ -2186,9 +2148,9 @@ Nasıl devam edilsin?</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 9</string>
+						<string>Text 8</string>
 						<key>OutputUUID</key>
-						<string>37891637-5403-4712-9958-c45a4d207cc9</string>
+						<string>91fd6d03-4052-4f07-9f21-4fa3c7bcb8fe</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2207,47 +2169,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 10</string>
+				<string>Text 9</string>
 				<key>UUID</key>
-				<string>f07c5ed6-9fd2-4a1b-8080-7da30ae0a5e5</string>
-				<key>WFTextActionText</key>
-				<string></string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.setvariable</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFInput</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>OutputName</key>
-						<string>Text 10</string>
-						<key>OutputUUID</key>
-						<string>f07c5ed6-9fd2-4a1b-8080-7da30ae0a5e5</string>
-						<key>Type</key>
-						<string>ActionOutput</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenAttachment</string>
-				</dict>
-				<key>WFSerializationType</key>
-				<string>WFTextTokenAttachment</string>
-				<key>WFVariableName</key>
-				<string>lastStage</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.gettext</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>CustomOutputName</key>
-				<string>Text 11</string>
-				<key>UUID</key>
-				<string>35f387e7-b483-4825-b39f-53fdc1b0f967</string>
+				<string>7ead1c50-556a-4634-a309-db25b02229eb</string>
 				<key>WFTextActionText</key>
 				<string>queued</string>
 			</dict>
@@ -2262,9 +2186,9 @@ Nasıl devam edilsin?</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 11</string>
+						<string>Text 9</string>
 						<key>OutputUUID</key>
-						<string>35f387e7-b483-4825-b39f-53fdc1b0f967</string>
+						<string>7ead1c50-556a-4634-a309-db25b02229eb</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2287,9 +2211,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>5e16bff2-d533-4903-bd09-f7083238beff</string>
+				<string>87aaeaef-a0cd-4049-a618-d6f880e9d349</string>
 				<key>UUID</key>
-				<string>e6e26903-9541-4abb-82b5-febafe3dd466</string>
+				<string>a4739bfa-bb5c-4bf9-acc1-db2fdea1312e</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -2304,9 +2228,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>6f3d2ffd-0b1d-482e-a1e5-d6f3487a8659</string>
+				<string>b26d3a70-6e02-47a9-a8e2-58453002ca65</string>
 				<key>UUID</key>
-				<string>0e6e9938-59dc-49f0-bdc1-e2a97374211f</string>
+				<string>cc0584d4-ab46-4256-a631-6dddc12ceb8c</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -2321,7 +2245,7 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>7b82e68e-1cfd-40d7-89b0-8c5e8723a343</string>
+				<string>39e8347d-4692-400d-a0db-d3c3e1c79edf</string>
 				<key>WFCondition</key>
 				<integer>4</integer>
 				<key>WFConditionalActionString</key>
@@ -2365,7 +2289,7 @@ Nasıl devam edilsin?</string>
 								<key>OutputName</key>
 								<string>failure</string>
 								<key>OutputUUID</key>
-								<string>3efc8b03-cc00-4ba5-9784-87cae178cca1</string>
+								<string>6b85f35b-4ce2-4070-a175-a02a95f8b7e9</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -2374,7 +2298,7 @@ Nasıl devam edilsin?</string>
 								<key>OutputName</key>
 								<string>jobID</string>
 								<key>OutputUUID</key>
-								<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+								<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -2407,9 +2331,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>7b82e68e-1cfd-40d7-89b0-8c5e8723a343</string>
+				<string>39e8347d-4692-400d-a0db-d3c3e1c79edf</string>
 				<key>UUID</key>
-				<string>fdfb56f1-1eb3-400e-89b3-502a3c683bde</string>
+				<string>69ed4f2b-824f-4c66-b31f-0c3b55068157</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -2424,9 +2348,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8455c479-57eb-49d4-a04f-6fddd5929c83</string>
+				<string>972ed8c0-cc7b-49d8-b5d6-6b7766268358</string>
 				<key>UUID</key>
-				<string>90b4ee30-d158-42c6-8796-b94a7cb75508</string>
+				<string>5557c2d7-77aa-45e2-ac98-db770a42960c</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -2441,7 +2365,7 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>6d836b29-bcb7-422f-a411-ce317453ab21</string>
+				<string>0501f4ce-0b94-405f-9aa7-6187c19c5010</string>
 				<key>WFCondition</key>
 				<integer>4</integer>
 				<key>WFConditionalActionString</key>
@@ -2494,9 +2418,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>6d836b29-bcb7-422f-a411-ce317453ab21</string>
+				<string>0501f4ce-0b94-405f-9aa7-6187c19c5010</string>
 				<key>UUID</key>
-				<string>df2ac150-017c-46e4-84a8-a929037a4f33</string>
+				<string>3ebca0cb-fc8c-46dc-94ba-bc407cbb65a2</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -2511,7 +2435,7 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>a855bea4-f302-4391-881b-9a11648ce380</string>
+				<string>20d6b6b1-3aa0-4d72-a6d3-25fa6599de56</string>
 				<key>WFCondition</key>
 				<integer>4</integer>
 				<key>WFConditionalActionString</key>
@@ -2543,7 +2467,7 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>2a2ee023-c868-4caa-9193-49c7660583b6</string>
+				<string>9f2dfbf6-1008-4125-9c2f-75b5fb045bde</string>
 				<key>WFCondition</key>
 				<integer>4</integer>
 				<key>WFConditionalActionString</key>
@@ -2577,7 +2501,7 @@ Nasıl devam edilsin?</string>
 				<key>CustomOutputName</key>
 				<string>choices</string>
 				<key>UUID</key>
-				<string>0d4a5404-f513-461d-8336-3d24942910dc</string>
+				<string>25195537-c4bc-4327-8ab6-cfc5f8bab559</string>
 				<key>WFDictionaryKey</key>
 				<string>menu_choices</string>
 				<key>WFGetDictionaryValueType</key>
@@ -2589,7 +2513,7 @@ Nasıl devam edilsin?</string>
 						<key>OutputName</key>
 						<string>state</string>
 						<key>OutputUUID</key>
-						<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
+						<string>d7b0e972-9c98-45f2-9b07-07e27ab146ae</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2604,7 +2528,7 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>e211fdfc-14fa-4ec2-b366-2197a242ec74</string>
+				<string>bf661d9d-579e-4933-b8b8-bd2940eb1391</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -2620,7 +2544,7 @@ Nasıl devam edilsin?</string>
 							<key>OutputName</key>
 							<string>choices</string>
 							<key>OutputUUID</key>
-							<string>0d4a5404-f513-461d-8336-3d24942910dc</string>
+							<string>25195537-c4bc-4327-8ab6-cfc5f8bab559</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -2657,9 +2581,9 @@ Nasıl devam edilsin?</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>e211fdfc-14fa-4ec2-b366-2197a242ec74</string>
+				<string>bf661d9d-579e-4933-b8b8-bd2940eb1391</string>
 				<key>UUID</key>
-				<string>f657d503-6a9d-4813-b24e-8d73c8db1e5c</string>
+				<string>166501a1-4f1b-46cd-b784-af19d71c657f</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -2676,7 +2600,7 @@ Nasıl devam edilsin?</string>
 				<key>CustomOutputName</key>
 				<string>selectedQuality</string>
 				<key>UUID</key>
-				<string>b6d5300f-e291-422b-8320-ae6b49b0232e</string>
+				<string>b22a5ac0-c205-4ccd-9695-c5bcbce75064</string>
 				<key>WFChooseFromListActionPrompt</key>
 				<string>Video kalitesini seç
 Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
@@ -2687,7 +2611,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>choices</string>
 						<key>OutputUUID</key>
-						<string>0d4a5404-f513-461d-8336-3d24942910dc</string>
+						<string>25195537-c4bc-4327-8ab6-cfc5f8bab559</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2702,7 +2626,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>86e85ae0-7333-45da-a0ea-a1a904e278f7</string>
+				<string>8628d169-646f-4180-8a98-503b4425c64a</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -2718,7 +2642,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 							<key>OutputName</key>
 							<string>selectedQuality</string>
 							<key>OutputUUID</key>
-							<string>b6d5300f-e291-422b-8320-ae6b49b0232e</string>
+							<string>b22a5ac0-c205-4ccd-9695-c5bcbce75064</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -2742,9 +2666,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>86e85ae0-7333-45da-a0ea-a1a904e278f7</string>
+				<string>8628d169-646f-4180-8a98-503b4425c64a</string>
 				<key>UUID</key>
-				<string>b5e1514e-4854-4e62-b3b3-1361c55bc5bb</string>
+				<string>f7883acb-9336-492f-9141-a1177fcee26f</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -2761,7 +2685,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>downloadResponse</string>
 				<key>UUID</key>
-				<string>237b5494-4035-4bd1-a1c0-1775d236772c</string>
+				<string>a8dbce12-c0b6-4380-b521-3ff53398ac77</string>
 				<key>WFHTTPBodyType</key>
 				<string>JSON</string>
 				<key>WFHTTPHeaders</key>
@@ -2792,7 +2716,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 												<key>OutputName</key>
 												<string>key</string>
 												<key>OutputUUID</key>
-												<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+												<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -2861,7 +2785,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 												<key>OutputName</key>
 												<string>selectedQuality</string>
 												<key>OutputUUID</key>
-												<string>b6d5300f-e291-422b-8320-ae6b49b0232e</string>
+												<string>b22a5ac0-c205-4ccd-9695-c5bcbce75064</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -2910,7 +2834,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>jobURL</string>
 								<key>OutputUUID</key>
-								<string>e490ba97-922f-410c-838c-f4f434c24541</string>
+								<string>8522835c-859b-425e-8db5-16ec51be2fb8</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -2931,7 +2855,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>downloadResult</string>
 				<key>UUID</key>
-				<string>c4c3f309-b26e-43fe-a08e-8d623a2cbfa9</string>
+				<string>08c34673-c64f-4c28-b4e5-f576472bbb8c</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -2939,7 +2863,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>downloadResponse</string>
 						<key>OutputUUID</key>
-						<string>237b5494-4035-4bd1-a1c0-1775d236772c</string>
+						<string>a8dbce12-c0b6-4380-b521-3ff53398ac77</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2956,7 +2880,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>needsQuality</string>
 				<key>UUID</key>
-				<string>7fa46e67-e8f1-4c9a-b7d1-2de8e9846fa7</string>
+				<string>77e2ec22-cf7d-4ad7-8ec5-4995f64c1d32</string>
 				<key>WFDictionaryKey</key>
 				<string>suggested_choices</string>
 				<key>WFGetDictionaryValueType</key>
@@ -2968,7 +2892,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>downloadResult</string>
 						<key>OutputUUID</key>
-						<string>c4c3f309-b26e-43fe-a08e-8d623a2cbfa9</string>
+						<string>08c34673-c64f-4c28-b4e5-f576472bbb8c</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -2985,7 +2909,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>downloadAcceptedValue</string>
 				<key>UUID</key>
-				<string>cc7f5c21-729c-4b3a-9a06-d3d53f61eefd</string>
+				<string>4700dc6d-f378-43c5-bf1a-88875f6ebae4</string>
 				<key>WFDictionaryKey</key>
 				<string>accepted</string>
 				<key>WFGetDictionaryValueType</key>
@@ -2997,7 +2921,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>downloadResult</string>
 						<key>OutputUUID</key>
-						<string>c4c3f309-b26e-43fe-a08e-8d623a2cbfa9</string>
+						<string>08c34673-c64f-4c28-b4e5-f576472bbb8c</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3012,9 +2936,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 12</string>
+				<string>Text 10</string>
 				<key>UUID</key>
-				<string>88b06914-1c84-4708-bae4-d1571651ee83</string>
+				<string>14000be9-5ad5-496e-adaa-017417b363e8</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -3026,7 +2950,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>downloadAcceptedValue</string>
 								<key>OutputUUID</key>
-								<string>cc7f5c21-729c-4b3a-9a06-d3d53f61eefd</string>
+								<string>4700dc6d-f378-43c5-bf1a-88875f6ebae4</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -3049,9 +2973,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 12</string>
+						<string>Text 10</string>
 						<key>OutputUUID</key>
-						<string>88b06914-1c84-4708-bae4-d1571651ee83</string>
+						<string>14000be9-5ad5-496e-adaa-017417b363e8</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3070,7 +2994,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>14beac2d-c7e3-46dd-9966-b54a68f29a22</string>
+				<string>85ecf032-b1cc-4d39-923f-7b948f69a4be</string>
 				<key>WFCondition</key>
 				<integer>100</integer>
 				<key>WFControlFlowMode</key>
@@ -3086,7 +3010,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 							<key>OutputName</key>
 							<string>needsQuality</string>
 							<key>OutputUUID</key>
-							<string>7fa46e67-e8f1-4c9a-b7d1-2de8e9846fa7</string>
+							<string>77e2ec22-cf7d-4ad7-8ec5-4995f64c1d32</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -3104,7 +3028,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>suggestedQuality</string>
 				<key>UUID</key>
-				<string>d8717109-a3a4-489a-849d-352d0628fc8c</string>
+				<string>dc4e90ae-ed7b-4aa1-9003-4a8fd1d629ac</string>
 				<key>WFChooseFromListActionPrompt</key>
 				<string>Bu kalite 500 MB sınırını aşabilir. Daha düşük bir kalite seç.</string>
 				<key>WFInput</key>
@@ -3114,7 +3038,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>needsQuality</string>
 						<key>OutputUUID</key>
-						<string>7fa46e67-e8f1-4c9a-b7d1-2de8e9846fa7</string>
+						<string>77e2ec22-cf7d-4ad7-8ec5-4995f64c1d32</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3129,7 +3053,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>e6cb2846-9922-4591-b3a5-33e6731c40b9</string>
+				<string>09178cdf-ed1b-4ae2-ab2d-687a23aa373b</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -3145,7 +3069,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 							<key>OutputName</key>
 							<string>suggestedQuality</string>
 							<key>OutputUUID</key>
-							<string>d8717109-a3a4-489a-849d-352d0628fc8c</string>
+							<string>dc4e90ae-ed7b-4aa1-9003-4a8fd1d629ac</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -3169,9 +3093,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>e6cb2846-9922-4591-b3a5-33e6731c40b9</string>
+				<string>09178cdf-ed1b-4ae2-ab2d-687a23aa373b</string>
 				<key>UUID</key>
-				<string>031802ec-eee7-4479-907e-db9595a02d1d</string>
+				<string>4b045b8e-6d6f-40eb-a967-5d0916ca4dab</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -3188,7 +3112,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>alternativeResponse</string>
 				<key>UUID</key>
-				<string>62bb87e5-eecb-416a-b09e-a47abe40da6f</string>
+				<string>c2c7cb3e-9656-4e36-ad9b-010753f996ce</string>
 				<key>WFHTTPBodyType</key>
 				<string>JSON</string>
 				<key>WFHTTPHeaders</key>
@@ -3219,7 +3143,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 												<key>OutputName</key>
 												<string>key</string>
 												<key>OutputUUID</key>
-												<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+												<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -3288,7 +3212,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 												<key>OutputName</key>
 												<string>suggestedQuality</string>
 												<key>OutputUUID</key>
-												<string>d8717109-a3a4-489a-849d-352d0628fc8c</string>
+												<string>dc4e90ae-ed7b-4aa1-9003-4a8fd1d629ac</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -3337,7 +3261,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>jobURL</string>
 								<key>OutputUUID</key>
-								<string>e490ba97-922f-410c-838c-f4f434c24541</string>
+								<string>8522835c-859b-425e-8db5-16ec51be2fb8</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -3358,7 +3282,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>alternativeResult</string>
 				<key>UUID</key>
-				<string>c85e0471-a064-483d-987f-575f6fd14964</string>
+				<string>74662e92-a2ff-411d-9adb-37cab3de34be</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -3366,7 +3290,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>alternativeResponse</string>
 						<key>OutputUUID</key>
-						<string>62bb87e5-eecb-416a-b09e-a47abe40da6f</string>
+						<string>c2c7cb3e-9656-4e36-ad9b-010753f996ce</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3383,7 +3307,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>alternativeAcceptedValue</string>
 				<key>UUID</key>
-				<string>3fd16029-c207-4621-83ed-c4d96392802e</string>
+				<string>f25da8c8-93ff-45d1-92a1-7d5dde8f65e9</string>
 				<key>WFDictionaryKey</key>
 				<string>accepted</string>
 				<key>WFGetDictionaryValueType</key>
@@ -3395,7 +3319,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>alternativeResult</string>
 						<key>OutputUUID</key>
-						<string>c85e0471-a064-483d-987f-575f6fd14964</string>
+						<string>74662e92-a2ff-411d-9adb-37cab3de34be</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3410,9 +3334,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 13</string>
+				<string>Text 11</string>
 				<key>UUID</key>
-				<string>985743f3-22b5-441e-b3d5-ade212a18743</string>
+				<string>f674a0c8-f9e6-4b1c-a3dd-bf88854a3acf</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -3424,7 +3348,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>alternativeAcceptedValue</string>
 								<key>OutputUUID</key>
-								<string>3fd16029-c207-4621-83ed-c4d96392802e</string>
+								<string>f25da8c8-93ff-45d1-92a1-7d5dde8f65e9</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -3447,9 +3371,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 13</string>
+						<string>Text 11</string>
 						<key>OutputUUID</key>
-						<string>985743f3-22b5-441e-b3d5-ade212a18743</string>
+						<string>f674a0c8-f9e6-4b1c-a3dd-bf88854a3acf</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3468,7 +3392,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>5ac9b7da-8afa-4364-947a-91d02f249aa2</string>
+				<string>6bfd5687-0f7f-4b44-8a64-a8d5effa488f</string>
 				<key>WFCondition</key>
 				<integer>5</integer>
 				<key>WFConditionalActionString</key>
@@ -3502,7 +3426,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>alternativeError</string>
 				<key>UUID</key>
-				<string>9b8b92be-c0fb-4d33-b773-f4b1973ce200</string>
+				<string>53ef37d1-3584-48ef-b5b1-97bc1bdeb7c4</string>
 				<key>WFDictionaryKey</key>
 				<string>error</string>
 				<key>WFGetDictionaryValueType</key>
@@ -3514,7 +3438,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>alternativeResult</string>
 						<key>OutputUUID</key>
-						<string>c85e0471-a064-483d-987f-575f6fd14964</string>
+						<string>74662e92-a2ff-411d-9adb-37cab3de34be</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3541,7 +3465,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>alternativeError</string>
 								<key>OutputUUID</key>
-								<string>9b8b92be-c0fb-4d33-b773-f4b1973ce200</string>
+								<string>53ef37d1-3584-48ef-b5b1-97bc1bdeb7c4</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -3570,9 +3494,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>5ac9b7da-8afa-4364-947a-91d02f249aa2</string>
+				<string>6bfd5687-0f7f-4b44-8a64-a8d5effa488f</string>
 				<key>UUID</key>
-				<string>4303c3b7-5d65-41d3-a0e9-7ffd716246ce</string>
+				<string>d834e583-c0f8-4ce0-8d53-22066e225f90</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -3587,9 +3511,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>14beac2d-c7e3-46dd-9966-b54a68f29a22</string>
+				<string>85ecf032-b1cc-4d39-923f-7b948f69a4be</string>
 				<key>UUID</key>
-				<string>45c3a5c4-b0f7-4a95-b0ef-51b84d4ce91b</string>
+				<string>38aa39d3-2e72-45b3-9b7e-f722b7d83ee8</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -3604,7 +3528,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>ff3bf26b-1ed3-41b7-b038-7ac7b4932285</string>
+				<string>a2abf19d-6833-4328-85d2-cebb5bd33268</string>
 				<key>WFCondition</key>
 				<integer>5</integer>
 				<key>WFConditionalActionString</key>
@@ -3638,7 +3562,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>downloadError</string>
 				<key>UUID</key>
-				<string>78fa5735-6e50-4a31-bbde-fffdda4b82df</string>
+				<string>22106b5d-63eb-4b70-b10c-e17446d400d2</string>
 				<key>WFDictionaryKey</key>
 				<string>error</string>
 				<key>WFGetDictionaryValueType</key>
@@ -3650,7 +3574,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>downloadResult</string>
 						<key>OutputUUID</key>
-						<string>c4c3f309-b26e-43fe-a08e-8d623a2cbfa9</string>
+						<string>08c34673-c64f-4c28-b4e5-f576472bbb8c</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3677,7 +3601,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>downloadError</string>
 								<key>OutputUUID</key>
-								<string>78fa5735-6e50-4a31-bbde-fffdda4b82df</string>
+								<string>22106b5d-63eb-4b70-b10c-e17446d400d2</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -3708,9 +3632,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>ff3bf26b-1ed3-41b7-b038-7ac7b4932285</string>
+				<string>a2abf19d-6833-4328-85d2-cebb5bd33268</string>
 				<key>UUID</key>
-				<string>aa40a09e-121e-4515-a70d-43025eef8f7b</string>
+				<string>c1cad7b6-4134-4162-b098-c7ce985aefda</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -3725,9 +3649,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 14</string>
+				<string>Text 12</string>
 				<key>UUID</key>
-				<string>5b0d1298-bd1c-4eaa-abf6-9ea664d98f34</string>
+				<string>d4ef4317-f5fb-42e6-9470-b36036d91c7b</string>
 				<key>WFTextActionText</key>
 				<string>yes</string>
 			</dict>
@@ -3742,9 +3666,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 14</string>
+						<string>Text 12</string>
 						<key>OutputUUID</key>
-						<string>5b0d1298-bd1c-4eaa-abf6-9ea664d98f34</string>
+						<string>d4ef4317-f5fb-42e6-9470-b36036d91c7b</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3767,9 +3691,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>2a2ee023-c868-4caa-9193-49c7660583b6</string>
+				<string>9f2dfbf6-1008-4125-9c2f-75b5fb045bde</string>
 				<key>UUID</key>
-				<string>be97386f-a17a-4a63-8706-abeaca20a0e5</string>
+				<string>422b0fa2-5409-4ee0-bf57-8a71e1ee8b1e</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -3784,9 +3708,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>a855bea4-f302-4391-881b-9a11648ce380</string>
+				<string>20d6b6b1-3aa0-4d72-a6d3-25fa6599de56</string>
 				<key>UUID</key>
-				<string>714a4a78-bc0e-47fb-9259-717b55556978</string>
+				<string>c103d33e-6636-4a6d-9c98-54ab7ac0d410</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -3801,7 +3725,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>e4e39188-8688-4839-b2cf-19ca0227c6e5</string>
+				<string>4ed2b324-a1d1-4c8a-b392-2e50f482b98b</string>
 				<key>WFCondition</key>
 				<integer>4</integer>
 				<key>WFConditionalActionString</key>
@@ -3835,7 +3759,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>mediaTypeValue</string>
 				<key>UUID</key>
-				<string>1d9c055e-962d-44a6-9acc-5afbaf15db25</string>
+				<string>a15bfb04-4fbe-4413-af73-f271169e98b1</string>
 				<key>WFDictionaryKey</key>
 				<string>media_type</string>
 				<key>WFGetDictionaryValueType</key>
@@ -3847,7 +3771,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>state</string>
 						<key>OutputUUID</key>
-						<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
+						<string>d7b0e972-9c98-45f2-9b07-07e27ab146ae</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3862,9 +3786,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 15</string>
+				<string>Text 13</string>
 				<key>UUID</key>
-				<string>9a0dedac-1bcd-42a7-877b-456dc867d0be</string>
+				<string>d0dce854-5881-4416-a957-f0e2dd2034e0</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -3876,7 +3800,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>mediaTypeValue</string>
 								<key>OutputUUID</key>
-								<string>1d9c055e-962d-44a6-9acc-5afbaf15db25</string>
+								<string>a15bfb04-4fbe-4413-af73-f271169e98b1</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -3899,9 +3823,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 15</string>
+						<string>Text 13</string>
 						<key>OutputUUID</key>
-						<string>9a0dedac-1bcd-42a7-877b-456dc867d0be</string>
+						<string>d0dce854-5881-4416-a957-f0e2dd2034e0</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3920,7 +3844,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>b6ae9504-7942-4c8a-a49a-19725146023d</string>
+				<string>82093f60-70fe-4b7c-9a2b-76598e9891dd</string>
 				<key>WFCondition</key>
 				<integer>4</integer>
 				<key>WFConditionalActionString</key>
@@ -3948,26 +3872,13 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 		</dict>
 		<dict>
 			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.notification</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFNotificationActionBody</key>
-				<string>Fotoğraflar iPhone'a aktarılıyor.</string>
-				<key>WFNotificationActionSound</key>
-				<false/>
-				<key>WFNotificationActionTitle</key>
-				<string>AKIŞ · Aktarılıyor</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
 			<string>is.workflow.actions.getvalueforkey</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
 				<string>photoItems</string>
 				<key>UUID</key>
-				<string>6939d3a1-4f50-40b0-81a7-bcc155db885e</string>
+				<string>1a623627-ed1c-464e-8407-6a41d8097c8c</string>
 				<key>WFDictionaryKey</key>
 				<string>items</string>
 				<key>WFGetDictionaryValueType</key>
@@ -3979,7 +3890,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>state</string>
 						<key>OutputUUID</key>
-						<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
+						<string>d7b0e972-9c98-45f2-9b07-07e27ab146ae</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -3994,7 +3905,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>f1228a89-be65-4425-954a-8711b2f4aaab</string>
+				<string>f5878dc2-9ee7-4af6-9743-a75a87e02b3b</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -4010,7 +3921,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 							<key>OutputName</key>
 							<string>photoItems</string>
 							<key>OutputUUID</key>
-							<string>6939d3a1-4f50-40b0-81a7-bcc155db885e</string>
+							<string>1a623627-ed1c-464e-8407-6a41d8097c8c</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -4047,9 +3958,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>f1228a89-be65-4425-954a-8711b2f4aaab</string>
+				<string>f5878dc2-9ee7-4af6-9743-a75a87e02b3b</string>
 				<key>UUID</key>
-				<string>1af5d220-28f5-4161-990a-2b42bb3be92b</string>
+				<string>400b90b1-5923-4c60-ac09-381997a0c372</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -4072,7 +3983,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>photoItems</string>
 						<key>OutputUUID</key>
-						<string>6939d3a1-4f50-40b0-81a7-bcc155db885e</string>
+						<string>1a623627-ed1c-464e-8407-6a41d8097c8c</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4080,7 +3991,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 					<string>WFTextTokenAttachment</string>
 				</dict>
 				<key>UUID</key>
-				<string>ba645e28-784d-4bc8-a48d-167febe447fe</string>
+				<string>043dad7f-a11e-4be6-af88-f90462c26b99</string>
 			</dict>
 		</dict>
 		<dict>
@@ -4091,7 +4002,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>validPhotoCount</string>
 				<key>UUID</key>
-				<string>3a14f82d-e447-4d01-a6b4-7ccab31a541a</string>
+				<string>de715e7a-d879-4ff1-9414-0431959a8f06</string>
 				<key>WFMatchTextPattern</key>
 				<string>^(?:[1-9]|1[0-9]|20)$</string>
 				<key>text</key>
@@ -4105,7 +4016,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>photoCount</string>
 								<key>OutputUUID</key>
-								<string>ba645e28-784d-4bc8-a48d-167febe447fe</string>
+								<string>043dad7f-a11e-4be6-af88-f90462c26b99</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -4124,7 +4035,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>cfe8b12d-0f87-4d5d-8f17-c670b6811258</string>
+				<string>216cb9ee-09d9-4e85-93f5-96dd385832c5</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -4140,7 +4051,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 							<key>OutputName</key>
 							<string>validPhotoCount</string>
 							<key>OutputUUID</key>
-							<string>3a14f82d-e447-4d01-a6b4-7ccab31a541a</string>
+							<string>de715e7a-d879-4ff1-9414-0431959a8f06</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -4168,7 +4079,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>jobID</string>
 								<key>OutputUUID</key>
-								<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+								<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -4197,9 +4108,9 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>cfe8b12d-0f87-4d5d-8f17-c670b6811258</string>
+				<string>216cb9ee-09d9-4e85-93f5-96dd385832c5</string>
 				<key>UUID</key>
-				<string>0691d7c1-de27-498a-b849-bf08f39f4ff8</string>
+				<string>7eb102d3-61ba-4fee-af13-b2a304b8a161</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -4216,7 +4127,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>Number</string>
 				<key>UUID</key>
-				<string>e98ad1ad-d1d3-4bdd-8848-9b3fb803145e</string>
+				<string>710af246-be67-412c-889e-66a4539df177</string>
 				<key>WFNumberActionNumber</key>
 				<integer>0</integer>
 			</dict>
@@ -4233,7 +4144,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>Number</string>
 						<key>OutputUUID</key>
-						<string>e98ad1ad-d1d3-4bdd-8848-9b3fb803145e</string>
+						<string>710af246-be67-412c-889e-66a4539df177</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4252,7 +4163,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>a87c872c-4e98-421e-b33f-84973f5de99e</string>
+				<string>b3bce27e-0f9a-4213-8ed1-78be43ed5555</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFRepeatCount</key>
@@ -4262,7 +4173,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>photoCount</string>
 						<key>OutputUUID</key>
-						<string>ba645e28-784d-4bc8-a48d-167febe447fe</string>
+						<string>043dad7f-a11e-4be6-af88-f90462c26b99</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4302,7 +4213,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>photoResponse</string>
 				<key>UUID</key>
-				<string>f76ca29d-f619-41b6-8307-2835ff61d3d0</string>
+				<string>b775a300-5b8b-473f-a72a-aa99beb59ede</string>
 				<key>WFHTTPHeaders</key>
 				<dict>
 					<key>Value</key>
@@ -4331,7 +4242,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 												<key>OutputName</key>
 												<string>key</string>
 												<key>OutputUUID</key>
-												<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+												<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -4361,7 +4272,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>jobURL</string>
 								<key>OutputUUID</key>
-								<string>e490ba97-922f-410c-838c-f4f434c24541</string>
+								<string>8522835c-859b-425e-8db5-16ec51be2fb8</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -4389,7 +4300,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>photoPayload</string>
 				<key>UUID</key>
-				<string>c3f160c7-f633-4c72-bcdf-bbeac2bbfb53</string>
+				<string>66e579e2-ecab-4e81-b697-bf573fbb9a18</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -4397,7 +4308,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>photoResponse</string>
 						<key>OutputUUID</key>
-						<string>f76ca29d-f619-41b6-8307-2835ff61d3d0</string>
+						<string>b775a300-5b8b-473f-a72a-aa99beb59ede</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4414,7 +4325,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>photoBase64</string>
 				<key>UUID</key>
-				<string>f159ef98-fc41-42c0-8438-eadc3a0e8051</string>
+				<string>fb86226b-95fe-4ae4-bab0-aea835fd8b6a</string>
 				<key>WFDictionaryKey</key>
 				<string>content_base64</string>
 				<key>WFGetDictionaryValueType</key>
@@ -4426,7 +4337,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>photoPayload</string>
 						<key>OutputUUID</key>
-						<string>c3f160c7-f633-4c72-bcdf-bbeac2bbfb53</string>
+						<string>66e579e2-ecab-4e81-b697-bf573fbb9a18</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4441,7 +4352,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8616076f-d3ab-4878-b627-99db74bb8393</string>
+				<string>2c90718a-216f-4b13-a99c-6db20f198e90</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -4457,7 +4368,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 							<key>OutputName</key>
 							<string>photoBase64</string>
 							<key>OutputUUID</key>
-							<string>f159ef98-fc41-42c0-8438-eadc3a0e8051</string>
+							<string>fb86226b-95fe-4ae4-bab0-aea835fd8b6a</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -4475,7 +4386,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 				<key>CustomOutputName</key>
 				<string>photoError</string>
 				<key>UUID</key>
-				<string>30cd00d4-668e-409b-85be-6588a143e367</string>
+				<string>b3544bb6-6314-4495-85ee-877f5381a284</string>
 				<key>WFDictionaryKey</key>
 				<string>error</string>
 				<key>WFGetDictionaryValueType</key>
@@ -4487,7 +4398,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 						<key>OutputName</key>
 						<string>photoPayload</string>
 						<key>OutputUUID</key>
-						<string>c3f160c7-f633-4c72-bcdf-bbeac2bbfb53</string>
+						<string>66e579e2-ecab-4e81-b697-bf573fbb9a18</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4514,7 +4425,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>photoError</string>
 								<key>OutputUUID</key>
-								<string>30cd00d4-668e-409b-85be-6588a143e367</string>
+								<string>b3544bb6-6314-4495-85ee-877f5381a284</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -4523,7 +4434,7 @@ Boyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.</string>
 								<key>OutputName</key>
 								<string>jobID</string>
 								<key>OutputUUID</key>
-								<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+								<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -4564,9 +4475,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8616076f-d3ab-4878-b627-99db74bb8393</string>
+				<string>2c90718a-216f-4b13-a99c-6db20f198e90</string>
 				<key>UUID</key>
-				<string>d859cd1b-c3c5-4b25-b19b-293f0e9f1b20</string>
+				<string>fb4c31f5-39a6-4a40-9123-dde030a5fa4b</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -4583,7 +4494,7 @@ Fotoğraf: ￼</string>
 				<key>CustomOutputName</key>
 				<string>decodedPhoto</string>
 				<key>UUID</key>
-				<string>1018c2e9-fd88-41c1-bf0d-adfe8c95a616</string>
+				<string>06cd43fe-7745-475f-a0e4-6e2b056d3ede</string>
 				<key>WFEncodeMode</key>
 				<string>Decode</string>
 				<key>WFInput</key>
@@ -4593,7 +4504,7 @@ Fotoğraf: ￼</string>
 						<key>OutputName</key>
 						<string>photoBase64</string>
 						<key>OutputUUID</key>
-						<string>f159ef98-fc41-42c0-8438-eadc3a0e8051</string>
+						<string>fb86226b-95fe-4ae4-bab0-aea835fd8b6a</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4610,7 +4521,7 @@ Fotoğraf: ￼</string>
 				<key>CustomOutputName</key>
 				<string>photoFile</string>
 				<key>UUID</key>
-				<string>0bf7a284-9c68-40e0-9bcb-fe20c58f06ac</string>
+				<string>1015d710-3549-41c5-bd07-798805c7a90d</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -4618,7 +4529,7 @@ Fotoğraf: ￼</string>
 						<key>OutputName</key>
 						<string>decodedPhoto</string>
 						<key>OutputUUID</key>
-						<string>1018c2e9-fd88-41c1-bf0d-adfe8c95a616</string>
+						<string>06cd43fe-7745-475f-a0e4-6e2b056d3ede</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4636,7 +4547,7 @@ Fotoğraf: ￼</string>
 								<key>OutputName</key>
 								<string>jobID</string>
 								<key>OutputUUID</key>
-								<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+								<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -4664,7 +4575,7 @@ Fotoğraf: ￼</string>
 				<key>CustomOutputName</key>
 				<string>photoImages</string>
 				<key>UUID</key>
-				<string>54d7483d-31d9-4f5d-8821-4b105f70e9f6</string>
+				<string>7d56b60d-9105-4eda-adec-293326ec479d</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -4672,7 +4583,7 @@ Fotoğraf: ￼</string>
 						<key>OutputName</key>
 						<string>photoFile</string>
 						<key>OutputUUID</key>
-						<string>0bf7a284-9c68-40e0-9bcb-fe20c58f06ac</string>
+						<string>1015d710-3549-41c5-bd07-798805c7a90d</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4695,7 +4606,7 @@ Fotoğraf: ￼</string>
 						<key>OutputName</key>
 						<string>photoImages</string>
 						<key>OutputUUID</key>
-						<string>54d7483d-31d9-4f5d-8821-4b105f70e9f6</string>
+						<string>7d56b60d-9105-4eda-adec-293326ec479d</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4703,7 +4614,7 @@ Fotoğraf: ￼</string>
 					<string>WFTextTokenAttachment</string>
 				</dict>
 				<key>UUID</key>
-				<string>7f819062-e1f4-4879-8079-208594c80270</string>
+				<string>e9c9e59a-7d67-403f-939e-4f1daabb2f72</string>
 			</dict>
 		</dict>
 		<dict>
@@ -4712,9 +4623,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
-				<string>Text 16</string>
+				<string>Text 14</string>
 				<key>UUID</key>
-				<string>d679e6ad-90fa-4363-9f88-71053b602c64</string>
+				<string>08b83b86-12a6-42da-b24d-01e43b731f3c</string>
 				<key>WFTextActionText</key>
 				<dict>
 					<key>Value</key>
@@ -4726,7 +4637,7 @@ Fotoğraf: ￼</string>
 								<key>OutputName</key>
 								<string>decodedCount</string>
 								<key>OutputUUID</key>
-								<string>7f819062-e1f4-4879-8079-208594c80270</string>
+								<string>e9c9e59a-7d67-403f-939e-4f1daabb2f72</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -4749,9 +4660,9 @@ Fotoğraf: ￼</string>
 					<key>Value</key>
 					<dict>
 						<key>OutputName</key>
-						<string>Text 16</string>
+						<string>Text 14</string>
 						<key>OutputUUID</key>
-						<string>d679e6ad-90fa-4363-9f88-71053b602c64</string>
+						<string>08b83b86-12a6-42da-b24d-01e43b731f3c</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4770,7 +4681,7 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>4b9b379f-bc1e-488c-8e5a-be301badc3b0</string>
+				<string>c81667bd-4004-4f60-aa2f-ca8ef1722c02</string>
 				<key>WFCondition</key>
 				<integer>4</integer>
 				<key>WFConditionalActionString</key>
@@ -4823,9 +4734,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>4b9b379f-bc1e-488c-8e5a-be301badc3b0</string>
+				<string>c81667bd-4004-4f60-aa2f-ca8ef1722c02</string>
 				<key>UUID</key>
-				<string>b0df8a88-5264-4efb-ae35-0e9e7fa62448</string>
+				<string>2421aae7-cf81-4549-a84e-51a3b24ecff1</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -4846,7 +4757,7 @@ Fotoğraf: ￼</string>
 						<key>OutputName</key>
 						<string>photoImages</string>
 						<key>OutputUUID</key>
-						<string>54d7483d-31d9-4f5d-8821-4b105f70e9f6</string>
+						<string>7d56b60d-9105-4eda-adec-293326ec479d</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4863,7 +4774,7 @@ Fotoğraf: ￼</string>
 				<key>CustomOutputName</key>
 				<string>Number 1</string>
 				<key>UUID</key>
-				<string>f2969ca6-40c8-46b9-b1e7-b0c5237fee05</string>
+				<string>d095c380-58d1-42db-873d-0617598b2105</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -4894,7 +4805,7 @@ Fotoğraf: ￼</string>
 						<key>OutputName</key>
 						<string>Number 1</string>
 						<key>OutputUUID</key>
-						<string>f2969ca6-40c8-46b9-b1e7-b0c5237fee05</string>
+						<string>d095c380-58d1-42db-873d-0617598b2105</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -4917,9 +4828,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>a87c872c-4e98-421e-b33f-84973f5de99e</string>
+				<string>b3bce27e-0f9a-4213-8ed1-78be43ed5555</string>
 				<key>UUID</key>
-				<string>b80875a3-9f2b-432b-b5b2-f379bf84f645</string>
+				<string>6a114959-7997-4a72-a5cb-7d097fe90d71</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -4934,44 +4845,11 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>WFNotificationActionBody</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>attachmentsByRange</key>
-						<dict>
-							<key>{0, 1}</key>
-							<dict>
-								<key>OutputName</key>
-								<string>photoCount</string>
-								<key>OutputUUID</key>
-								<string>ba645e28-784d-4bc8-a48d-167febe447fe</string>
-								<key>Type</key>
-								<string>ActionOutput</string>
-							</dict>
-						</dict>
-						<key>string</key>
-						<string>￼ fotoğraf için kayıt adımı tamamlandı. Son Kaydedilenler'i kontrol et.</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenString</string>
-				</dict>
+				<string>Kaydedildi</string>
 				<key>WFNotificationActionSound</key>
 				<true/>
 				<key>WFNotificationActionTitle</key>
-				<string>AKIŞ · Kayıt tamamlandı</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.alert</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFAlertActionCancelButtonShown</key>
-				<false/>
-				<key>WFAlertActionMessage</key>
-				<string>Fotoğraflar kayıt adımı tamamlandı. Fotoğraflar → Son Kaydedilenler bölümünü kontrol et.</string>
-				<key>WFAlertActionTitle</key>
-				<string>AKIŞ · Kayıt tamamlandı</string>
+				<string>AKIŞ</string>
 			</dict>
 		</dict>
 		<dict>
@@ -4988,9 +4866,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>b6ae9504-7942-4c8a-a49a-19725146023d</string>
+				<string>82093f60-70fe-4b7c-9a2b-76598e9891dd</string>
 				<key>UUID</key>
-				<string>8e2675af-5bfd-4978-aca2-89dad666b16d</string>
+				<string>4a034ce0-8952-41fe-96f5-9f9b6aa3ea1f</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -5001,26 +4879,13 @@ Fotoğraf: ￼</string>
 		</dict>
 		<dict>
 			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.notification</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFNotificationActionBody</key>
-				<string>Video iPhone'a indiriliyor.</string>
-				<key>WFNotificationActionSound</key>
-				<false/>
-				<key>WFNotificationActionTitle</key>
-				<string>AKIŞ · Aktarılıyor</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
 			<string>is.workflow.actions.downloadurl</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
 				<string>movie</string>
 				<key>UUID</key>
-				<string>b88ec931-4391-46c6-9056-c42b119eda31</string>
+				<string>a2a5edd9-0de8-4b3f-b8c9-da1e18793f89</string>
 				<key>WFHTTPHeaders</key>
 				<dict>
 					<key>Value</key>
@@ -5049,7 +4914,7 @@ Fotoğraf: ￼</string>
 												<key>OutputName</key>
 												<string>key</string>
 												<key>OutputUUID</key>
-												<string>35d666be-e1d7-4ffb-8722-e5415a05b80e</string>
+												<string>4ad8bfa5-65da-4ec2-82ff-4b52b2bcaa79</string>
 												<key>Type</key>
 												<string>ActionOutput</string>
 											</dict>
@@ -5079,7 +4944,7 @@ Fotoğraf: ￼</string>
 								<key>OutputName</key>
 								<string>jobURL</string>
 								<key>OutputUUID</key>
-								<string>e490ba97-922f-410c-838c-f4f434c24541</string>
+								<string>8522835c-859b-425e-8db5-16ec51be2fb8</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -5094,26 +4959,13 @@ Fotoğraf: ￼</string>
 		</dict>
 		<dict>
 			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.notification</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFNotificationActionBody</key>
-				<string>Video Fotoğraflar'a kaydediliyor.</string>
-				<key>WFNotificationActionSound</key>
-				<false/>
-				<key>WFNotificationActionTitle</key>
-				<string>AKIŞ · Kaydediliyor</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
 			<string>is.workflow.actions.encodemedia</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>CustomOutputName</key>
 				<string>photosVideo</string>
 				<key>UUID</key>
-				<string>f9baa2ac-ceec-4a14-bf68-8c948b6030a1</string>
+				<string>3cb4c5ea-85a2-4752-bfc1-26eeca27fff4</string>
 				<key>WFMedia</key>
 				<dict>
 					<key>Value</key>
@@ -5121,7 +4973,7 @@ Fotoğraf: ￼</string>
 						<key>OutputName</key>
 						<string>movie</string>
 						<key>OutputUUID</key>
-						<string>b88ec931-4391-46c6-9056-c42b119eda31</string>
+						<string>a2a5edd9-0de8-4b3f-b8c9-da1e18793f89</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -5138,7 +4990,7 @@ Fotoğraf: ￼</string>
 				<key>CustomOutputName</key>
 				<string>saved</string>
 				<key>UUID</key>
-				<string>66b560dc-8cf2-41a8-ad5d-8e02069fa9ba</string>
+				<string>c11d978f-1d2e-4f2f-93f7-c566b7a9f3fe</string>
 				<key>WFInput</key>
 				<dict>
 					<key>Value</key>
@@ -5146,7 +4998,7 @@ Fotoğraf: ￼</string>
 						<key>OutputName</key>
 						<string>photosVideo</string>
 						<key>OutputUUID</key>
-						<string>f9baa2ac-ceec-4a14-bf68-8c948b6030a1</string>
+						<string>3cb4c5ea-85a2-4752-bfc1-26eeca27fff4</string>
 						<key>Type</key>
 						<string>ActionOutput</string>
 					</dict>
@@ -5161,7 +5013,7 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>77d057cd-2ce9-4ffc-9997-28dd7f9e5149</string>
+				<string>7750d418-0202-4735-887d-8e29f76e20ce</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -5177,7 +5029,7 @@ Fotoğraf: ￼</string>
 							<key>OutputName</key>
 							<string>saved</string>
 							<key>OutputUUID</key>
-							<string>66b560dc-8cf2-41a8-ad5d-8e02069fa9ba</string>
+							<string>c11d978f-1d2e-4f2f-93f7-c566b7a9f3fe</string>
 							<key>Type</key>
 							<string>ActionOutput</string>
 						</dict>
@@ -5214,9 +5066,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>77d057cd-2ce9-4ffc-9997-28dd7f9e5149</string>
+				<string>7750d418-0202-4735-887d-8e29f76e20ce</string>
 				<key>UUID</key>
-				<string>28771d96-7108-4e90-bab7-4f79463c0ec7</string>
+				<string>d0a3de76-c514-4de6-b6fe-20e24a905d49</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -5231,24 +5083,11 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>WFNotificationActionBody</key>
-				<string>Video Fotoğraflar'a kaydedildi.</string>
+				<string>Kaydedildi</string>
 				<key>WFNotificationActionSound</key>
 				<true/>
 				<key>WFNotificationActionTitle</key>
-				<string>AKIŞ · İndirme tamamlandı</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.alert</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFAlertActionCancelButtonShown</key>
-				<false/>
-				<key>WFAlertActionMessage</key>
-				<string>Fotoğraflar kayıt adımı tamamlandı. Fotoğraflar → Son Kaydedilenler bölümünü kontrol et.</string>
-				<key>WFAlertActionTitle</key>
-				<string>AKIŞ · Kayıt tamamlandı</string>
+				<string>AKIŞ</string>
 			</dict>
 		</dict>
 		<dict>
@@ -5265,9 +5104,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>e4e39188-8688-4839-b2cf-19ca0227c6e5</string>
+				<string>4ed2b324-a1d1-4c8a-b392-2e50f482b98b</string>
 				<key>UUID</key>
-				<string>5a16c127-f298-46e8-9ffc-48c0b6a5d1f9</string>
+				<string>3e1bdee6-79e9-43f2-9a5b-ac844a7864a4</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -5282,7 +5121,7 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>efc56bc5-4b48-4ac3-8f16-058ba3250121</string>
+				<string>d57ef26c-c23a-49b9-99b3-5ef78c3a5bf9</string>
 				<key>WFCondition</key>
 				<integer>101</integer>
 				<key>WFControlFlowMode</key>
@@ -5324,7 +5163,7 @@ Fotoğraf: ￼</string>
 								<key>OutputName</key>
 								<string>jobID</string>
 								<key>OutputUUID</key>
-								<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+								<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>
@@ -5355,381 +5194,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>efc56bc5-4b48-4ac3-8f16-058ba3250121</string>
+				<string>d57ef26c-c23a-49b9-99b3-5ef78c3a5bf9</string>
 				<key>UUID</key>
-				<string>29742ba7-2ff3-48e3-9319-f36791e7fc97</string>
-				<key>WFControlFlowMode</key>
-				<integer>2</integer>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.nothing</string>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.getvalueforkey</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>CustomOutputName</key>
-				<string>stageValue</string>
-				<key>UUID</key>
-				<string>36d00c2d-391d-4129-a415-31441d149df9</string>
-				<key>WFDictionaryKey</key>
-				<string>stage_key</string>
-				<key>WFGetDictionaryValueType</key>
-				<string>Value</string>
-				<key>WFInput</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>OutputName</key>
-						<string>state</string>
-						<key>OutputUUID</key>
-						<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
-						<key>Type</key>
-						<string>ActionOutput</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenAttachment</string>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.gettext</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>CustomOutputName</key>
-				<string>Text 17</string>
-				<key>UUID</key>
-				<string>e0b64ca6-14fe-45a5-878b-e31265533da2</string>
-				<key>WFTextActionText</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>attachmentsByRange</key>
-						<dict>
-							<key>{0, 1}</key>
-							<dict>
-								<key>OutputName</key>
-								<string>stageValue</string>
-								<key>OutputUUID</key>
-								<string>36d00c2d-391d-4129-a415-31441d149df9</string>
-								<key>Type</key>
-								<string>ActionOutput</string>
-							</dict>
-						</dict>
-						<key>string</key>
-						<string>￼</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenString</string>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.setvariable</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFInput</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>OutputName</key>
-						<string>Text 17</string>
-						<key>OutputUUID</key>
-						<string>e0b64ca6-14fe-45a5-878b-e31265533da2</string>
-						<key>Type</key>
-						<string>ActionOutput</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenAttachment</string>
-				</dict>
-				<key>WFSerializationType</key>
-				<string>WFTextTokenAttachment</string>
-				<key>WFVariableName</key>
-				<string>currentStage</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.conditional</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>GroupingIdentifier</key>
-				<string>f5304d50-6b61-4720-a92a-2970af5c9891</string>
-				<key>WFCondition</key>
-				<integer>100</integer>
-				<key>WFControlFlowMode</key>
-				<integer>0</integer>
-				<key>WFInput</key>
-				<dict>
-					<key>Type</key>
-					<string>Variable</string>
-					<key>Variable</key>
-					<dict>
-						<key>Value</key>
-						<dict>
-							<key>Type</key>
-							<string>Variable</string>
-							<key>VariableName</key>
-							<string>currentStage</string>
-						</dict>
-						<key>WFSerializationType</key>
-						<string>WFTextTokenAttachment</string>
-					</dict>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.conditional</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>GroupingIdentifier</key>
-				<string>bebcab2f-8cb0-4261-8a0f-87b3ca02dfa9</string>
-				<key>WFCondition</key>
-				<integer>5</integer>
-				<key>WFConditionalActionString</key>
-				<string>error</string>
-				<key>WFControlFlowMode</key>
-				<integer>0</integer>
-				<key>WFInput</key>
-				<dict>
-					<key>Type</key>
-					<string>Variable</string>
-					<key>Variable</key>
-					<dict>
-						<key>Value</key>
-						<dict>
-							<key>Type</key>
-							<string>Variable</string>
-							<key>VariableName</key>
-							<string>currentStage</string>
-						</dict>
-						<key>WFSerializationType</key>
-						<string>WFTextTokenAttachment</string>
-					</dict>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.conditional</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>GroupingIdentifier</key>
-				<string>87c52f74-b569-4b81-8ae8-5047f975f535</string>
-				<key>WFCondition</key>
-				<integer>5</integer>
-				<key>WFConditionalActionString</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>attachmentsByRange</key>
-						<dict>
-							<key>{0, 1}</key>
-							<dict>
-								<key>Type</key>
-								<string>Variable</string>
-								<key>VariableName</key>
-								<string>lastStage</string>
-							</dict>
-						</dict>
-						<key>string</key>
-						<string>￼</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenString</string>
-				</dict>
-				<key>WFControlFlowMode</key>
-				<integer>0</integer>
-				<key>WFInput</key>
-				<dict>
-					<key>Type</key>
-					<string>Variable</string>
-					<key>Variable</key>
-					<dict>
-						<key>Value</key>
-						<dict>
-							<key>Type</key>
-							<string>Variable</string>
-							<key>VariableName</key>
-							<string>currentStage</string>
-						</dict>
-						<key>WFSerializationType</key>
-						<string>WFTextTokenAttachment</string>
-					</dict>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.getvalueforkey</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>CustomOutputName</key>
-				<string>stageMessage</string>
-				<key>UUID</key>
-				<string>62534b14-46a1-4140-92a3-f05104e3a773</string>
-				<key>WFDictionaryKey</key>
-				<string>stage_message</string>
-				<key>WFGetDictionaryValueType</key>
-				<string>Value</string>
-				<key>WFInput</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>OutputName</key>
-						<string>state</string>
-						<key>OutputUUID</key>
-						<string>6bab89cf-4d98-4119-9bfd-d9c83b21216b</string>
-						<key>Type</key>
-						<string>ActionOutput</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenAttachment</string>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.notification</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFNotificationActionBody</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>attachmentsByRange</key>
-						<dict>
-							<key>{0, 1}</key>
-							<dict>
-								<key>OutputName</key>
-								<string>stageMessage</string>
-								<key>OutputUUID</key>
-								<string>62534b14-46a1-4140-92a3-f05104e3a773</string>
-								<key>Type</key>
-								<string>ActionOutput</string>
-							</dict>
-						</dict>
-						<key>string</key>
-						<string>￼</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenString</string>
-				</dict>
-				<key>WFNotificationActionSound</key>
-				<false/>
-				<key>WFNotificationActionTitle</key>
-				<string>AKIŞ · İşlem durumu</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.gettext</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>CustomOutputName</key>
-				<string>Text 18</string>
-				<key>UUID</key>
-				<string>29e78fef-d922-46a1-823d-c0961913270e</string>
-				<key>WFTextActionText</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>attachmentsByRange</key>
-						<dict>
-							<key>{0, 1}</key>
-							<dict>
-								<key>Type</key>
-								<string>Variable</string>
-								<key>VariableName</key>
-								<string>currentStage</string>
-							</dict>
-						</dict>
-						<key>string</key>
-						<string>￼</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenString</string>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.setvariable</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>WFInput</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>OutputName</key>
-						<string>Text 18</string>
-						<key>OutputUUID</key>
-						<string>29e78fef-d922-46a1-823d-c0961913270e</string>
-						<key>Type</key>
-						<string>ActionOutput</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenAttachment</string>
-				</dict>
-				<key>WFSerializationType</key>
-				<string>WFTextTokenAttachment</string>
-				<key>WFVariableName</key>
-				<string>lastStage</string>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.nothing</string>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.conditional</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>GroupingIdentifier</key>
-				<string>87c52f74-b569-4b81-8ae8-5047f975f535</string>
-				<key>UUID</key>
-				<string>f7763693-8647-4d4a-84d4-c99f05a1e24e</string>
-				<key>WFControlFlowMode</key>
-				<integer>2</integer>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.nothing</string>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.conditional</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>GroupingIdentifier</key>
-				<string>bebcab2f-8cb0-4261-8a0f-87b3ca02dfa9</string>
-				<key>UUID</key>
-				<string>f8fc76af-c4fb-432d-a0c4-49752b83ce6c</string>
-				<key>WFControlFlowMode</key>
-				<integer>2</integer>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.nothing</string>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.conditional</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>GroupingIdentifier</key>
-				<string>f5304d50-6b61-4720-a92a-2970af5c9891</string>
-				<key>UUID</key>
-				<string>49d11d21-78fb-4cb9-bf13-2131249b0682</string>
+				<string>f81ce4dc-b5c2-4f30-b0e2-d3cc470e162c</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -5757,9 +5224,9 @@ Fotoğraf: ￼</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>7332d288-2aaf-47f3-a30d-c93417101c0d</string>
+				<string>74d6fc34-e9c4-4ee2-a518-54fa105fd803</string>
 				<key>UUID</key>
-				<string>3352cfb1-fa4d-488c-bb66-d9b732a408ed</string>
+				<string>0e64d127-207d-4d54-8816-e9920aca1871</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -5786,7 +5253,7 @@ Fotoğraf: ￼</string>
 								<key>OutputName</key>
 								<string>jobID</string>
 								<key>OutputUUID</key>
-								<string>af5122d6-190f-4f93-b822-d2358e7a6a34</string>
+								<string>6d07400a-bc9b-475d-bcfc-670921955037</string>
 								<key>Type</key>
 								<string>ActionOutput</string>
 							</dict>

@@ -20,7 +20,6 @@ let currentJob=null,currentUrl='';
 // Shared links stay pending through login; no account key is placed in the URL.
 let sharedLinkPending=new URLSearchParams(location.hash.slice(1)).get('url')||'';
 let focusQueuePending=location.hash==='#queue';
-let sharedFileDownload=false;
 if(sharedLinkPending||focusQueuePending)history.replaceState(null,'',location.pathname+location.search);
 async function resumeSharedDownload(){
   if(!sharedLinkPending||!document.body.classList.contains('authenticated'))return;
@@ -53,7 +52,7 @@ function setActive(value) {
   active=value; $('cancelButton').hidden=!value; $('cancelButton').disabled=!jobId; $('result').setAttribute('aria-busy',String(value)); $('inspectButton').disabled=addingLinks; $('url').disabled=false; $('qualitySettings').disabled=value;
   $('inspectButton').firstChild.textContent='Kaliteleri bul ';
 }
-function reset() { stopAllAudioPreviews();generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false); $('qualitySettings').hidden=true; $('result').hidden=true;$('retryButton').hidden=true;announce(''); }
+function reset() { clearFilePreview(); selectedQuality=null; stopAllAudioPreviews();generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false); $('qualitySettings').hidden=true; $('result').hidden=true;$('retryButton').hidden=true;announce(''); }
 function showAuth(authenticated) {
   closeAccountMenu();$('accountMenuToggle').hidden=!authenticated;
   authVersion++;
@@ -86,14 +85,15 @@ function renderQualities(values) {
     const name=document.createElement('strong');name.textContent=outputMode==='audio'?height+' kbps':height==='best'?'Kaynak kalitesi':height+'p';
     button.append(name);
     markFavorite(button,height,outputMode);
-    const bytes=inspectedJob?.estimates?.[outputMode]?.[String(height)];
+    const bytes=height==='best'?inspectedJob?.best_source_bytes:inspectedJob?.estimates?.[outputMode]?.[String(height)];
     if(bytes){const estimate=document.createElement('span');estimate.className='quality-size';estimate.textContent=sizeLabel(bytes);button.append(estimate);}
     else{const estimate=document.createElement('span');estimate.className='quality-size';estimate.textContent='Boyut bilinmiyor';button.append(estimate);}
-    button.addEventListener('click',()=>prepare(height));return button;
+    button.setAttribute('aria-pressed',String(selectedQuality===height));
+    button.addEventListener('click',()=>selectQuality(height));return button;
   }));
   renderAudioPreview($('qualitySettings'),jobId,inspectedJob,outputMode);
 }
-$('formatControls').addEventListener('change',event=>{if(event.target.name==='outputType'){outputMode=event.target.value;renderQualities(inspectedJob.qualities||[]);}});
+$('formatControls').addEventListener('change',event=>{if(event.target.name==='outputType'){outputMode=event.target.value;selectedQuality=null;renderQualities(inspectedJob.qualities||[]);}});
 async function prepare(quality) {
   if(active||!readyForSelection||!jobId)return;
   const token=generation, selectedId=jobId;
@@ -179,7 +179,7 @@ async function start(options={}){
   const url=$('url').value.trim();updateDetectedPlatform(); if(!url)return;
   if(url===currentUrl&&(active||readyForSelection||currentJob?.status==='complete'))return;
   if(jobId){keepMainJob(jobId,currentUrl,currentJob||{status:'inspecting'});}
-  currentJob=null;currentUrl=url;sharedFileDownload=automaticBest;
+  clearFilePreview();selectedQuality=null;currentJob=null;currentUrl=url;
   $('fileOptions').open=false;
   $('retryButton').hidden=true;$('transferDetails').textContent='';
   const token=++generation;jobId=null; message(); clearTimeout(timer); setActive(true);
@@ -187,7 +187,7 @@ async function start(options={}){
   jobQuality=null; readyForSelection=false; $('qualitySettings').hidden=true;
   $('result').hidden=false; $('video').hidden=true; $('completed').hidden=true; $('busy').hidden=false;
   setProgress(); $('statusText').textContent='Video bilgileri alınıyor…';
-  try {const result=await api('inspect',automaticBest?{url,quality:'best',mode:'video'}:{url}); if(token!==generation)return; jobId=result.id;arrangeQueue();$('cancelButton').disabled=false; poll(token);}
+  try {const result=await api('inspect',automaticBest?{url,quality:'best',mode:'video',include_photos:true}:{url,include_photos:true}); if(token!==generation)return; jobId=result.id;arrangeQueue();$('cancelButton').disabled=false; poll(token);}
   catch(e){if(token===generation){message(e.message);$('busy').hidden=true;setActive(false);announce('Video hazırlanamadı.');}}
 }
 function duration(seconds){if(!seconds)return '';const total=Math.round(seconds);return `${Math.floor(total/60)} dk ${total%60} sn`;}
@@ -214,16 +214,15 @@ async function poll(token){
       $('chosenQuality').textContent=qualityLabel(job);
     }else{$('chosenQuality').textContent='';}
     if(job.status==='ready'&&!job.auto_prepare){
-      inspectedJob=job;outputMode=preferredMode(job);document.querySelector('input[name=outputType][value='+outputMode+']').checked=true;
+      selectedQuality=null;inspectedJob=job;outputMode=preferredMode(job);document.querySelector('input[name=outputType][value='+outputMode+']').checked=true;
       showMainDownloadOptions(job);
       $('audioMode').disabled=job.audio_available===false;$('formatControls').hidden=job.audio_available===false;renderQualities(job.qualities||[]);
       readyForSelection=true; setActive(false); $('busy').hidden=true; $('qualitySettings').hidden=false;
-      announce('Kaliteler bulundu. Hazırlamak için bir kalite seç.');
+      announce('Kaliteler bulundu. Kaliteyi seç; dosya hazır olduğunda indirme düğmesi görünecek.');
       return;
     } else if(job.status==='complete'){
       $('busy').hidden=true; $('completed').hidden=false; setActive(false);
-      $('file').href='api/jobs/'+jobId+'/file'; $('size').textContent=(job.size/1024/1024).toFixed(1)+' MB · '+(job.mode==='audio'?'MP3':'MP4'); announce('Video hazır. Dosyayı indirebilirsin.');
-      if(sharedFileDownload){sharedFileDownload=false;$('file').click();}
+      renderCompletedMedia(job);$('file').href='api/jobs/'+jobId+'/file'; $('size').textContent=(job.size/1024/1024).toFixed(1)+' MB · '+(job.media_type==='image'?job.image_count+' fotoğraf':job.mode==='audio'?'MP3':'MP4'); announce('Video hazır. Dosyayı indirebilirsin.');
       return;
     } else if(job.status==='cancelled'){
       $('busy').hidden=true;setActive(false);$('chosenQuality').textContent='İşlem iptal edildi.';announce('İşlem iptal edildi.');return;

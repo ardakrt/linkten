@@ -40,11 +40,11 @@ Hazırlama sırasında ana bağlantı alanı düzenlenebilir; düğme Sıraya ek
 
 Ayarlar, başlıktaki hesap eylemlerinden açılan ayrı görev görünümüdür; mevcut siyah-beyaz zemin, ince ayırıcılar, ikincil gri açıklamalar ve beyaz ana eylemler korunur. Profil özeti adın veya e-postanın ilk harfini, görünen adı ve katılım tarihini gösterir. Sayfa başlığı mevcut görev başlığı ölçeğini; bölüm başlıkları 20 px, profil adı 24 px metni kullanır.
 
-**Bölüm ve form kuralı:** Profil, E-posta ve Şifre ayrı kaydedilen bölümlerdir. Masaüstünde açıklama solda, form sağdadır; iki sütun 1:1.4 oranında ve 56 px aralıklıdır. Form alanı en fazla 960 px genişler. 640 px ve altında bölümler 20 px aralıkla alt alta gelir, kaydetme eylemleri tam genişlik olur. Bölümler kart yığını yerine üst çizgi ve dikey boşlukla ayrılır.
+**Bölüm ve form kuralı:** Ayarlar dört bağlantıyla gezilir: Tercihler, Hesap, Güvenlik ve Bağlantılar. Masaüstünde 192 px gezinme alanı içerikten 48 px ayrılır ve kaydırmada görünür kalır. 740 px ve altında gezinme iki sütuna geçer. Yalnızca seçili bölüm görünür; URL parçası doğrudan bağlantıyı ve tarayıcı geri/ileri kullanımını destekler. Form açıklaması alanların üstündedir. Profil, E-posta ve Şifre ayrı kaydedilir; değişiklik yoksa kaydet düğmesi devre dışıdır. Bölüm değiştirirken taslak korunur, sayfadan ayrılırken kaydedilmemiş hesap değişikliği için tarayıcı uyarısı kullanılır. Mobilde kaydetme eylemleri tam genişlik olur. Bölümler kart yığını yerine üst çizgi ve dikey boşlukla ayrılır.
 
-Profil yalnızca görünen adı düzenler. E-posta değişikliği mevcut şifreyi; şifre değişikliği mevcut şifre, yeni şifre ve tekrarını ister. Yerel etiketli girdiler mevcut 12 px köşe ve ince kenar dilini kullanır; odak görünürdür. Her form kendi canlı durum metnini taşır, yükleme ve kaydetme sırasında ilgili kontroller bekleme durumuna geçer. Eşleşmeyen şifre tekrarına odak verilir; Ayarlar açılınca başlığa, Videoya dön ile hesap eylemine odak döner.
+Profil yalnızca görünen adı düzenler. E-posta değişikliği mevcut şifreyi; şifre değişikliği mevcut şifre, yeni şifre ve tekrarını ister. Yerel etiketli girdiler mevcut 12 px köşe ve ince kenar dilini kullanır; odak görünürdür. Her form kendi canlı durum metnini taşır, yükleme ve kaydetme sırasında ilgili kontroller bekleme durumuna geçer. Şifre alanları görünürlük düğmesi taşır; eşleşmeyen şifre tekrarına odak verilir. Bölüm değişince ilgili başlığa odak taşınır.
 
-Açık oturumlar aynı görünümün altındaki mevcut çizgili satır listesidir. Tek oturumu kapatma ve tüm cihazlardan çıkış eylemleri korunur; toplu çıkış sayfa içinde onaylanır. E-posta veya şifre kaydı sonrası diğer oturumların kapatıldığı form durumunda açıkça belirtilir. Profil verileri çevrimdışı uygulama kabuğuna kaydedilmez.
+Açık oturumlar Güvenlik bölümündeki çizgili satır listesidir. Tek oturumu kapatma ve tüm cihazlardan çıkış eylemleri korunur; toplu çıkış sayfa içinde onaylanır. E-posta veya şifre kaydı sonrası diğer oturumların kapatıldığı form durumunda açıkça belirtilir. Profil verileri çevrimdışı uygulama kabuğuna kaydedilmez. Bağlantılar bölümü yayımlanmış iPhone kestirmesini ve tarayıcı eklentisini sunar; eski anahtarı yenileme ve erişimi kapatma sayfa içi onay ister.
 
 ## Görünüm ve açık tema
 
@@ -82,6 +82,22 @@ Ana ekran başlığı masaüstünde en fazla 40 px, mobilde 28 px olur; içerik 
 
 ## Dosya adı ve indirme tercihleri
 
-Kalite seçiminden önce isteğe bağlı, görünür etiketli dosya adı alanı bulunur.
+Kalite seçeneklerinin altında isteğe bağlı dosya adı alanı bulunur; Dosya adını değiştir ile açılır.
 
 Ayarlar içindeki İndirme tercihleri, mevcut bölüm düzeninde özel biçimlendirilmiş yerel radyo kontrolleri kullanır. MP4 ve MP3 simgeli iki parçalı bir seçim alanında, video ve ses kaliteleri doğrudan seçilebilir düğmelerde sunulur. Seçili tercih ters renk dolguyla, klavye odağı ayrı çizgiyle görünür. Kalite hedefleri en az 46 px yüksekliğindedir; dar ekranda ses seçenekleri iki sütuna iner. Tercihler bu tarayıcıda saklanır ve otomatik indirme başlatmaz. Ana ekrandaki favori kalite düğmesi ince belirgin kenar ve Favorin metniyle tanınır. Geçmiş satırlarında varsa dosya adı gösterilir; Yeniden hazırla kayıtlı seçeneklerle kuyruğa ekler.
+
+## Hazırlama özeti ve bitmiş dosya önizlemesi
+
+Ana ekranda kalite seçmek yalnızca seçimi günceller. Kalite, MP4/MP3 biçimi, ses ve tahmini boyut özeti masaüstünde dört, telefonda iki sütundur. Bilinmeyen boyut açıkça belirtilir; 500 MB üzerindeki tahminde daha düşük kalite istenir. Hazırlama yalnızca Dosyayı hazırla eylemiyle başlar. Dosya türü değişince kalite tekrar seçilir.
+
+Tamamlanan işte Önizle, hazırlanmış dosyanın kendisini yerel video veya audio kontrolünde açar. Otomatik oynatma yoktur; önizleme kapanınca veya başka işe geçince medya durur ve kaynak kaldırılır. Tarayıcının çözemediği biçimlerde dosyayı indirme yolu ve açıklama görünür. Önizleme yeni indirme geçmişi kaydı oluşturmaz.
+
+Fotoğraf gönderileri Fotoğrafları gör ile açılır. Galeri masaüstünde üç, telefonda iki sütun kullanır; her görsel tam boy açılır ve ayrı indirilebilir. Küçük resim yerine hazırlanmış JPEG dosyası kullanılır. Video ve fotoğraf kaynakları oturumla korunan aynı sunucu adreslerinden gelir; süresi dolmuş veya erişilemeyen dosyada yeniden hazırlama açıklaması gösterilir.
+
+
+## Güncel video kartı
+Video kapağı masaüstünde 208 px genişliğinde, kırpılmadan ve üstten hizalıdır. Başlık altında süre ve kalite tek satırda gruplanır. Hazır durumu, 48 px indirme ve önizleme eylemleri ile boyut bilgisi aynı bloktadır. Mobilde 88 px kapak yanında bilgiler, altlarında tam satır eylemler bulunur. Eksik kapak durumunda bilgi sütunu genişler. Stil yalnızca ana paneldeki sonuç kartına uygulanır; iki temanın mevcut renkleri korunur.
+
+
+## Kalite seçimiyle hazırlama
+Link yapıştırılınca kaliteler otomatik bulunur. Kaliteye tıklamak hazırlamayı başlatır; ayrı hazırlama düğmesi ve seçim özeti kaldırılmıştır. Dosya tamamlandığında Dosyayı indir düğmesi görünür; indirme yalnızca bu düğmeye basılınca başlar. Ana kart, işlem listesi ve paylaşılan bağlantılar otomatik dosya indirmesi başlatmaz. Dosya türü ve isteğe bağlı ad mevcut akışta korunur.

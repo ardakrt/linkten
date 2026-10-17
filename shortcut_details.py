@@ -38,6 +38,7 @@ def alternatives(job,limit,below=None):
 
 def stage_details(job):
     phase=job.get('phase') or job.get('status','queued')
+    if job.get('status') in ('ready','queued','complete','cancelled','error'):phase=job['status']
     messages={'queued':'İşlem sırada', 'inspect':'Video bilgileri alınıyor',
               'inspecting':'Video bilgileri alınıyor','ready':'Kalite seçimi bekleniyor',
               'iphone':'iPhone için hazırlanıyor','merge':'Görüntü ve ses birleştiriliyor',

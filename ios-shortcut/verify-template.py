@@ -299,7 +299,8 @@ for name, kwargs, expected in [
     if name == 'selected 720p sent to authenticated download endpoint':assert r.download_posts==['720p']
     if name in ('transient error retries same job','size failure retries with chosen lower quality'):assert r.retry_posts==1
     if name == 'oversized choice offers a lower option without silent downgrade':assert r.menus==2 and r.download_posts==['En yüksek kalite','720p · ≈ 20 MB']
-    if name == 'phase notifications only on transitions':assert len([n for n in r.stage_notifications if n[0]=='AKIŞ · İşlem durumu'])==2
+    assert not r.stage_notifications, name
+    if 'notified' in expected:assert not r.alerts, name
     if name in ('single photo bypasses video encoding','photo album saves every image in order'):assert r.menus==0 and not r.download_posts
     if name == 'bounded polling timeout':
         assert len(r.requests) == 301 and r.delays == 300
@@ -328,3 +329,4 @@ report = {'structural_checks': 'PASS', 'actions':len(ACTIONS), 'control_flow_gro
           'note':'Interpreter checks the compiled plist logic; does not emulate Apple Shortcuts runtime.'}
 (ROOT/'verification.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
 print('PASS: structural checks and',len(passed),'compiled-workflow scenarios; no physical iOS runtime test.')
+

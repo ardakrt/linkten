@@ -40,3 +40,13 @@ class InstagramPhotoTests(unittest.TestCase):
             with patch('instagram_photos.subprocess.run') as probe:
                 probe.return_value.stdout='{"streams": []}'
                 with self.assertRaises(ValueError):prepare_images([PHOTO],directory,['yt-dlp','--','url'],'/tools',run)
+
+    def test_existing_jpeg_suffix_is_canonicalized_and_validated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory=Path(folder)
+            def run(args):(directory/'photo-0.jpeg').write_bytes(b'jpeg')
+            with patch('instagram_photos.subprocess.run') as probe:
+                probe.return_value.stdout=json.dumps(dict(streams=[dict(codec_name='mjpeg',width=720,height=1280)]))
+                self.assertEqual(prepare_images([PHOTO],directory,['yt-dlp','--','url'],'/tools',run)[0]['height'],1280)
+            self.assertTrue((directory/'photo-0.jpg').exists())
+            self.assertFalse((directory/'photo-0.jpeg').exists())

@@ -3,18 +3,18 @@
     "content_type": "application/octet-stream",
     "filename": "AKIŞ ile İndir — Signed.shortcut",
     "format": "AEA1",
-    "input_sha256": "0954d794ac27019b626e0de3f5161a92b8a2a4517ab7efc3e161ea44de455adf",
-    "signed_sha256": "4ebd48b1bd914ac5c4fea1ea964dd488f6bcc234eb5a2de724d902e95be6e40d",
+    "input_sha256": "01083e762b12abc4f78dc94c9d666cff2562ffc3b63efdbbf077198d04821c4f",
+    "signed_sha256": "127a68d133031d36f3f7ff5ce8b8e88bf6459002970a27fe81cb8cb65ef7888e",
     "signing_mode": "anyone",
-    "size": 32770
+    "size": 35866
   },
   "success": true,
   "provider": "https://sign.shortcuty.app/api/v1/sign?response=json",
   "workflow_actions_match_source": true,
   "metadata_normalization": {
-    "WFWorkflowTriggers": {
-      "before": [],
-      "after": null
+    "WFWorkflowImportQuestions": {
+      "before": null,
+      "after": []
     },
     "WFWorkflowClientVersion": {
       "before": "2106.0.3",
@@ -24,14 +24,14 @@
       "before": "AKIŞ ile İndir",
       "after": null
     },
-    "WFWorkflowImportQuestions": {
-      "before": null,
-      "after": []
+    "WFWorkflowTriggers": {
+      "before": [],
+      "after": null
     }
   },
   "embedded_key_signature_verified": true,
   "apple_trust_chain_verified": false,
   "physical_iphone_tested": false,
-  "certificate_subject": "C=US,O=Apple Inc.,CN=ea6227e3362b42909ca91418b57a7445",
+  "certificate_subject": "C=US,O=Apple Inc.,CN=a2dc9769d7414319a23066777eac6360",
   "certificate_issuer": "C=US,O=Apple Inc.,OU=Apple Certification Authority,CN=Apple System Integration CA 4"
 }

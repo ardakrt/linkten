@@ -41,6 +41,10 @@ def prepare_images(entries, directory, command, tools, run):
                    '-o', str(target.with_suffix('.%(ext)s')),
                    '-o', 'thumbnail:'+str(target.with_suffix('.%(ext)s'))]
         run(command[:-2]+options)
+        # yt-dlp leaves an existing JPEG's .jpeg suffix unchanged even when
+        # --convert-thumbnails jpg is requested. Canonicalize before validation.
+        jpeg=target.with_suffix('.jpeg')
+        if not target.exists() and jpeg.is_file():jpeg.replace(target)
         if not target.is_file() or not 0 < target.stat().st_size <= MAX_PHOTO_BYTES:
             raise ValueError('Fotoğraf indirilemedi veya 20 MB sınırını aşıyor.')
         result = subprocess.run([str(Path(tools)/'ffprobe'), '-v', 'error', '-show_entries',

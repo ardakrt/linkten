@@ -20,6 +20,53 @@ class PipelineTests(unittest.TestCase):
         self.owner=app.accounts.create(self._testMethodName+'@example.invalid','pipeline-test-password',True)
         self.addCleanup(lambda:app.accounts.manage(self.owner,'delete'))
 
+    def test_worker_retries_transient_errors_but_not_private_posts(self):
+        from download_errors import make_error
+        class StopWorker(BaseException):pass
+        for code,succeeds,count in [('network',True,3),('rate_limit',False,3),('private',False,1)]:
+            key='9'*32
+            job=dict(id=key,owner='member:'+self.owner,status='queued',updated=time.time())
+            app.jobs[key]=job;calls=[]
+            def process(*args):
+                calls.append(args)
+                if succeeds and len(calls)==3:job['status']='complete';return
+                raise make_error(code)
+            with patch.object(app.work,'get',side_effect=[(key,'inspect'),StopWorker()]),patch.object(app.work,'task_done'),patch.object(app,'process',side_effect=process),patch.object(app.time,'sleep'),patch.object(app.state,'save'),patch.object(app.accounts,'finish_job'):
+                with self.assertRaises(StopWorker):app.worker()
+            self.assertEqual(len(calls),count)
+            if succeeds:self.assertEqual(job['status'],'complete')
+            else:
+                self.assertEqual(job['error_code'],code)
+                self.assertEqual(job['retryable'],code=='rate_limit')
+                self.assertEqual(job['status'],'error')
+
+    def test_photo_fallback_only_for_opted_in_tiktok_and_x(self):
+        for platform,opt_in in [('TikTok',True),('X',True),('Instagram',True),('X',False)]:
+            key='c'*32
+            app.jobs[key]=dict(id=key,owner='member:'+self.owner,url='https://x.com/a/status/1',platform=platform,
+                status='queued',include_photos=opt_in,timings={},_started=time.monotonic())
+            metadata=json.dumps(dict(_type='playlist',entries=[dict(id='1',thumbnails=[dict(url='https://cdn.example/a.jpg')])]))
+            def run(args,*unused):
+                if '--dump-single-json' in args:raise ValueError('No video')
+                self.assertIn('photo_extract.py',args[1]);return metadata
+            with patch.object(app,'run_process',side_effect=run) as runner,patch.object(Path,'is_file',return_value=True),patch.object(app,'prepare_images',return_value=[dict(index=0,size=100)]):
+                if opt_in and platform in ('TikTok','X'):
+                    app.process(key,'inspect');self.assertEqual(app.jobs[key]['media_type'],'image')
+                    self.assertEqual(runner.call_count,2)
+                else:
+                    with self.assertRaises(ValueError):app.process(key,'inspect')
+                    self.assertEqual(runner.call_count,1)
+
+    def test_x_metadata_without_video_formats_uses_photo_extractor(self):
+        key='c'*32
+        app.jobs[key]=dict(id=key,owner='member:'+self.owner,url='https://x.com/a/status/1',platform='X',
+            status='queued',include_photos=True,timings={},_started=time.monotonic())
+        video_metadata=json.dumps(dict(title='Tweet',formats=[],duration=5,thumbnails=[dict(url='https://cdn.example/cover.jpg')]))
+        photo_metadata=json.dumps(dict(_type='playlist',entries=[dict(id='1',thumbnails=[dict(url='https://cdn.example/a.jpg')])]))
+        with patch.object(app,'run_process',side_effect=[video_metadata,photo_metadata]) as runner,patch.object(app,'prepare_images',return_value=[dict(index=0,size=100)]):
+            app.process(key,'inspect')
+        self.assertEqual(runner.call_count,2);self.assertEqual(app.jobs[key]['media_type'],'image')
+
     def execute(self, expired=False, ios=False, best=False, oversized=False, select_quality=False):
         job_id = ('a' if expired else 'b') * 32
         app.jobs[job_id] = dict(id=job_id,owner='member:'+self.owner,url='https://www.youtube.com/watch?v=jNQXAC9IVRw',
