@@ -1,30 +1,66 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('akisDesktop', {
-  windowAction: (action) => ipcRenderer.invoke('akis:window-action', action),
-  api: (path, body) => ipcRenderer.invoke('akis:api', { path, body }),
-  downloadFile: (payload) => ipcRenderer.invoke('akis:download-file', payload),
-  previewAudio: (jobId) => ipcRenderer.invoke('akis:preview-audio', jobId),
-  getConfig: () => ipcRenderer.invoke('akis:get-config'),
-  updateConfig: (patch) => ipcRenderer.invoke('akis:update-config', patch),
-  chooseFolder: () => ipcRenderer.invoke('akis:choose-folder'),
-  openFolder: (targetPath) => ipcRenderer.invoke('akis:open-folder', targetPath),
-  openFile: (filePath) => ipcRenderer.invoke('akis:open-file', filePath),
-  readClipboard: () => ipcRenderer.invoke('akis:read-clipboard'),
-  setTaskbarProgress: (value) => ipcRenderer.invoke('akis:set-progress', value),
-  onWindowState: (cb) => {
-    const handler = (_event, state) => cb(state);
-    ipcRenderer.on('akis:window-state', handler);
-    return () => ipcRenderer.removeListener('akis:window-state', handler);
-  },
-  onClipboardVideo: (cb) => {
-    const handler = (_event, info) => cb(info);
-    ipcRenderer.on('akis:clipboard-video', handler);
-    return () => ipcRenderer.removeListener('akis:clipboard-video', handler);
-  },
-  onLocalDownloadProgress: (cb) => {
-    const handler = (_event, info) => cb(info);
-    ipcRenderer.on('akis:local-download-progress', handler);
-    return () => ipcRenderer.removeListener('akis:local-download-progress', handler);
+window.addEventListener('DOMContentLoaded', () => {
+  const style = document.createElement('style');
+  style.textContent = `
+    body::before {
+      content: "";
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 140px;
+      height: 36px;
+      -webkit-app-region: drag;
+      z-index: 9999;
+      pointer-events: none;
+    }
+    header {
+      -webkit-app-region: drag;
+      padding-right: 148px !important;
+    }
+    header a,
+    header button,
+    header nav,
+    .account-controls,
+    input,
+    button,
+    a,
+    select,
+    textarea,
+    summary,
+    label,
+    .filter-select {
+      -webkit-app-region: no-drag;
+    }
+    #installApp,
+    #installHelp,
+    .install-area {
+      display: none !important;
+    }
+  `;
+  document.head.appendChild(style);
+
+  const syncThemeOverlay = () => {
+    const theme = document.documentElement.dataset.theme || 'dark';
+    ipcRenderer.send('akis:theme-changed', theme);
+  };
+
+  syncThemeOverlay();
+  const observer = new MutationObserver(syncThemeOverlay);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme']
+  });
+});
+
+ipcRenderer.on('akis:paste-url', (_event, url) => {
+  if (!url) return;
+  const input = document.getElementById('url');
+  if (input && !document.getElementById('panel')?.hidden) {
+    input.value = url;
+    input.focus();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  } else {
+    location.hash = 'url=' + encodeURIComponent(url);
   }
 });
