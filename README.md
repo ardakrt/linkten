@@ -10,7 +10,7 @@ Flask ve `yt-dlp` tabanlı, koyu temalı kişisel video ve ses indirme arayüzü
 - **İndirme Geçmişi**: Hesaba özel geçmiş listesi, platform/tarih/tür filtreleme ve tek tıkla yeniden hazırlama.
 - **Kişiselleştirilebilir Tercihler**: Varsayılan dosya türü, kalite tercihi ve özel dosya adı tanımlama.
 - **Mobil ve PWA Desteği**: Ana ekrana eklenebilir web uygulaması kabuğu ve iOS Kestirmeler (Shortcuts) entegrasyonu.
-- **Tarayıcı Eklentisi**: `extension/` dizinindeki Chromium (Chrome, Brave, Edge) eklentisi ile aktif sekmeden veya sayfa içi hızlı butonla tek tıkla indirme.
+- **Tarayıcı Eklentisi**: `eklenti/` dizinindeki Chromium (Chrome, Brave, Edge) eklentisi ile aktif sekmeden veya sayfa içi hızlı butonla tek tıkla indirme.
 
 ## Gereksinimler
 
