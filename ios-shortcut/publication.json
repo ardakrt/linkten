@@ -1,0 +1,11 @@
+{
+  "url": "https://video.ardakaratas.com.tr/indir/static/ios/AKIS-v10.shortcut",
+  "sha256": "4ebd48b1bd914ac5c4fea1ea964dd488f6bcc234eb5a2de724d902e95be6e40d",
+  "bytes": 32770,
+  "content_type": "application/octet-stream",
+  "https_download_verified": true,
+  "homepage_http_status": 200,
+  "backend_changed": true,
+  "service_restarted": true,
+  "backend_change": "Opt-in select_quality flow, vm.tiktok extractor allowlist, clearer oversized video failure; older automatic-best clients retained"
+}

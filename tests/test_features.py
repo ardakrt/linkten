@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from urllib.parse import urlsplit
 from unittest.mock import patch, MagicMock
 
 from accounts import Accounts
@@ -62,6 +63,51 @@ class FeatureTests(unittest.TestCase):
             url='https://www.youtube.com/watch?v=jNQXAC9IVRw',title='GÜZEL İŞIK',platform='YouTube',
             audio_available=True,updated=time.time(),timings={},_started=time.monotonic(),auto_prepare=False,size=4)
         self.module.jobs[key]=job;self.store.add_job(key,self.uid,'YouTube');return key,job
+
+    def test_preview_is_owner_scoped_and_does_not_become_a_download(self):
+        key,job=self.job();folder=self.root/key;folder.mkdir()
+        self.auth.return_value={'id':self.other,'remember':False}
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/preview',json={}).status_code,404)
+        self.auth.return_value={'id':self.uid,'remember':False}
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/preview',json={}).status_code,200)
+        self.enqueue.assert_called_with((key,'preview'))
+        job['_action']='preview'
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/download',json={'mode':'audio','quality':192}).status_code,409)
+        def create(args,directory,*rest):
+            self.assertEqual(args[args.index('-f')+1],'worstaudio/worst')
+            (directory/'source.m4a').write_bytes(b'audio-source')
+            (directory/'sample.mp3').write_bytes(b'ID3-preview');return ''
+        with patch.object(self.module,'run_process',side_effect=create),patch.object(self.module.subprocess,'run') as probe:
+            probe.return_value.stdout='15.0';self.module.prepare_audio_preview(key)
+        self.assertEqual(job['status'],'ready');self.assertEqual(job['preview_status'],'ready')
+        response=self.client.get('/indir/api/jobs/'+key+'/preview/file')
+        self.assertEqual(response.status_code,200);self.assertEqual(response.mimetype,'audio/mpeg');response.close()
+        self.assertEqual(self.store.download_history(self.uid)[0],[])
+        self.auth.return_value={'id':self.other,'remember':False}
+        self.assertEqual(self.client.get('/indir/api/jobs/'+key+'/preview/file').status_code,404)
+
+    def test_failed_preview_keeps_video_ready_and_rejects_long_sample(self):
+        key,job=self.job();(self.root/key).mkdir()
+        def create(args,directory,*rest):
+            (directory/'source.m4a').write_bytes(b'audio-source')
+            (directory/'sample.mp3').write_bytes(b'ID3-preview')
+        with patch.object(self.module,'run_process',side_effect=create),patch.object(self.module.subprocess,'run') as probe:
+            probe.return_value.stdout='600.0';self.module.prepare_audio_preview(key)
+        self.assertEqual(job['status'],'ready');self.assertEqual(job['preview_status'],'error')
+        self.assertFalse((self.root/key/'preview').exists())
+        self.assertEqual(self.client.get('/indir/api/jobs/'+key+'/preview/file').status_code,404)
+        job['audio_available']=False
+        self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/preview',json={}).status_code,409)
+
+    def test_history_period_and_kind_filters_compose_with_search(self):
+        key,job=self.job('complete','a');self.store.record_download(self.uid,key,job)
+        other,old=self.job('complete','b');old['mode']='audio';self.store.record_download(self.uid,other,old)
+        with self.store.db() as db:db.execute('UPDATE download_history SET downloaded=? WHERE job_id=?',(time.time()-40*86400,other))
+        self.assertEqual(len(self.client.get('/indir/api/history?period=7&kind=video&q=güzel&platform=YouTube').json['items']),1)
+        self.assertEqual(self.client.get('/indir/api/history?period=30&kind=audio').json['items'],[])
+        self.assertEqual(len(self.client.get('/indir/api/history?kind=audio').json['items']),1)
+        for query in ['period=no','kind=no','period=today&tz=9999']:
+            self.assertEqual(self.client.get('/indir/api/history?'+query).status_code,400)
 
     def test_mp3_pipeline_and_attachment(self):
         key,job=self.job()
@@ -207,8 +253,15 @@ class FeatureTests(unittest.TestCase):
         folder=self.root/key;folder.mkdir()
         proc=MagicMock();proc.poll.return_value=None
         with patch.object(self.module,'YTDLP_WORKER_PYTHON','worker-python'),patch.object(self.module,'extractor_worker',proc),patch.object(self.module,'stop_extractor') as stop:
-            with self.assertRaises(self.module.Cancelled):self.module.run_process(['yt-dlp'],folder,900,key)
+            with self.assertRaises(self.module.Cancelled):self.module.run_process([self.module.YTDLP],folder,900,key)
             stop.assert_called_once()
+
+    def test_cancel_local_process_does_not_stop_persistent_extractor(self):
+        key,job=self.job('downloading');job['cancel_requested']=True
+        folder=self.root/key;folder.mkdir();proc=MagicMock();proc.pid=123
+        with patch.object(self.module,'YTDLP_WORKER_PYTHON','worker-python'),patch.object(self.module.subprocess,'Popen',return_value=proc),patch.object(self.module.os,'killpg',create=True) as kill,patch.object(self.module.signal,'SIGKILL',9,create=True),patch.object(self.module,'stop_extractor') as stop:
+            with self.assertRaises(self.module.Cancelled):self.module.run_process(['/usr/bin/ffmpeg'],folder,900,key)
+            stop.assert_not_called();kill.assert_called_once();proc.wait.assert_called_once()
 
     def test_batch_validates_all_before_creating_and_deduplicates(self):
         url='https://www.youtube.com/watch?v=jNQXAC9IVRw'
@@ -280,9 +333,55 @@ class FeatureTests(unittest.TestCase):
         manifest=json.loads((self.module.ROOT/'static/manifest.webmanifest').read_text(encoding='utf-8-sig'))
         self.assertEqual(manifest['scope'],'/indir/')
         for icon in manifest['icons']:
-            self.assertTrue((self.module.ROOT/'static'/Path(icon['src']).name).is_file())
+            self.assertTrue((self.module.ROOT/'static'/Path(urlsplit(icon['src']).path).name).is_file())
         response=self.client.get('/indir/sw.js');self.assertEqual(response.status_code,200)
         self.assertEqual(response.headers['Cache-Control'],'no-store');response.close()
+
+
+    def test_download_ignores_retired_clip_fields_and_saves_name(self):
+        key,job=self.job();job.update(duration=19)
+        response=self.client.post('/indir/api/jobs/'+key+'/download',json={'quality':720,'download_name':'Video','clip_start':10,'clip_end':25})
+        self.assertEqual(response.status_code,202)
+        self.assertEqual(job['download_name'],'Video')
+        self.assertNotIn('clip_start',job);self.assertNotIn('clip_end',job)
+
+    def test_named_history_reprepare_is_private_and_prepares_full_audio(self):
+        key,job=self.job('complete');job.update(mode='audio',quality=192,download_name='Audio',clip_start=2,clip_end=6)
+        folder=self.root/key;folder.mkdir();(folder/'video.mp3').write_bytes(b'test')
+        response=self.client.get('/indir/api/jobs/'+key+'/file');response.close()
+        endpoint='/indir/api/history/'+key+'/prepare'
+        self.auth.return_value={'id':self.other,'remember':False}
+        self.assertEqual(self.client.post(endpoint,json={}).status_code,404)
+        self.auth.return_value={'id':self.uid,'remember':False}
+        result=self.client.post(endpoint,json={});self.assertEqual(result.status_code,202)
+        fresh=self.module.jobs[result.json['id']];self.ids.append(result.json['id'])
+        self.assertEqual((fresh['mode'],fresh['requested_quality'],fresh['download_name']),('audio',192,'Audio'))
+        self.assertNotIn('clip_start',fresh);self.assertNotIn('clip_end',fresh)
+
+    def test_full_download_does_not_reuse_legacy_clip(self):
+        key,job=self.job('complete');job.update(requested_quality=720,clip_start=2,clip_end=6,_cache_key=self.module.video_key(job['url'],'YouTube'))
+        folder=self.root/key;folder.mkdir();(folder/'video.mp4').write_bytes(b'test')
+        with patch.object(self.module,'validate_url',return_value=(job['url'],'YouTube')):
+            result=self.client.post('/indir/api/inspect',json={'url':job['url'],'quality':720})
+        self.assertEqual(result.status_code,202);self.assertNotEqual(result.json['id'],key)
+        self.ids.append(result.json['id'])
+
+    def test_retired_video_preview_routes_are_unavailable(self):
+        key,job=self.job()
+        endpoint='/indir/api/jobs/'+key+'/video-preview'
+        self.assertEqual(self.client.post(endpoint,json={}).status_code,404)
+        self.assertEqual(self.client.get(endpoint+'/file').status_code,404)
+
+    def test_history_and_settings_standalone_pages(self):
+        for route,marker in [('/indir/gecmis',b'history.js'),('/indir/ayarlar',b'settings.js')]:
+            response=self.client.get(route)
+            self.assertEqual(response.status_code,200)
+            self.assertIn(marker,response.data);response.close()
+        self.auth.return_value=None
+        for route in ('/indir/gecmis','/indir/ayarlar'):
+            response=self.client.get(route)
+            self.assertEqual(response.status_code,302)
+            self.assertTrue(response.headers['Location'].endswith('/indir/'))
 
 
 if __name__=='__main__':unittest.main()

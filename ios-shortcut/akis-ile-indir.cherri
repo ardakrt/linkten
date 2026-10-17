@@ -1,0 +1,208 @@
+/* AKIŞ ile İndir — native share-sheet workflow. No browser actions or embedded credentials. */
+#define name AKIŞ ile İndir
+#define color gray
+#define glyph downloadArrow
+#define inputs url, text, webpage
+#define from sharesheet
+#define version 17
+#include 'actions/web'
+#include 'actions/text'
+#include 'actions/photos'
+#include 'actions/images'
+#include 'actions/crypto'
+#include 'actions/media'
+
+// No import questions: configuration is performed after installation.
+const configuredKey = text("")
+@rawKey = "{configuredKey}"
+if !@rawKey {
+    const enteredKey = prompt("AKIŞ kişisel anahtarını yapıştır. Kalıcı olması için kestirmenin ilk Metin adımına da ekleyebilirsin.", "Text")
+    @rawKey = "{enteredKey}"
+}
+const keyTrimmed = trimWhitespace("{rawKey}")
+const key = replaceText('^Bearer\s+', "", keyTrimmed, false, true)
+const validKey = matchText('^akis_[A-Za-z0-9_-]{43}$', key)
+if !validKey {
+    alert("Kişisel anahtar eksik veya geçersiz. Kestirmenin kurulum sorusuna AKIŞ ayarlarındaki anahtarı ekle. Anahtarını sohbetlere veya başka kişilere gönderme.", "AKIŞ · Kurulum gerekli")
+    stop()
+}
+
+const links = getURLs(ShortcutInput)
+if !links {
+    alert("Video uygulamasında Paylaş → AKIŞ ile İndir'i seç. Bu kestirmeye bir video bağlantısı gönderilmeli.", "AKIŞ · Bağlantı yok")
+    stop()
+}
+const videoLink = getFirstItem(links)
+const allowedLink = matchText('^https://(?:www\.|m\.|music\.|mobile\.|vm\.|vt\.)?(?:youtube\.com|youtu\.be|tiktok\.com|instagram\.com|x\.com|twitter\.com)(?:/|$)', "{videoLink}", false)
+if !allowedLink {
+    alert("YouTube, TikTok, Instagram veya X üzerinden herkese açık bir HTTPS video bağlantısı paylaş.", "AKIŞ · Desteklenmeyen bağlantı")
+    stop()
+}
+
+const baseURL = "https://video.ardakaratas.com.tr/indir/api/shortcut"
+const created = jsonRequest("{baseURL}/inspect", "POST", {"url": "{videoLink}", "ios_compatible": true, "include_photos": true, "select_quality": true}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
+const createdDictionary = getDictionary(created)
+const jobID = getValue(createdDictionary, "id")
+const validID = matchText('^[a-f0-9]{32}$', "{jobID}")
+if !validID {
+    const createError = getValue(createdDictionary, "error")
+    alert("Sunucudan geçerli bir işlem kimliği alınamadı. Anahtarı ve internet bağlantısını kontrol et.\n\n{createError}", "AKIŞ · Başlatılamadı")
+    stop()
+}
+const jobURL = "{baseURL}/jobs/{jobID}"
+@qualityRequested = "no"
+@lastStage = ""
+
+repeat attempt for 300 {
+    const response = downloadURL(jobURL, {"Authorization": "Bearer {key}"})
+    const state = getDictionary(response)
+    const statusValue = getValue(state, "status")
+    @status = "{statusValue}"
+    if @status == "error" {
+        const failure = getValue(state, "error")
+        const recoveryChoices = getValue(state, "recovery_choices")
+        @retryStarted = "no"
+        if recoveryChoices {
+            const recoveryChoice = chooseFromList(recoveryChoices, "{failure}\nNasıl devam edilsin?")
+            @recoveryText = "{recoveryChoice}"
+            if !@recoveryText { stop() }
+            if @recoveryText != "Vazgeç" {
+                const retryResponse = jsonRequest("{jobURL}/retry", "POST", {"quality": "{recoveryText}"}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
+                const retryResult = getDictionary(retryResponse)
+                const retryAccepted = getValue(retryResult, "accepted")
+                @retryAcceptedText = "{retryAccepted}"
+                if @retryAcceptedText != "yes" {
+                    const retryError = getValue(retryResult, "error")
+                    alert("{retryError}", "AKIŞ · Yeniden başlatılamadı")
+                    stop()
+                }
+                @retryStarted = "yes"
+                @qualityRequested = "no"
+                @lastStage = ""
+                @status = "queued"
+            }
+        }
+        if @retryStarted == "no" {
+            alert("Video hazırlanamadı.\n\n{failure}\n\nİşlem: {jobID}", "AKIŞ · İşlem hatası")
+            stop()
+        }
+    }
+    if @status == "cancelled" {
+        alert("Bu indirme işlemi iptal edildi.", "AKIŞ · İptal edildi")
+        stop()
+    }
+    if @status == "ready" {
+        if @qualityRequested == "no" {
+            const choices = getValue(state, "menu_choices")
+            if !choices {
+                alert("Video kaliteleri alınamadı. Bağlantıyı yeniden paylaş.", "AKIŞ · Kalite bulunamadı")
+                stop()
+            }
+            const selectedQuality = chooseFromList(choices, "Video kalitesini seç\nBoyutlar kaynak tahminidir; iPhone dönüşümünde değişebilir.")
+            if !selectedQuality {
+                stop()
+            }
+            const downloadResponse = jsonRequest("{jobURL}/download", "POST", {"quality": "{selectedQuality}", "quality_feedback": true}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
+            const downloadResult = getDictionary(downloadResponse)
+            const needsQuality = getValue(downloadResult, "suggested_choices")
+            const downloadAcceptedValue = getValue(downloadResult, "accepted")
+            @downloadAccepted = "{downloadAcceptedValue}"
+            if needsQuality {
+                const suggestedQuality = chooseFromList(needsQuality, "Bu kalite 500 MB sınırını aşabilir. Daha düşük bir kalite seç.")
+                if !suggestedQuality { stop() }
+                const alternativeResponse = jsonRequest("{jobURL}/download", "POST", {"quality": "{suggestedQuality}", "quality_feedback": true}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
+                const alternativeResult = getDictionary(alternativeResponse)
+                const alternativeAcceptedValue = getValue(alternativeResult, "accepted")
+                @downloadAccepted = "{alternativeAcceptedValue}"
+                if @downloadAccepted != "yes" {
+                    const alternativeError = getValue(alternativeResult, "error")
+                    alert("{alternativeError}", "AKIŞ · Başlatılamadı")
+                    stop()
+                }
+            }
+            if @downloadAccepted != "yes" {
+                const downloadError = getValue(downloadResult, "error")
+                alert("İndirme başlatılamadı.\n\n{downloadError}", "AKIŞ · Başlatılamadı")
+                stop()
+            }
+            @qualityRequested = "yes"
+        }
+    }
+    if @status == "complete" {
+        const mediaTypeValue = getValue(state, "media_type")
+        @mediaType = "{mediaTypeValue}"
+        if @mediaType == "image" {
+            showNotification("Fotoğraflar iPhone'a aktarılıyor.", "AKIŞ · Aktarılıyor", false)
+            const photoItems = getValue(state, "items")
+            if !photoItems {
+                alert("Sunucu fotoğraf listesi döndürmedi.", "AKIŞ · Kayıt yapılamadı")
+                stop()
+            }
+            // Do not depend on localized/nested Repeat Item magic variables.
+            const photoCount = count(photoItems)
+            const validPhotoCount = matchText('^(?:[1-9]|1[0-9]|20)$', "{photoCount}")
+            if !validPhotoCount {
+                alert("Fotoğraf sayısı geçersiz. İşlem: {jobID}", "AKIŞ · Geçersiz fotoğraf listesi")
+                stop()
+            }
+            @photoIndex = 0
+            repeat photoAttempt for photoCount {
+                const photoResponse = downloadURL("{jobURL}/items/{photoIndex}/file?encoding=base64", {"Authorization": "Bearer {key}"})
+                const photoPayload = getDictionary(photoResponse)
+                const photoBase64 = getValue(photoPayload, "content_base64")
+                if !photoBase64 {
+                    const photoError = getValue(photoPayload, "error")
+                    alert("Fotoğraf verisi alınamadı.\n\n{photoError}\n\nİşlem: {jobID}\nFotoğraf: {photoIndex}", "AKIŞ · Fotoğraf alınamadı")
+                    stop()
+                }
+                const decodedPhoto = base64Decode(photoBase64)
+                const photoFile = setName(decodedPhoto, "AKIS-{jobID}-{photoIndex}.jpg")
+                const photoImages = getImages(photoFile)
+                const decodedCount = count(photoImages)
+                @imageCountText = "{decodedCount}"
+                if @imageCountText == "0" {
+                    alert("İndirilen dosyadan fotoğraf okunamadı. Bu dosya Fotoğraflar'a gönderilmedi. Önceki fotoğraflar kaydedilmiş olabilir.", "AKIŞ · Görsel okunamadı")
+                    stop()
+                }
+                // Validate the input, not the optional return of the save action.
+                // Native Photos errors stop execution before completion messages.
+                savePhoto(photoImages)
+                @photoIndex += 1
+            }
+            showNotification("{photoCount} fotoğraf için kayıt adımı tamamlandı. Son Kaydedilenler'i kontrol et.", "AKIŞ · Kayıt tamamlandı", true)
+            alert("Fotoğraflar kayıt adımı tamamlandı. Fotoğraflar → Son Kaydedilenler bölümünü kontrol et.", "AKIŞ · Kayıt tamamlandı")
+            stop()
+        }
+        showNotification("Video iPhone'a indiriliyor.", "AKIŞ · Aktarılıyor", false)
+        const movie = downloadURL("{jobURL}/file", {"Authorization": "Bearer {key}"})
+        showNotification("Video Fotoğraflar'a kaydediliyor.", "AKIŞ · Kaydediliyor", false)
+        const photosVideo = encodeVideo(movie)
+        const saved = savePhoto(photosVideo)
+        if !saved {
+            alert("Fotoğraflar kayıt adımı bir sonuç döndürmedi. Video kaydı doğrulanamadı. Kestirmeler'in Fotoğraflar iznini kontrol et.", "AKIŞ · Kayıt doğrulanamadı")
+            stop()
+        }
+        showNotification("Video Fotoğraflar'a kaydedildi.", "AKIŞ · İndirme tamamlandı", true)
+        alert("Fotoğraflar kayıt adımı tamamlandı. Fotoğraflar → Son Kaydedilenler bölümünü kontrol et.", "AKIŞ · Kayıt tamamlandı")
+        stop()
+    }
+    if !@status {
+        alert("Sunucunun durum yanıtı geçersiz.\n\nİşlem: {jobID}", "AKIŞ · Geçersiz yanıt")
+        stop()
+    }
+    const stageValue = getValue(state, "stage_key")
+    @currentStage = "{stageValue}"
+    if @currentStage {
+        if @currentStage != "error" {
+            if @currentStage != @lastStage {
+                const stageMessage = getValue(state, "stage_message")
+                showNotification("{stageMessage}", "AKIŞ · İşlem durumu", false)
+                @lastStage = "{currentStage}"
+            }
+        }
+    }
+    wait(2)
+}
+
+alert("300 durum sorgusunda tamamlanamadı. Sunucudaki işlem devam ediyor olabilir. AKIŞ hesabındaki işlemlerden daha sonra devam edebilirsin.\n\nİşlem: {jobID}\n\nBu sınır yaklaşık 10 dakika bekleme ve ağ isteklerinin süresidir; iOS kestirmeyi daha erken durdurabilir.", "AKIŞ · Bekleme sınırı")
+stop()

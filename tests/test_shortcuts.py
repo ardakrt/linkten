@@ -58,7 +58,7 @@ class ShortcutTests(unittest.TestCase):
         job=dict(id=job_id,owner='member:'+self.uid,status='ready',updated=time.time(),qualities=['best',360,1080],title='Test',url='https://youtu.be/jNQXAC9IVRw',platform='YouTube',size=4,mode='video')
         self.module.jobs[job_id]=job
         path='shortcut/jobs/'+job_id
-        self.assertEqual(self.get(path,headers=self.headers).json['choices'],['1080p','360p'])
+        self.assertEqual(self.get(path,headers=self.headers).json['choices'],['En yüksek kalite','1080p','360p'])
         with patch.object(self.module,'admit_work'),patch.object(self.module.work,'put_nowait') as queued:
             self.assertEqual(self.post(path+'/download',{'quality':'1080p'},headers=self.headers).status_code,202)
             self.assertEqual(job['quality'],1080);queued.assert_called_once()
@@ -72,6 +72,59 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(self.get(path,headers=self.headers).status_code,404)
         self.assertEqual(self.get(path+'/file',headers=self.headers).status_code,404)
 
+    def test_shortcut_inspect_starts_best_video_without_quality_prompt(self):
+        with patch.object(self.module,'enqueue_inspection') as enqueue:
+            enqueue.return_value=({'id':'new'},202)
+            response=self.post('shortcut/inspect',{'url':'https://youtu.be/jNQXAC9IVRw','quality':360,'mode':'audio'},headers=self.headers)
+        self.assertEqual(response.status_code,202)
+        self.assertEqual(enqueue.call_args.args[0],{'url':'https://youtu.be/jNQXAC9IVRw','quality':'best','mode':'video'})
+
+    def test_portrait_labels_download_the_original_height(self):
+        key='e'*32
+        job=dict(id=key,owner='member:'+self.uid,status='ready',updated=time.time(),
+                 qualities=['best',640,960,1280,1920],quality_labels={'1080p':1920,'720p':1280,'540p':960,'360p':640},duration=10)
+        self.module.jobs[key]=job;path='shortcut/jobs/'+key
+        self.assertEqual(self.get(path,headers=self.headers).json['choices'],['En yüksek kalite','1080p','720p','540p','360p'])
+        with patch.object(self.module,'admit_work'),patch.object(self.module.work,'put_nowait'):
+            self.assertEqual(self.post(path+'/download',{'quality':'720p'},headers=self.headers).status_code,202)
+        self.assertEqual(job['quality'],1280)
+        job['status']='ready'
+        self.assertEqual(self.post(path+'/download',{'quality':'1280p'},headers=self.headers).status_code,400)
+
+    def test_shortcut_download_defaults_to_best(self):
+        key='b'*32
+        job=dict(id=key,owner='member:'+self.uid,status='ready',updated=time.time(),qualities=['best',360,1080],duration=19)
+        self.module.jobs[key]=job
+        with patch.object(self.module,'admit_work'),patch.object(self.module.work,'put_nowait'):
+            response=self.post('shortcut/jobs/'+key+'/download',{},headers=self.headers)
+        self.assertEqual(response.status_code,202)
+        self.assertEqual((job['quality'],job['mode']),('best','video'))
+
+    def test_quality_selection_is_explicit_opt_in(self):
+        with patch.object(self.module,'enqueue_inspection') as enqueue:
+            enqueue.return_value=({'id':'new'},202)
+            result=self.post('shortcut/inspect',{'url':'https://youtu.be/jNQXAC9IVRw','select_quality':True,'quality':360,'mode':'audio'},headers=self.headers)
+        self.assertEqual(result.status_code,202)
+        self.assertIsNone(enqueue.call_args.args[0]['quality'])
+        self.assertEqual(enqueue.call_args.args[0]['mode'],'video')
+
+    def test_iphone_profile_separates_cache_and_browser_cannot_enable_it(self):
+        url='https://youtu.be/jNQXAC9IVRw';key='c'*32
+        previous=dict(id=key,owner='member:'+self.uid,status='complete',updated=time.time(),
+            requested_quality='best',mode='video',_cache_key=self.module.video_key(url,'YouTube'))
+        self.module.jobs[key]=previous
+        directory=Path(self.temp.name)/key;directory.mkdir();(directory/'video.mp4').write_bytes(b'VP9')
+        with patch.object(self.module,'admit_work'),patch.object(self.module.work,'put_nowait'),patch.object(self.module.state,'save'):
+            result=self.post('shortcut/inspect',{'url':url,'ios_compatible':True},headers=self.headers)
+            self.assertEqual(result.status_code,202)
+            iphone=result.json['id'];self.assertNotEqual(iphone,key)
+            self.assertTrue(self.module.jobs[iphone]['ios_compatible'])
+            self.assertEqual(self.post('shortcut/inspect',{'url':url,'ios_compatible':True},headers=self.headers).json['id'],iphone)
+            self.assertEqual(self.post('shortcut/inspect',{'url':url},headers=self.headers).json['id'],key)
+            self.post('login',dict(email='shortcut@example.invalid',password='original-password'))
+            result=self.post('inspect',{'url':url,'quality':'best','ios_compatible':True})
+            self.assertEqual(result.json['id'],key)
+
     def test_browser_management_and_credential_changes_invalidate_key(self):
         self.post('login',dict(email='shortcut@example.invalid',password='original-password'))
         self.assertTrue(self.get('shortcut-key').json['enabled'])
@@ -83,6 +136,38 @@ class ShortcutTests(unittest.TestCase):
         self.assertIsNone(self.store.authenticate_shortcut(token))
         token=self.store.rotate_shortcut(self.uid);self.store.revoke_session(self.uid)
         self.assertIsNone(self.store.authenticate_shortcut(token))
+
+    def test_photo_file_requires_owned_complete_unexpired_photo_job(self):
+        key='d'*32
+        job=dict(id=key,owner='member:'+self.uid,status='complete',updated=time.time(),
+            media_type='image',items=[dict(index=0,kind='image')],image_count=1,title='Photo',size=4,
+            platform='Instagram',url='https://www.instagram.com/p/DedvoaAiS7y/',quality='best',mode='video')
+        self.module.jobs[key]=job
+        directory=Path(self.temp.name)/key;directory.mkdir();(directory/'photo-0.jpg').write_bytes(b'jpeg')
+        path='shortcut/jobs/'+key+'/items/0/file'
+        self.assertEqual(self.get(path).status_code,401)
+        response=self.get(path,headers=self.headers)
+        self.assertEqual(response.status_code,200);self.assertEqual(response.mimetype,'image/jpeg')
+        self.assertEqual(response.data,b'jpeg');self.assertIn('no-store',response.headers['Cache-Control']);response.close()
+        encoded=self.get(path+'?encoding=base64',headers=self.headers)
+        self.assertEqual(encoded.status_code,200)
+        self.assertEqual(encoded.json,dict(content_base64='anBlZw==',filename='AKIS-1.jpg',mime_type='image/jpeg'))
+        self.assertIn('no-store',encoded.headers['Cache-Control'])
+        self.assertEqual(self.get(path+'?encoding=base64').status_code,401)
+        self.assertEqual(self.get(path.replace('/0/','/1/'),headers=self.headers).status_code,404)
+        job['owner']='member:another'
+        self.assertEqual(self.get(path,headers=self.headers).status_code,404)
+        self.assertEqual(self.get(path+'?encoding=base64',headers=self.headers).status_code,404)
+        job['owner']='member:'+self.uid;job['updated']=time.time()-self.module.TTL-1
+        self.assertEqual(self.get(path,headers=self.headers).status_code,404)
+        self.assertEqual(self.get(path+'?encoding=base64',headers=self.headers).status_code,404)
+
+    def test_browser_cannot_enable_photo_mode(self):
+        self.post('login',dict(email='shortcut@example.invalid',password='original-password'))
+        with patch.object(self.module,'admit_work'),patch.object(self.module.work,'put_nowait'),patch.object(self.module.state,'save'):
+            result=self.post('inspect',{'url':'https://www.instagram.com/p/DedvoaAiS7y/','quality':'best','include_photos':True})
+        self.assertEqual(result.status_code,202)
+        self.assertFalse(self.module.jobs[result.json['id']]['include_photos'])
 
 
 if __name__=='__main__':unittest.main()

@@ -1,3 +1,7 @@
+# Buffered downloads (v33)
+
+Progressive transfer and automatic downloads were removed at user request. Quality selection prepares the whole file; the user downloads it with the finished attachment button.
+
 # Akış — siyah-beyaz cam
 
 Kullanıcının seçimi: siyah-beyaz, iOS 27 esintili glass malzeme ve fade animasyonları. Bu seçim tasarım yönünü sabitler; mevcut yeşil görünümün yerini alır.
@@ -63,3 +67,21 @@ Toplu çıkış eylemi oturum listesinin ardından 24 px boşluklu ayrı alt ala
 740 px ve altında başlık 76 px yüksekliğindedir; hesap eylemleri 44 px yüksekliğindeki Hesap düğmesinden açılır. Açılan liste 216 px genişliğindedir; dışarı tıklama, seçim ve Escape ile kapanır. Escape odağı Hesap düğmesine geri verir. Masaüstünde hesap eylemleri açık satır olarak kalır.
 
 Mobil kahraman başlığı 36–44 px, sayfa yan boşlukları 20 px olur. Bağlantı girdisi kendi ince kenarlı 51 px yüksekliğindeki yüzeyine geçer; yapıştır ve kalite bulma eylemleri altında 48 px yüksekliğinde ayrı satırdadır. Girdi 16 px yazı kullanır. Cam yüzey ve iki temanın kimliği korunur.
+
+
+## Bağlantı ve medya yardımcıları
+
+Video bağlantısı etiketinin yanında yalnızca tanınan platformun tek renk SVG simgesi ve adı bulunur. Kalite düğmeleri yaklaşık boyutu Türkçe ondalık ayırıcıyla gösterir; bilinmeyen boyut saklanmaz.
+
+Ses seçildiğinde kalite grubunun altında isteğe bağlı kısa örnek düğmesi, durum metni ve yerel audio kontrolü açılır. Otomatik oynatma kullanılmaz. Geçmiş filtreleri masaüstünde arama ve üç seçim alanını tek satırda, telefonda aramayı tam genişlikte ve seçimleri iki sütunda düzenler.
+
+Güncel video bağlantı alanının hemen altında tek kartta görünür; video bilgileri, kalite seçimi, ilerleme ve indirme eylemi bu kartı paylaşır. Yeni bağlantı önceki işlem hazırlanırken de ana kartı devralır. Ana karttaki iş kuyrukta tekrarlanmaz. Diğer işler tek ve varsayılan kapalı İndirme listesi altında kısa başlık/durum/eylem satırlarıyla gösterilir. Listede kalite ve dosya adı formları tekrarlanmaz; Aç veya Kalite seç seçilen videoyu ana karta getirip listeyi kapatır. Hazır dosyanın İndir eylemi satırda kalır. Tamamlananlar ve bekleyenler durumlarına göre gruplanır; oturumda eklenmiş olmak bir işi aktif tutmaz.
+
+Ana ekran başlığı masaüstünde en fazla 40 px, mobilde 28 px olur; içerik 920 px ile sınırlıdır. Platformlar giriş açıklamasında bir kez belirtilir. Dosya adını değiştir yerel details ile kalite seçeneklerinin altında isteğe bağlı açılır; varsayılan video adıdır. Tek dosya türü mevcutsa tür seçici gizlenir. Mobil kalite seçenekleri iki sütundur. Çoklu bağlantı formu ana ekrandan kaldırılmıştır.
+
+
+## Dosya adı ve indirme tercihleri
+
+Kalite seçiminden önce isteğe bağlı, görünür etiketli dosya adı alanı bulunur.
+
+Ayarlar içindeki İndirme tercihleri, mevcut bölüm düzeninde özel biçimlendirilmiş yerel radyo kontrolleri kullanır. MP4 ve MP3 simgeli iki parçalı bir seçim alanında, video ve ses kaliteleri doğrudan seçilebilir düğmelerde sunulur. Seçili tercih ters renk dolguyla, klavye odağı ayrı çizgiyle görünür. Kalite hedefleri en az 46 px yüksekliğindedir; dar ekranda ses seçenekleri iki sütuna iner. Tercihler bu tarayıcıda saklanır ve otomatik indirme başlatmaz. Ana ekrandaki favori kalite düğmesi ince belirgin kenar ve Favorin metniyle tanınır. Geçmiş satırlarında varsa dosya adı gösterilir; Yeniden hazırla kayıtlı seçeneklerle kuyruğa ekler.
