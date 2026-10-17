@@ -126,6 +126,14 @@ class SecurityTests(unittest.TestCase):
         self.assertTrue(self.app.app.config['SESSION_COOKIE_SECURE'])
         for site in ('cross-site','same-site'):
             self.assertEqual(self.client.post('/indir/api/logout',json={},headers={'Sec-Fetch-Site':site}).status_code,403)
+        self.assertEqual(self.client.post('/indir/api/logout',json={},headers={'Origin':'https://evil.example','X-Akis-Client':'chrome-extension','Sec-Fetch-Site':'cross-site'}).status_code,403)
+        ext_origin='chrome-extension://'+'a'*32
+        ext_client=self.app.app.test_client()
+        ext_login=ext_client.post('/indir/api/login',json=dict(email='owner@example.invalid',password='security-test-password',remember=True),headers={'Origin':ext_origin,'Sec-Fetch-Site':'cross-site'},environ_overrides=dict(REMOTE_ADDR='198.51.100.4'))
+        self.assertEqual(ext_login.status_code,200)
+        token=ext_login.json['session_token']
+        header_only=self.app.app.test_client()
+        self.assertTrue(header_only.get('/indir/api/session',headers={'Origin':ext_origin,'X-Akis-Session':token}).json['authenticated'])
         self.assertEqual(self.client.post('/indir/api/logout',json={},headers={'Sec-Fetch-Site':'same-origin'}).status_code,200)
         with self.store.db() as db:
             indexes={row[1] for row in db.execute("PRAGMA index_list('auth_limits')")}

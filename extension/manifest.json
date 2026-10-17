@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "Akış · Video ve Ses İndirici",
+  "short_name": "Akış",
+  "version": "1.0.0",
+  "description": "YouTube, X, TikTok ve Instagram videolarını Akış üzerinden tek tıkla MP4 veya MP3 olarak hazırlayın ve indirin.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Akış",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "cookies",
+    "storage",
+    "downloads",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "https://video.ardakaratas.com.tr/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.youtube.com/*",
+        "https://youtu.be/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.tiktok.com/*",
+        "https://*.instagram.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Akış indirme penceresini aç"
+    }
+  }
+}

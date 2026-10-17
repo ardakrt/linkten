@@ -1,0 +1,298 @@
+(() => {
+  if (window.__akisContentLoaded) return;
+  window.__akisContentLoaded = true;
+
+  let enabled = true;
+  let lastCanonicalUrl = '';
+  let dismissedForUrl = '';
+  let hostEl = null;
+  let shadow = null;
+  let statusResetTimer = null;
+  let busy = false;
+
+  function detectCanonicalVideo(raw) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== 'https:') return null;
+      const host = u.hostname.toLowerCase();
+      const path = u.pathname.replace(/\/+$/, '');
+
+      if (host === 'youtu.be') {
+        const m = path.match(/^\/([A-Za-z0-9_-]{11})$/);
+        return m ? { url: `https://youtu.be/${m[1]}`, platform: 'YouTube' } : null;
+      }
+      if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) {
+        const v = u.searchParams.get('v') || '';
+        if (path === '/watch' && /^[A-Za-z0-9_-]{11}$/.test(v)) {
+          return { url: `https://www.youtube.com/watch?v=${v}`, platform: 'YouTube' };
+        }
+        const sm = path.match(/^\/(shorts|embed)\/([A-Za-z0-9_-]{11})$/);
+        return sm ? { url: `https://www.youtube.com/${sm[1]}/${sm[2]}`, platform: 'YouTube' } : null;
+      }
+      if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
+        const xm = path.match(/^\/((?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/video\/\d+)?)/);
+        return xm ? { url: `https://x.com/${xm[1]}`, platform: 'X' } : null;
+      }
+      if (['instagram.com', 'www.instagram.com'].includes(host)) {
+        const im = path.match(/^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
+        return im ? { url: `https://www.instagram.com/${im[1]}/${im[2]}/`, platform: 'Instagram' } : null;
+      }
+      if (['tiktok.com', 'www.tiktok.com', 'm.tiktok.com'].includes(host)) {
+        const tm = path.match(/^(\/@[\w.-]+\/video\/\d+|\/t\/[A-Za-z0-9_-]+)/);
+        return tm ? { url: `https://www.tiktok.com${tm[1]}`, platform: 'TikTok' } : null;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function ensureWidget() {
+    if (hostEl && document.documentElement.contains(hostEl)) return;
+    hostEl = document.createElement('div');
+    hostEl.id = 'akis-quick-host';
+    shadow = hostEl.attachShadow({ mode: 'open' });
+
+    const style = document.createElement('style');
+    style.textContent = `
+      :host {
+        all: initial;
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 2147483646;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color-scheme: dark;
+      }
+      .akis-dock {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 9px 7px 11px;
+        border-radius: 100px;
+        background: linear-gradient(135deg, rgba(255,255,255,.09), rgba(255,255,255,.03) 55%), rgba(12, 13, 16, .84);
+        border: 1px solid rgba(255, 255, 255, .14);
+        border-top-color: rgba(255, 255, 255, .28);
+        box-shadow: 0 18px 46px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .06);
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+        color: #f6f6f7;
+        font-size: 12px;
+        line-height: 1;
+        user-select: none;
+        transition: transform .2s cubic-bezier(.16,1,.3,1), opacity .2s ease, border-color .2s ease;
+      }
+      .akis-dock:hover {
+        border-color: rgba(255, 255, 255, .28);
+      }
+      .akis-dock[hidden] {
+        display: none !important;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-weight: 650;
+        letter-spacing: -.02em;
+        color: #f6f6f7;
+        padding-right: 4px;
+      }
+      .brand svg {
+        width: 20px;
+        height: 20px;
+        flex: none;
+      }
+      .actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid rgba(255, 255, 255, .14);
+        border-radius: 100px;
+        background: rgba(255, 255, 255, .06);
+        color: #f6f6f7;
+        padding: 7px 12px;
+        font-size: 11.5px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        transition: background .16s ease, color .16s ease, transform .16s ease, border-color .16s ease;
+      }
+      button.primary {
+        background: #f2f2f4;
+        color: #111216;
+        border-color: transparent;
+      }
+      button.primary:hover {
+        background: #ffffff;
+        transform: translateY(-1px);
+      }
+      button.secondary:hover {
+        background: rgba(255, 255, 255, .14);
+        border-color: rgba(255, 255, 255, .28);
+      }
+      button.close {
+        padding: 6px;
+        width: 24px;
+        height: 24px;
+        justify-content: center;
+        color: #a9abb3;
+        background: transparent;
+        border-color: transparent;
+      }
+      button.close:hover {
+        color: #f6f6f7;
+        background: rgba(255, 255, 255, .09);
+      }
+      button:disabled {
+        opacity: .55;
+        cursor: wait;
+        transform: none;
+      }
+      .status-text {
+        font-size: 11.5px;
+        color: #d5d7de;
+        font-weight: 550;
+        padding: 0 6px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+    `;
+
+    const dock = document.createElement('div');
+    dock.className = 'akis-dock';
+    dock.hidden = true;
+    dock.innerHTML = `
+      <span class="brand" title="Akış Hızlı İndir">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-hidden="true">
+          <rect width="48" height="48" rx="14" fill="#f6f6f7"/>
+          <g fill="none" stroke="#101114" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m12 35 10-21q2-4 4 0l10 21"/>
+            <path d="M17 28c6-5 8 5 14 0"/>
+          </g>
+        </svg>
+        <span>Akış</span>
+      </span>
+      <div class="actions" id="actionGroup">
+        <button type="button" class="primary" id="btnMp4" title="Kaynak kalitesinde MP4 indir">MP4 İndir</button>
+        <button type="button" class="secondary" id="btnMp3" title="320 kbps MP3 ses indir">MP3</button>
+      </div>
+      <span class="status-text" id="statusLabel" hidden></span>
+      <button type="button" class="close" id="btnDismiss" title="Bu videoda gizle" aria-label="Kapat">✕</button>
+    `;
+
+    shadow.append(style, dock);
+    document.documentElement.appendChild(hostEl);
+
+    const btnMp4 = shadow.getElementById('btnMp4');
+    const btnMp3 = shadow.getElementById('btnMp3');
+    const btnDismiss = shadow.getElementById('btnDismiss');
+
+    btnMp4.addEventListener('click', () => triggerQuick('video', 'best'));
+    btnMp3.addEventListener('click', () => triggerQuick('audio', 320));
+    btnDismiss.addEventListener('click', () => {
+      dismissedForUrl = lastCanonicalUrl;
+      dock.hidden = true;
+    });
+  }
+
+  function showStatus(text, isDone = false) {
+    if (!shadow) return;
+    clearTimeout(statusResetTimer);
+    const actionGroup = shadow.getElementById('actionGroup');
+    const statusLabel = shadow.getElementById('statusLabel');
+    actionGroup.hidden = true;
+    statusLabel.hidden = false;
+    statusLabel.textContent = text;
+    if (isDone) {
+      busy = false;
+      statusResetTimer = setTimeout(() => {
+        statusLabel.hidden = true;
+        actionGroup.hidden = false;
+      }, 3600);
+    }
+  }
+
+  function triggerQuick(mode, quality) {
+    if (busy || !lastCanonicalUrl) return;
+    busy = true;
+    showStatus(mode === 'audio' ? 'MP3 hazırlanıyor…' : 'Video hazırlanıyor…', false);
+    chrome.runtime.sendMessage(
+      { type: 'AKIS_QUICK_DOWNLOAD', url: lastCanonicalUrl, mode, quality },
+      (res) => {
+        if (chrome.runtime.lastError || !res || !res.ok) {
+          const errMsg = (res && res.error) || 'Bağlantı kurulamadı.';
+          showStatus(errMsg, true);
+          return;
+        }
+        if (res.openedPanel) {
+          showStatus('Giriş için panel açıldı', true);
+        }
+      }
+    );
+  }
+
+  function evaluateCurrentUrl() {
+    ensureWidget();
+    const dock = shadow && shadow.querySelector('.akis-dock');
+    if (!dock) return;
+    if (!enabled) {
+      dock.hidden = true;
+      return;
+    }
+    const detected = detectCanonicalVideo(location.href);
+    if (!detected) {
+      lastCanonicalUrl = '';
+      dock.hidden = true;
+      return;
+    }
+    if (detected.url !== lastCanonicalUrl) {
+      lastCanonicalUrl = detected.url;
+      if (!busy) {
+        shadow.getElementById('statusLabel').hidden = true;
+        shadow.getElementById('actionGroup').hidden = false;
+      }
+    }
+    dock.hidden = dismissedForUrl === lastCanonicalUrl;
+  }
+
+  chrome.storage.local.get(['inPageButton'], (res) => {
+    enabled = res.inPageButton !== false;
+    evaluateCurrentUrl();
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.inPageButton) {
+      enabled = changes.inPageButton.newValue !== false;
+      evaluateCurrentUrl();
+    }
+  });
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg || msg.type !== 'AKIS_JOB_UPDATE') return;
+    ensureWidget();
+    if (msg.status === 'complete') {
+      showStatus('Dosya indiriliyor ✓', true);
+    } else if (msg.status === 'error' || msg.status === 'cancelled') {
+      showStatus(msg.error || 'İşlem tamamlanamadı', true);
+    } else if (msg.status === 'downloading' && typeof msg.progress === 'number') {
+      showStatus(`İndiriliyor · %${Math.round(msg.progress)}`, false);
+    } else if (msg.status === 'inspecting' || msg.status === 'queued') {
+      showStatus('Video bilgileri alınıyor…', false);
+    }
+  });
+
+  let lastHref = location.href;
+  const observer = new MutationObserver(() => {
+    if (location.href !== lastHref) {
+      lastHref = location.href;
+      evaluateCurrentUrl();
+    }
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener('popstate', evaluateCurrentUrl);
+})();
