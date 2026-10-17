@@ -31,19 +31,48 @@ $('logout').addEventListener('click', async()=>{
 
 // Profile data stays in memory and is never stored in the offline shell.
 let profileVersion=0, authVersion=0;
+let savedProfile=null;
+const accountForms=[['profileForm','profileNotice','name'],['emailForm','emailNotice','email'],['passwordForm','passwordNotice','password']];
+function formChanged(action){
+  if(!savedProfile)return false;
+  return action==='name'?$('profileName').value.trim()!==savedProfile.display_name:
+    action==='email'?$('profileEmail').value.trim()!==savedProfile.email||!!$('emailPassword').value:
+    !!($('settingsCurrentPassword').value||$('settingsNewPassword').value||$('settingsConfirmPassword').value);
+}
+function syncFormState(form,notice,action,announceChange=false){
+  const changed=formChanged(action),busy=form.getAttribute('aria-busy')==='true';
+  form.querySelector('button[type="submit"]').disabled=!changed||busy||!savedProfile;
+  form.dataset.dirty=String(changed);
+  if(announceChange){notice.textContent=changed?'Kaydedilmemiş değişiklikler var.':'';notice.dataset.state=changed?'pending':'';}
+}
+window.addEventListener('beforeunload',event=>{
+  if(accountForms.some(([, ,action])=>formChanged(action))){event.preventDefault();event.returnValue='';}
+});
+function showSettingsPane(focus=false){
+  const target=location.hash.slice(1),id=['tercihler','hesap','guvenlik','baglantilar','hakkinda'].includes(target)?target:'tercihler';
+  document.querySelectorAll('.settings-pane').forEach(pane=>pane.hidden=pane.id!==id);
+  document.querySelectorAll('[data-settings-link]').forEach(link=>{if(link.dataset.settingsLink===id)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
+  if(focus)$(id+'Title').focus({preventScroll:true});
+}
+window.addEventListener('hashchange',()=>showSettingsPane(true));
+showSettingsPane();
 function clearProfile(){
   profileVersion++;
+  savedProfile=null;
   clearShortcut();
   for(const id of ['profileForm','emailForm','passwordForm'])$(id).reset();
   for(const id of ['settingsNotice','profileNotice','emailNotice','passwordNotice','profileJoined'])$(id).textContent='';
   $('profileHeading').textContent='Profilin';$('profileInitial').textContent='A';
   document.querySelectorAll('.settings-form button').forEach(button=>button.disabled=true);
 }
-function renderProfile(profile){
-  $('profileName').value=profile.display_name;$('profileEmail').value=profile.email;
+function renderProfile(profile,action){
+  savedProfile=profile;
+  if(!action||action==='name')$('profileName').value=profile.display_name;
+  if(!action||action==='email')$('profileEmail').value=profile.email;
   $('profileHeading').textContent=profile.display_name||'Profilin';
   $('profileInitial').textContent=(profile.display_name||profile.email).slice(0,1).toLocaleUpperCase('tr-TR');
   $('profileJoined').textContent=new Intl.DateTimeFormat('tr-TR',{dateStyle:'long'}).format(new Date(profile.created*1000))+' tarihinde katıldın.';
+  for(const [form,notice,type] of accountForms)syncFormState($(form),$(notice),type);
 }
 async function loadProfile(){
   clearProfile();const version=profileVersion,auth=authVersion;
@@ -52,36 +81,51 @@ async function loadProfile(){
     const data=await api('profile');if(version!==profileVersion||auth!==authVersion)return;
     renderProfile(data.profile);$('settingsNotice').textContent='';
     loadShortcut(version,auth);
-    document.querySelectorAll('.settings-form button').forEach(button=>button.disabled=false);
+    for(const [form,notice,action] of accountForms)syncFormState($(form),$(notice),action);
+    document.querySelectorAll('.password-toggle').forEach(button=>button.disabled=false);
   }catch(error){if(version===profileVersion&&auth===authVersion)$('settingsNotice').textContent=error.message;}
   finally{if(version===profileVersion)$('settingsContent').setAttribute('aria-busy','false');}
 }
 
-for(const [formId,noticeId,action] of [['profileForm','profileNotice','name'],['emailForm','emailNotice','email'],['passwordForm','passwordNotice','password']]){
+for(const [formId,noticeId,action] of accountForms){
+  $(formId).addEventListener('input',()=>{syncFormState($(formId),$(noticeId),action,true);if(action==='password')$('settingsConfirmPassword').removeAttribute('aria-invalid');});
+  $(formId).querySelectorAll('input').forEach(input=>input.setAttribute('aria-describedby',noticeId));
   $(formId).addEventListener('submit',async event=>{
-    event.preventDefault();const form=event.currentTarget,notice=$(noticeId),button=form.querySelector('button');
+    event.preventDefault();const form=event.currentTarget,notice=$(noticeId),button=form.querySelector('button[type="submit"]');
+    if(!savedProfile||!formChanged(action)||form.getAttribute('aria-busy')==='true')return;
     notice.textContent='';
     if(action==='password'&&$('settingsNewPassword').value!==$('settingsConfirmPassword').value){
-      notice.textContent='Yeni şifreler eşleşmiyor.';$('settingsConfirmPassword').focus();return;
+      notice.textContent='Yeni şifreler eşleşmiyor.';notice.dataset.state='error';$('settingsConfirmPassword').setAttribute('aria-invalid','true');$('settingsConfirmPassword').focus();return;
     }
     const payload=action==='name'?{action,display_name:$('profileName').value}:action==='email'?{action,email:$('profileEmail').value,current_password:$('emailPassword').value}:{action,current_password:$('settingsCurrentPassword').value,new_password:$('settingsNewPassword').value};
-    const auth=authVersion,version=profileVersion;button.disabled=true;form.setAttribute('aria-busy','true');notice.textContent='Kaydediliyor…';
+    const auth=authVersion,version=profileVersion;button.disabled=true;form.setAttribute('aria-busy','true');notice.textContent='Kaydediliyor…';notice.dataset.state='';
+    form.querySelectorAll('input').forEach(input=>input.disabled=true);
     try{
       const data=await api('profile',payload);if(auth!==authVersion||version!==profileVersion)return;
-      if(action!=='name')form.reset();renderProfile(data.profile);
+      if(action!=='name')form.reset();renderProfile(data.profile,action);
+      if(action!=='name'){if(action==='password')$('settingsConfirmPassword').removeAttribute('aria-invalid');form.querySelectorAll('.password-toggle').forEach(toggle=>{const input=$(toggle.getAttribute('aria-controls'));input.type='password';toggle.textContent='Göster';toggle.setAttribute('aria-pressed','false');});}
       notice.textContent=action==='name'?'Profilin kaydedildi.':action==='email'?'E-postan güncellendi. Diğer oturumların kapatıldı.':'Şifren değiştirildi. Diğer oturumların kapatıldı.';
+      notice.dataset.state='saved';
       if(action!=='name'){loadSessions();clearShortcut();loadShortcut(version,auth);}
-    }catch(error){if(auth===authVersion&&version===profileVersion)notice.textContent=error.message;}
-    finally{button.disabled=false;form.removeAttribute('aria-busy');}
+    }catch(error){if(auth===authVersion&&version===profileVersion){notice.textContent=error.message;notice.dataset.state='error';}}
+    finally{form.querySelectorAll('input').forEach(input=>input.disabled=false);form.removeAttribute('aria-busy');syncFormState(form,notice,action);}
   });
+}
+for(const input of document.querySelectorAll('#emailForm input[type="password"],#passwordForm input[type="password"]')){
+  const wrapper=document.createElement('div');wrapper.className='password-field';input.before(wrapper);wrapper.append(input);
+  const toggle=document.createElement('button');toggle.type='button';toggle.className='quiet password-toggle';toggle.textContent='Göster';toggle.disabled=true;
+  toggle.setAttribute('aria-controls',input.id);toggle.setAttribute('aria-pressed','false');toggle.setAttribute('aria-label',document.querySelector('label[for="'+input.id+'"]').textContent+' görünürlüğü');
+  toggle.addEventListener('click',()=>{const visible=input.type==='password';input.type=visible?'text':'password';toggle.textContent=visible?'Gizle':'Göster';toggle.setAttribute('aria-pressed',String(visible));});wrapper.append(toggle);
 }
 
 function clearShortcut(){
+  $('shortcutConfirm').hidden=true;
   $('shortcutToken').value='';$('shortcutSecret').hidden=true;
   $('shortcutStatus').textContent='';$('shortcutNotice').textContent='';
   $('shortcutCreate').disabled=true;$('shortcutRevoke').hidden=true;
 }
 function renderShortcut(data){
+  $('shortcutCreate').dataset.enabled=String(data.enabled);
   $('shortcutStatus').textContent=data.enabled?'Kestirme bağlantın açık.':'Henüz bir kestirme bağlantın yok.';
   $('shortcutCreate').textContent=data.enabled?'Yeni anahtar oluştur':'Bağlantıyı etkinleştir';
   $('shortcutCreate').disabled=false;$('shortcutRevoke').hidden=!data.enabled;
@@ -90,8 +134,18 @@ async function loadShortcut(version=profileVersion,auth=authVersion){
   try{const data=await api('shortcut-key');if(version===profileVersion&&auth===authVersion)renderShortcut(data);}
   catch(error){if(version===profileVersion&&auth===authVersion)$('shortcutNotice').textContent=error.message;}
 }
+let shortcutAction=null;
 for(const [id,action] of [['shortcutCreate','create'],['shortcutRevoke','revoke']]){
-  $(id).addEventListener('click',async()=>{
+  $(id).addEventListener('click',()=>{
+    if(action==='create'&&$('shortcutCreate').dataset.enabled!=='true'){performShortcutAction(action);return;}
+    shortcutAction=action;$('shortcutConfirm').hidden=false;
+    $('shortcutConfirmText').textContent=action==='create'?'Yeni anahtar mevcut kestirmenin erişimini kapatacak. Devam edersen yeni anahtarı kestirmene girmen gerekir.':'Kestirmen bu anahtarla artık indirme yapamayacak. Erişimi kapatmak istiyor musun?';
+    $('shortcutConfirmAction').textContent=action==='create'?'Yeni anahtar oluştur':'Erişimi kapat';$('shortcutConfirmAction').focus();
+  });
+}
+$('shortcutConfirmCancel').addEventListener('click',()=>{$('shortcutConfirm').hidden=true;$(shortcutAction==='create'?'shortcutCreate':'shortcutRevoke').focus();shortcutAction=null;});
+$('shortcutConfirmAction').addEventListener('click',()=>{const action=shortcutAction;shortcutAction=null;$('shortcutConfirm').hidden=true;if(action)performShortcutAction(action);});
+async function performShortcutAction(action){
     const version=profileVersion,auth=authVersion;
     $('shortcutCreate').disabled=true;$('shortcutRevoke').disabled=true;
     $('shortcutToken').value='';$('shortcutSecret').hidden=true;$('shortcutNotice').textContent='İşleniyor…';
@@ -102,12 +156,11 @@ for(const [id,action] of [['shortcutCreate','create'],['shortcutRevoke','revoke'
       $('shortcutNotice').textContent=action==='create'?'Anahtar yalnızca bu kez gösterilir. Önceki anahtar varsa iptal edildi.':'Kestirmenin erişimi kapatıldı.';
     }catch(error){if(version===profileVersion&&auth===authVersion)$('shortcutNotice').textContent=error.message;}
     finally{if(version===profileVersion&&auth===authVersion){$('shortcutCreate').disabled=false;$('shortcutRevoke').disabled=false;}}
-  });
 }
 $('shortcutCopy').addEventListener('click',async()=>{
   if(!$('shortcutToken').value)return;
-  try{await navigator.clipboard.writeText('Bearer '+$('shortcutToken').value);$('shortcutNotice').textContent='Authorization değeri kopyalandı. Yalnızca kendi kestirmene ekle.';}
-  catch{ $('shortcutNotice').textContent='Kopyalanamadı. Anahtarı alandan seçip kopyala; başına Bearer ve bir boşluk ekle.';$('shortcutToken').focus();$('shortcutToken').select();}
+  try{await navigator.clipboard.writeText($('shortcutToken').value);$('shortcutNotice').textContent='Anahtar kopyalandı. Yalnızca kendi kestirmene ekle.';}
+  catch{ $('shortcutNotice').textContent='Kopyalanamadı. Anahtarı alandan seçip kopyala.';$('shortcutToken').focus();$('shortcutToken').select();}
 });
 
 let sessionsVersion=0;
@@ -120,7 +173,7 @@ async function loadSessions(){
     for(const item of data.items){
       const row=document.createElement('article');row.className='history-row';
       const copy=document.createElement('div');copy.className='history-copy';
-      const title=document.createElement('h2');title.textContent=item.current?'Bu cihaz':'Diğer oturum';
+      const title=document.createElement('h3');title.textContent=item.current?'Bu cihaz':'Diğer oturum';
       const device=document.createElement('p');device.className='hint';device.textContent=item.device;
       const date=document.createElement('p');date.className='hint';date.textContent='Giriş: '+new Intl.DateTimeFormat('tr-TR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.created*1000));
       const button=document.createElement('button');button.type='button';button.className='quiet';button.textContent=item.current?'Bu oturumu kapat':'Oturumu kapat';
