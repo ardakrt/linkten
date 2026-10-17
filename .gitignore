@@ -8,3 +8,8 @@ deploy/*.local
 deploy/*.tar
 deploy/smoke-video.mp4
 .private/
+artifacts/cherri.exe
+artifacts/cherri-source/
+artifacts/shortcut-decode-deps/
+artifacts/shortcut-decoder/
+

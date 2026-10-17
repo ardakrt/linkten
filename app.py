@@ -1,3 +1,4 @@
+import base64
 import hmac
 import ipaddress
 import json
@@ -16,12 +17,16 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from flask import Flask, Response, jsonify, request, send_file, session, g
+from flask import Flask, Response, jsonify, redirect, request, send_file, session, g
 from werkzeug.middleware.proxy_fix import ProxyFix
 from accounts import Accounts, COOKIE, COOKIE_DAYS, email_address
-from media import AUDIO_RATES, estimate_sizes, extension, output_options
+from media import AUDIO_RATES, estimate_sizes, extension, output_options, shortcut_quality_labels
+from download_settings import settings as download_settings
 from job_state import JobState, JobQueue
 from progress_info import update_progress
+from ios_media import native_format, prepare_photos
+from instagram_photos import photo_entries, prepare_images
+from shortcut_details import best_source_size, quality_options, resolve_quality, alternatives, stage_details
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('DATA_DIR', ROOT / 'data'))
@@ -31,8 +36,9 @@ app = Flask(__name__, static_folder='static', static_url_path=BASE + '/static')
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 app.secret_key = os.environ['SESSION_SECRET']
 app.config.update(MAX_CONTENT_LENGTH=4096, SESSION_COOKIE_NAME='video_panel',
-                  SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
-                  SESSION_COOKIE_PATH=BASE, PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
+                  SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True,
+                  SESSION_COOKIE_SAMESITE='Strict', SESSION_COOKIE_PATH=BASE,
+                  PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
 MEMBERS_ADMIN_KEY = os.environ.get('MEMBERS_ADMIN_KEY', '')
 accounts = Accounts(DATA / 'members.sqlite3')
 YTDLP = os.environ.get('YTDLP', '/opt/video-downloader/bin/yt-dlp')
@@ -54,6 +60,8 @@ class Cancelled(Exception):
     pass
 
 class TransientError(ValueError):
+    pass
+class SizeLimitError(ValueError):
     pass
 MAX_BYTES = 500 * 1024 * 1024
 TTL = 3600
@@ -101,7 +109,7 @@ def validate_url(value):
 
 def command(url):
     args = [YTDLP, '--ignore-config', '--no-playlist', '--no-warnings',
-            '--use-extractors', 'youtube.*,twitter.*,tiktok.*,instagram.*,end',
+            '--use-extractors', 'youtube.*,twitter.*,tiktok.*,vm.tiktok,instagram.*,end',
             '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
             '--js-runtimes', 'deno:' + DENO, '--ffmpeg-location', FFMPEG,
             '--max-filesize', '500M', '--match-filter', '!is_live & duration <=? 1800',
@@ -113,6 +121,10 @@ def command(url):
         if YOUTUBE_COOKIES.is_file():
             args = args[:-2] + ['--cookies', str(YOUTUBE_COOKIES)] + args[-2:]
     return args
+
+
+WARP_CLI = os.environ.get('WARP_CLI', '/usr/bin/warp-cli')
+BAD_WARP_PREFIXES = ('2a09:bac1:',)
 
 
 def stop_extractor():
@@ -128,6 +140,57 @@ def stop_extractor():
         extractor_worker = None
 
 
+def warp_exit_ip(proxy_host, proxy_port):
+    try:
+        result = subprocess.run(
+            ['/usr/bin/curl', '-s', '--max-time', '4', '--proxy', f'socks5h://{proxy_host}:{proxy_port}',
+             'https://www.cloudflare.com/cdn-cgi/trace'],
+            capture_output=True, text=True, timeout=6, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    if result.returncode != 0:
+        return ''
+    return next((line.split('=', 1)[1].strip() for line in result.stdout.splitlines() if line.startswith('ip=')), '')
+
+
+def rotate_youtube_proxy(directory=None, job_id=None):
+    u = urlsplit(YOUTUBE_PROXY)
+    if u.hostname not in ('127.0.0.1', 'localhost', '::1') or not u.port or not Path(WARP_CLI).is_file():
+        return False
+    stop_extractor()
+    if directory is not None:
+        (directory / 'source.info.json').unlink(missing_ok=True)
+    previous_ip = warp_exit_ip(u.hostname, u.port)
+    connected = False
+    chosen_ip = ''
+    for _ in range(4):
+        if job_id and jobs.get(job_id, {}).get('cancel_requested'):
+            raise Cancelled()
+        try:
+            subprocess.run([WARP_CLI, '--accept-tos', 'disconnect'], capture_output=True, timeout=10, check=False)
+            time.sleep(0.4)
+            subprocess.run([WARP_CLI, '--accept-tos', 'connect'], capture_output=True, timeout=10, check=False)
+            connected = False
+            for _ in range(24):
+                status = subprocess.run([WARP_CLI, '--accept-tos', 'status'], capture_output=True, text=True, timeout=5, check=False)
+                if 'Connected' in status.stdout:
+                    connected = True
+                    break
+                time.sleep(0.25)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if not connected:
+            continue
+        time.sleep(0.4)
+        current_ip = warp_exit_ip(u.hostname, u.port)
+        chosen_ip = current_ip or chosen_ip
+        if current_ip and current_ip != previous_ip and not current_ip.startswith(BAD_WARP_PREFIXES):
+            break
+    if connected:
+        app.logger.warning('WARP rotated for YouTube (%s -> %s)', previous_ip or 'unknown', chosen_ip or 'connected')
+    return connected
+
+
 def check_job_access(job):
     if job.get('cancel_requested') or not accounts.authorized(job['owner'].removeprefix('member:')):
         raise Cancelled()
@@ -141,7 +204,7 @@ def owner_bytes(owner):
     total=0
     for job in jobs.values():
         if job['owner']!=owner:continue
-        for path in (DATA/job['id']).glob('*'):
+        for path in (DATA/job['id']).rglob('*'):
             try:
                 if path.is_file():total+=path.stat().st_size
             except FileNotFoundError:
@@ -153,7 +216,7 @@ def admit_work(owner, amount=1):
     """Caller holds lock; all routes and retries share this reservation check."""
     if work.full() or work.qsize()+amount>work.maxsize:
         raise ValueError('Sıra dolu. Biraz sonra tekrar dene.')
-    if sum(j['owner']==owner and j['status'] in ACTIVE for j in jobs.values())+amount>MEMBER_PENDING:
+    if sum(j['owner']==owner and (j['status'] in ACTIVE or j.get('_action') == 'preview') for j in jobs.values())+amount>MEMBER_PENDING:
         raise ValueError('Aynı anda en fazla 4 işlem ekleyebilirsin. Hazırlanan işlemlerden sonra tekrar dene.')
     if owner_bytes(owner)>=MEMBER_DISK_BYTES:
         raise ValueError('Dosya kotan dolu. Dosyaların süresi dolduktan sonra tekrar dene.')
@@ -181,7 +244,7 @@ def invalidate_member_jobs(member_id, delete=False):
 def run_process(args, directory, timeout, job_id):
     global extractor_worker
     logfile = directory / 'process.log'
-    persistent = bool(YTDLP_WORKER_PYTHON)
+    persistent = bool(YTDLP_WORKER_PYTHON) and args[0] == YTDLP
     with logfile.open('wb') as out:
         if persistent:
             if extractor_worker is None or extractor_worker.poll() is not None:
@@ -209,6 +272,8 @@ def run_process(args, directory, timeout, job_id):
                     with lock:
                         if owner_bytes(jobs[job_id]['owner'])>MEMBER_DISK_BYTES:
                             raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
+                    if directory.name=='preview' and sum(p.stat().st_size for p in directory.glob('*') if p.is_file())>10*1024*1024:
+                        raise ValueError('Ses örneği için kaynak dosya çok büyük.')
                     security_check=time.monotonic()+1
                 if persistent and select.select([proc.stdout], [], [], 0)[0]:
                     reply = proc.stdout.readline()
@@ -250,11 +315,16 @@ def run_process(args, directory, timeout, job_id):
     if returncode:
         details = next((line for line in reversed(text.splitlines()) if 'ERROR:' in line), 'Downloader failed')
         app.logger.warning('Downloader: %s', re.sub(r'https?://\S+', '[URL]', details)[:600])
-        if '[youtube]' in text and ('not a bot' in text.lower() or 'sign in' in text.lower()):
-            if YOUTUBE_COOKIES.is_file():
-                raise ValueError('YouTube mevcut oturumu kabul etmedi. Yönetici oturumu yenileyip tekrar denemeli.')
-            raise ValueError('YouTube mevcut bağlantıdan erişimi kabul etmedi. Yönetici çıkış bağlantısını veya oturum ayarını kontrol etmeli.')
-        if any(s in text.lower() for s in ('sign in', 'login', 'cookies', 'log in', '403', 'bot', '429')):
+        lowered = text.lower()
+        if '[youtube]' in lowered and any(s in lowered for s in ('not a bot', 'sign in', '429', 'too many requests')):
+            msg = ('YouTube mevcut oturumu kabul etmedi. Yönetici oturumu yenileyip tekrar denemeli.'
+                   if YOUTUBE_COOKIES.is_file() else
+                   'YouTube mevcut bağlantıdan erişimi kabul etmedi. Yönetici çıkış bağlantısını veya oturum ayarını kontrol etmeli.')
+            if '--load-info-json' not in args and rotate_youtube_proxy(directory, job_id):
+                jobs[job_id]['timings']['warp_rotations'] = jobs[job_id]['timings'].get('warp_rotations', 0) + 1
+                raise TransientError(msg)
+            raise ValueError(msg)
+        if any(s in lowered for s in ('sign in', 'login', 'cookies', 'log in', '403', 'bot', '429')):
             raise ValueError('Platform sunucudan erişimi engelledi veya oturum istiyor. Başka bir herkese açık video dene.')
         if any(s in text.lower() for s in ('timed out','timeout','connection reset','connection aborted','remote end closed','temporary failure','network is unreachable','http error 500','http error 502','http error 503','http error 504')):
             raise TransientError('Platform bağlantısı kesildi. Yeniden deneyebilirsin.')
@@ -275,8 +345,27 @@ def process(job_id, action):
             job.update(status='inspecting',phase='inspect')
             state.save(job)
         args = command(job['url'])
-        text = run_process(args[:-2] + ['--dump-single-json', '--skip-download'] + args[-2:], directory, 100, job_id)
+        photo_mode = job.get('include_photos') and job['platform'] == 'Instagram'
+        inspect_options = ['--dump-single-json', '--skip-download']
+        if photo_mode:inspect_options.append('--ignore-no-formats-error')
+        text = run_process(args[:-2] + inspect_options + args[-2:], directory, 100, job_id)
         info = next((json.loads(line) for line in text.splitlines() if line.startswith('{')), None)
+        images = photo_entries(info) if photo_mode and info else None
+        if images:
+            with lock:
+                job.update(status='downloading',phase='photos',title=info.get('title') or 'Instagram fotoğrafları',progress=10)
+                state.save(job)
+            items = prepare_images(images,directory,args,FFMPEG,
+                lambda argv:run_process(argv,directory,180,job_id))
+            with lock:
+                check_job_access(job)
+                job['timings']['total'] = round(time.monotonic()-job['_started'],3)
+                job.update(status='complete',phase='complete',progress=100,media_type='image',
+                    items=items,image_count=len(items),quality='best',size=sum(i['size'] for i in items),
+                    updated=time.time(),_expires_at=time.time()+TTL)
+                state.save(job)
+            accounts.finish_job(job_id,'complete',job)
+            return
         if not info or info.get('_type') in ('playlist', 'multi_video'):
             raise ValueError('Tek bir videonun bağlantısını kullan. Albüm ve oynatma listeleri desteklenmiyor.')
         if info.get('is_live') or (info.get('duration') or 0) > 1800:
@@ -291,15 +380,23 @@ def process(job_id, action):
         qualities = [h for h in (360, 480, 720, 1080, 1440, 2160) if maximum and maximum >= h]
         if maximum and maximum not in qualities:
             qualities.append(maximum)
+        if job.get('select_quality'):
+            qualities=sorted(h for h in heights if 1<=h<=8640)
         with lock:
             check_job_access(job)
             job.update(status='ready', title=info.get('title') or 'Video',
                        duration=info.get('duration'), thumbnail=info.get('thumbnail'),
                        qualities=['best'] + sorted(qualities), max_height=maximum, updated=time.time(),
                        estimates=estimate_sizes(info,qualities),audio_available=any(f.get('acodec') not in (None,'none') for f in formats))
+            if job.get('select_quality'):
+                job['quality_labels']=shortcut_quality_labels(formats)
+                job['best_source_bytes']=best_source_size(info)
             job['timings']['inspect'] = round(time.monotonic() - phase_start, 3)
             state.save(job)
             if job['auto_prepare']:
+                job.update(download_settings(job, job.get('duration') or 0))
+                if job.get('mode')=='audio' and not job['audio_available']:
+                    raise ValueError('Bu videoda indirilebilen bir ses kanalı bulunamadı.')
                 requested = job['requested_quality']
                 job['quality'] = (requested if job.get('mode')=='audio' else 'best' if requested == 'best' else
                                   max((h for h in qualities if h <= requested), default=min(qualities) if qualities else 'best'))
@@ -315,6 +412,18 @@ def process(job_id, action):
         options = output_options(directory,height,job.get('mode','video'),DOWNLOAD_RATE)
         metadata = directory / 'source.info.json'
         reuse = metadata.is_file() and time.time() - metadata.stat().st_mtime < 300
+        if job.get('ios_compatible') and height == 'best' and reuse:
+            source_info=json.loads(metadata.read_text(encoding='utf-8'))
+            preferred = native_format(source_info)
+            if preferred:
+                options[options.index('-f')+1] = preferred + '/bv*+ba/b'
+            selected=source_info.get('requested_formats') or [source_info]
+            if preferred:
+                by_id={str(f.get('format_id')):f for f in source_info.get('formats',[])}
+                selected=[by_id.get(identifier,{}) for identifier in preferred.split('+')]
+            known_bytes=sum(f.get('filesize') or 0 for f in selected)
+            if known_bytes > MAX_BYTES:
+                raise SizeLimitError('Seçilen kalite 500 MB sınırını aşıyor. Daha düşük bir kalite seç.')
         source = ['--load-info-json', str(metadata)] if reuse else args[-2:]
         try:
             run_process(args[:-2] + options + source, directory, 900, job_id)
@@ -324,13 +433,26 @@ def process(job_id, action):
             if not reuse or not any(marker in log for marker in ('HTTP Error 403', 'HTTP Error 410', 'HTTP Error 404')):
                 raise
             job['timings']['refreshed_source'] = True
+            # A refreshed extraction can change IDs and available resolutions.
+            options = output_options(directory,height,job.get('mode','video'),DOWNLOAD_RATE)
             run_process(args[:-2] + options + args[-2:], directory, 900, job_id)
         job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
         file = directory / ('video.'+extension(job))
         if not file.exists() or file.stat().st_size == 0:
+            download_log=(directory/'process.log').read_text(errors='replace')
+            if any(message in download_log.lower() for message in ('larger than max-filesize','larger than the max-filesize')):
+                raise SizeLimitError('Seçilen kalite 500 MB sınırını aşıyor. Daha düşük bir kalite seç.')
             raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
         if file.stat().st_size > MAX_BYTES:
-            raise ValueError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+            raise SizeLimitError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+        if job.get('ios_compatible'):
+            with lock:
+                job.update(phase='iphone', progress=98, speed=None, eta=None)
+                state.save(job)
+            job['iphone_transcoded'] = prepare_photos(file, FFMPEG,
+                lambda args: run_process(args, directory, 900, job_id))
+            if file.stat().st_size > MAX_BYTES:
+                raise SizeLimitError('iPhone için hazırlanan video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
         with lock:
             job.update(phase='verify',progress=max(98,job.get('progress',0)),speed=None,eta=None)
         probe = subprocess.run([str(Path(FFMPEG) / 'ffprobe'), '-v', 'error', '-show_entries',
@@ -352,6 +474,45 @@ def process(job_id, action):
         accounts.finish_job(job_id,'complete',job)
 
 
+def prepare_audio_preview(job_id):
+    job=jobs[job_id]
+    directory=DATA/job_id
+    preview=directory/'preview'
+    preview.mkdir(exist_ok=True)
+    with lock:
+        job['preview_status']='preparing'
+        state.save(job)
+    try:
+        check_job_access(job)
+        args=command(job['url'])
+        metadata=directory/'source.info.json'
+        source=['--load-info-json',str(metadata)] if metadata.is_file() and time.time()-metadata.stat().st_mtime<300 else args[-2:]
+        options=['-f','worstaudio/worst','--hls-prefer-native','--max-filesize','8M',
+                 '--limit-rate','2M','--no-progress','-o',str(preview/'source.%(ext)s')]
+        run_process(args[:-2]+options+source,preview,75,job_id)
+        sources=[p for p in preview.glob('source.*') if p.suffix not in ('.part','.ytdl')]
+        if len(sources)!=1 or not 0<sources[0].stat().st_size<=10*1024*1024:
+            raise ValueError('Ses kaynağı alınamadı.')
+        subprocess.run([str(Path(FFMPEG)/'ffmpeg'),'-nostdin','-v','error','-protocol_whitelist','file,pipe',
+                        '-i',str(sources[0]),'-t','15','-vn','-ac','2','-ar','44100','-b:a','96k',
+                        '-y',str(preview/'sample.mp3')],capture_output=True,timeout=20,check=True)
+        sources[0].unlink(missing_ok=True)
+        check_job_access(job)
+        sample=preview/'sample.mp3'
+        if not sample.is_file() or not 0<sample.stat().st_size<=1024*1024:
+            raise ValueError('Önizleme hazırlanamadı.')
+        result=subprocess.run([str(Path(FFMPEG)/'ffprobe'),'-v','error','-show_entries','format=duration',
+                               '-of','default=nw=1:nk=1',str(sample)],capture_output=True,text=True,timeout=10,check=True)
+        if not 0<float(result.stdout.strip())<=17:raise ValueError('Önizleme süresi geçersiz.')
+        with lock:job.update(preview_status='ready',preview_error=None)
+    except Cancelled:
+        raise
+    except Exception:
+        if (preview/'process.log').is_file():shutil.copy2(preview/'process.log',directory/'preview-error.log')
+        shutil.rmtree(preview,ignore_errors=True)
+        with lock:job.update(preview_status='error',preview_error='Ses örneği hazırlanamadı. Tekrar deneyebilir veya MP3 indirebilirsin.')
+
+
 def worker():
     while True:
         job_id, action = work.get()
@@ -360,6 +521,9 @@ def worker():
                 job=jobs[job_id]
                 check_job_access(job)
                 if job['status']=='cancelled':continue
+            if action=='preview':
+                prepare_audio_preview(job_id)
+                continue
             job['_started']=time.monotonic()
             for attempt in range(3):
                 try:
@@ -390,7 +554,8 @@ def worker():
             with lock:
                 if job_id in jobs:
                     jobs[job_id].update(status='error', error=str(error) if isinstance(error, ValueError)
-                                        else 'İşlem tamamlanamadı. Başka bir bağlantı dene.', updated=time.time())
+                                        else 'İşlem tamamlanamadı. Başka bir bağlantı dene.', updated=time.time(),
+                                        error_kind='transient' if isinstance(error,TransientError) else 'size_limit' if isinstance(error,SizeLimitError) else 'permanent')
                     accounts.finish_job(job_id,'error',jobs[job_id])
             shutil.rmtree(DATA / job_id, ignore_errors=True)
         finally:
@@ -429,6 +594,8 @@ def access():
     if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
         origin = request.headers.get('Origin')
         if origin and urlsplit(origin).netloc != request.host:
+            return jsonify(error='Geçersiz istek kaynağı.'), 403
+        if request.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
             return jsonify(error='Geçersiz istek kaynağı.'), 403
         if request.mimetype != 'application/json':
             return jsonify(error='JSON isteği gerekli.'), 415
@@ -478,6 +645,22 @@ def headers(response):
 @app.get(BASE + '/')
 def index():
     return send_file(ROOT / 'static' / 'index.html')
+
+
+@app.get(BASE + '/gecmis')
+@app.get(BASE + '/gecmis/')
+def history_page():
+    if not accounts.authenticate(request.cookies.get(COOKIE)):
+        return redirect(BASE + '/')
+    return send_file(ROOT / 'static' / 'history.html')
+
+
+@app.get(BASE + '/ayarlar')
+@app.get(BASE + '/ayarlar/')
+def settings_page():
+    if not accounts.authenticate(request.cookies.get(COOKIE)):
+        return redirect(BASE + '/')
+    return send_file(ROOT / 'static' / 'settings.html')
 
 
 @app.get('/robots.txt')
@@ -623,7 +806,30 @@ def video_key(url, platform):
 @app.post(BASE + '/api/inspect')
 def inspect():
     body = request.get_json(silent=True) or {}
+    return enqueue_inspection(body)
+
+
+@app.post(BASE + '/api/history/<history_id>/prepare')
+def prepare_history(history_id):
+    row=accounts.history_item(g.video_user['id'],history_id)
+    if not row:return jsonify(error='Geçmiş kaydı bulunamadı.'),404
+    quality=row.get('quality') or 'best'
+    if quality!='best':
+        try:quality=int(quality)
+        except ValueError:return jsonify(error='Kayıtlı kalite geçerli değil. Bağlantıyı yeniden ekle.'),400
+    return enqueue_inspection(dict(url=row['url'],quality=quality,mode=row['mode'],
+        download_name=row.get('download_name','')))
+
+
+def enqueue_inspection(body):
     requested_quality = body.get('quality')
+    ios_compatible = bool(getattr(g, 'shortcut_request', False) and body.get('ios_compatible') is True)
+    include_photos = bool(getattr(g, 'shortcut_request', False) and body.get('include_photos') is True)
+    mode=body.get('mode','video')
+    if mode not in ('video','audio') or (mode=='audio' and requested_quality not in AUDIO_RATES):
+        return jsonify(error='Geçerli bir dosya türü ve kalite seç.'),400
+    try:options=download_settings(body)
+    except ValueError as error:return jsonify(error=str(error)),400
     if requested_quality is not None and requested_quality != 'best' and not (
             type(requested_quality) is int and 1 <= requested_quality <= 8640):
         return jsonify(error='Geçerli bir video kalitesi seç.'), 400
@@ -638,9 +844,16 @@ def inspect():
             for previous in owned:
                 if (previous.get('_cache_key') != key or
                         previous.get('requested_quality') != requested_quality or
+                        previous.get('mode','video') != mode or
+                        bool(previous.get('ios_compatible')) != ios_compatible or
+                        bool(previous.get('include_photos')) != include_photos or
+                        previous.get('clip_start') is not None or previous.get('clip_end') is not None or
+                        any(previous.get(field, '' if field=='download_name' else None)!=value for field,value in options.items()) or
                         job_expired(previous)):
                     continue
-                if previous['status'] == 'complete' and (DATA / previous['id'] / 'video.mp4').is_file():
+                cached_files = ([DATA/previous['id']/('photo-'+str(i['index'])+'.jpg') for i in previous.get('items',[])]
+                    if previous.get('media_type')=='image' else [DATA/previous['id']/('video.'+extension(previous))])
+                if previous['status'] == 'complete' and cached_files and all(p.is_file() for p in cached_files):
                     previous['cache_hits'] = previous.get('cache_hits', 0) + 1
                     state.save(previous)
                     return jsonify(id=previous['id'], cached=True), 202
@@ -654,7 +867,9 @@ def inspect():
         jobs[job_id] = dict(id=job_id, url=url, platform=platform, owner=session['owner'],
                             status='queued', updated=time.time(), progress=0,
                             auto_prepare=requested_quality is not None, requested_quality=requested_quality,
-                            timings={}, _started=time.monotonic(), _cache_key=key)
+                            timings={}, _started=time.monotonic(), _cache_key=key,mode=mode,
+                            ios_compatible=ios_compatible,include_photos=include_photos,
+                            select_quality=bool(getattr(g,'shortcut_request',False) and body.get('select_quality') is True),**options)
         accounts.add_job(job_id,g.video_user['id'],platform)
         work.put_nowait((job_id, 'inspect'))
     return jsonify(id=job_id), 202
@@ -715,21 +930,33 @@ def cancel_waiting():
 
 
 @app.post(BASE + '/api/jobs/<job_id>/retry')
+@app.post(BASE + '/api/shortcut/jobs/<job_id>/retry')
 def retry_job(job_id):
     with lock:
         job=owned_job(job_id)
         if not job:return jsonify(error='İşlem bulunamadı.'),404
         if job['status'] not in ('error','cancelled'):
             return jsonify(error='Yalnızca başarısız veya iptal edilen işlemler yeniden denenebilir.'),409
+        selected=job.get('quality')
+        if getattr(g,'shortcut_request',False):
+            if job_expired(job) or job.get('_action') or job.get('manual_retries',0)>=2 or job.get('error_kind') not in ('transient','size_limit'):
+                return jsonify(error='Bu işlem kestirmeden yeniden denenemiyor. Bağlantıyı tekrar paylaş.'),409
+            requested=request.get_json().get('quality')
+            if requested not in (None,'Tekrar dene'):
+                try:selected=resolve_quality(job,requested,MAX_BYTES)
+                except ValueError as error:return jsonify(error=str(error)),400
+            if job.get('error_kind')=='size_limit' and requested not in alternatives(job,MAX_BYTES,job.get('quality')):
+                return jsonify(error='Önerilen daha düşük bir kalite seç.'),400
+        if work.full():return jsonify(error='İndirme sırası dolu. Daha sonra tekrar dene.'),429
         try:admit_work(session['owner'])
         except ValueError as error:return jsonify(error=str(error)),429
-        selected=job.get('quality')
         job.update(status='queued',phase='queued',progress=0,error=None,cancel_requested=False,retry_count=0,
-                   auto_prepare=selected is not None,requested_quality=selected,timings={},updated=time.time())
+                   auto_prepare=selected is not None,requested_quality=selected,timings={},updated=time.time(),error_kind=None)
+        if getattr(g,'shortcut_request',False):job['manual_retries']=job.get('manual_retries',0)+1
         for field in ('_parts','downloaded_bytes','total_bytes','speed','eta'):job.pop(field,None)
         accounts.finish_job(job_id,'queued',job)
         work.put_nowait((job_id,'inspect'))
-    return jsonify(id=job_id),202
+    return jsonify(id=job_id,ok=True,accepted='yes'),202
 
 
 @app.get(BASE + '/api/jobs/<job_id>')
@@ -741,6 +968,37 @@ def job_status(job_id):
         return jsonify(public_job(job))
 
 
+@app.route(BASE + '/api/jobs/<job_id>/preview',methods=['GET','POST'])
+def audio_preview(job_id):
+    with lock:
+        job=owned_job(job_id)
+        if not job or job_expired(job):return jsonify(error='İşlem bulunamadı.'),404
+        if job['status'] not in ('ready','complete') or not job.get('audio_available',True):
+            return jsonify(error='Önce video bilgilerini al ve ses içeren bir video seç.'),409
+        sample=DATA/job_id/'preview'/'sample.mp3'
+        status=job.get('preview_status','idle')
+        if status in ('queued','preparing') and job.get('_action')!='preview':status='idle'
+        if status=='ready' and not sample.is_file():status='idle'
+        if request.method=='POST' and status not in ('queued','preparing','ready'):
+            if job.get('_action') or work.full():return jsonify(error='Başka bir işlem sürüyor. Biraz sonra tekrar dene.'),409
+            try:admit_work(session['owner'])
+            except ValueError as error:return jsonify(error=str(error)),429
+            job.update(preview_status='queued',preview_error=None)
+            work.put_nowait((job_id,'preview'))
+            status='queued'
+        return jsonify(status=status,error=job.get('preview_error') if status=='error' else None)
+
+
+@app.get(BASE + '/api/jobs/<job_id>/preview/file')
+def audio_preview_file(job_id):
+    with lock:
+        job=owned_job(job_id)
+        if not job or job_expired(job) or job.get('preview_status')!='ready':return jsonify(error='Önizleme bulunamadı.'),404
+        sample=DATA/job_id/'preview'/'sample.mp3'
+        if not sample.is_file():return jsonify(error='Önizleme bulunamadı.'),404
+    return send_file(sample,mimetype='audio/mpeg',conditional=True)
+
+
 @app.post(BASE + '/api/jobs/<job_id>/download')
 def download(job_id):
     payload=request.get_json()
@@ -750,12 +1008,15 @@ def download(job_id):
         job = owned_job(job_id)
         if not job:
             return jsonify(error='İşlem bulunamadı.'), 404
+        if job.get('_action') == 'preview':return jsonify(error='Önizleme hazırlanıyor. Biraz sonra kalite seçebilirsin.'),409
         allowed=(type(quality) is int and quality in AUDIO_RATES and job.get('audio_available',True)) if mode=='audio' else (type(quality) is int or quality=='best') and quality in job.get('qualities',[])
         if job['status'] != 'ready' or not allowed:
             return jsonify(error='Listeden bir kalite seç.'), 400
+        try:options=download_settings(payload, job.get('duration') or 0)
+        except ValueError as error:return jsonify(error=str(error)),400
         try:admit_work(session['owner'])
         except ValueError as error:return jsonify(error=str(error)),429
-        job.update(status='queued', quality=quality, mode=mode, updated=time.time(),progress=0,phase='queued')
+        job.update(status='queued', quality=quality, mode=mode, updated=time.time(),progress=0,phase='queued',**options)
         work.put_nowait((job_id, 'download'))
     return jsonify(ok=True), 202
 
@@ -869,7 +1130,19 @@ def download_history():
             raise ValueError()
     except ValueError:
         return jsonify(error='Geçerli bir sayfa seç.'),400
-    rows,has_more=accounts.download_history(g.video_user['id'],offset,request.args.get('q',''),request.args.get('platform','all'))
+    period=request.args.get('period','all');kind=request.args.get('kind','all')
+    if period not in ('all','today','7','30') or kind not in ('all','video','audio'):
+        return jsonify(error='Geçerli bir tarih ve dosya türü seç.'),400
+    since=0
+    if period=='today':
+        # Use the member's configured browser offset for their calendar day.
+        try:
+            zone=int(request.args.get('tz','0'))
+            if not -840<=zone<=840:raise ValueError()
+        except ValueError:return jsonify(error='Geçerli bir saat dilimi seç.'),400
+        now=time.time();since=((now-zone*60)//86400)*86400+zone*60
+    elif period!='all':since=time.time()-int(period)*86400
+    rows,has_more=accounts.download_history(g.video_user['id'],offset,request.args.get('q',''),request.args.get('platform','all'),since,kind)
     with lock:
         for row in rows:
             job=owned_job(row['job_id'])
@@ -888,7 +1161,7 @@ def file(job_id):
             return jsonify(error='Dosyanın süresi doldu. Videoyu yeniden hazırla.'),404
         if request.method=='GET':
             accounts.record_download(g.video_user['id'],job_id,job)
-        title = re.sub(r'[^\w .-]', '', job['title'])[:100].strip() or 'video'
+        title = re.sub(r'[^\w .-]', '', job.get('download_name') or job['title'])[:100].strip() or 'video'
         if NGINX_ACCEL:
             filename = title + '.'+ext
             fallback = re.sub(r'[^A-Za-z0-9 ._-]', '', title).strip() or 'video'
@@ -921,10 +1194,10 @@ def shortcut_key():
 
 @app.post(BASE + '/api/shortcut/inspect')
 def shortcut_inspect():
-    # Do not accept auto-prepare: the shortcut must ask for a quality first.
-    if request.get_json().get('quality') is not None:
-        return jsonify(error='Önce kaliteleri bul.'),400
-    return inspect()
+    body=dict(request.get_json())
+    # Explicit opt-in keeps older shortcuts on automatic best quality.
+    body.update(quality=None if body.get('select_quality') is True else 'best',mode='video')
+    return enqueue_inspection(body)
 
 
 @app.get(BASE + '/api/shortcut/jobs/<job_id>')
@@ -934,24 +1207,66 @@ def shortcut_job(job_id):
         if not job or job_expired(job):
             return jsonify(error='İşlem bulunamadı veya süresi doldu.'),404
         choices = [str(q)+'p' for q in sorted((q for q in job.get('qualities',[]) if type(q) is int),reverse=True)]
-        if not choices and job['status']=='ready':
-            choices=['En yüksek kalite']
+        if job.get('quality_labels'):
+            choices=sorted(job['quality_labels'],key=lambda label:int(label[:-1]),reverse=True)
+        if job['status']=='ready':
+            choices=['En yüksek kalite']+choices
+        options=quality_options(job,MAX_BYTES)
+        stage_key,stage_message=stage_details(job)
+        recovery=[]
+        if job['status']=='error' and not job.get('_action') and job.get('manual_retries',0)<2:
+            if job.get('error_kind')=='transient':recovery=['Tekrar dene']
+            elif job.get('error_kind')=='size_limit':recovery=alternatives(job,MAX_BYTES,job.get('quality'))
+        if recovery:recovery.append('Vazgeç')
         return jsonify(id=job_id,status=job['status'],title=job.get('title',''),
-                       choices=choices,progress=job.get('progress',0),error=job.get('error',''))
+                       choices=choices,progress=job.get('progress',0),error=job.get('error',''),
+                       menu_choices=[o['display'] for o in options],quality_options=options,
+                       stage_key=stage_key,stage_message=stage_message,recovery_choices=recovery,
+                       error_kind=job.get('error_kind'),retry_count=job.get('retry_count',0),
+                       downloaded_bytes=job.get('downloaded_bytes'),total_bytes=job.get('total_bytes'),eta=job.get('eta'),
+                       media_type=job.get('media_type','video'),items=job.get('items',[]),image_count=job.get('image_count',0))
+
+
+@app.get(BASE + '/api/shortcut/jobs/<job_id>/items/<int:index>/file')
+def shortcut_image(job_id,index):
+    with lock:
+        job = owned_job(job_id)
+        if not job or job_expired(job) or job['status']!='complete' or job.get('media_type')!='image':
+            return jsonify(error='Fotoğraf bulunamadı veya henüz hazır değil.'),404
+        if not 0 <= index < len(job.get('items',[])):
+            return jsonify(error='Fotoğraf bulunamadı.'),404
+        target=DATA/job_id/('photo-'+str(index)+'.jpg')
+        if not target.is_file():return jsonify(error='Fotoğrafın süresi doldu.'),404
+        if request.method=='GET':accounts.record_download(g.video_user['id'],job_id,job)
+        if request.args.get('encoding')=='base64':
+            # Opt-in text transport avoids native Shortcuts HTTP image coercion.
+            # Keep the existing authenticated JPEG download unchanged.
+            return jsonify(content_base64=base64.b64encode(target.read_bytes()).decode('ascii'),
+                           filename='AKIS-'+str(index+1)+'.jpg',mime_type='image/jpeg')
+        response=send_file(target,mimetype='image/jpeg',as_attachment=True,
+            download_name='AKIS-'+str(index+1)+'.jpg',conditional=True)
+        response.headers['Cache-Control']='private, no-store'
+        return response
 
 
 @app.post(BASE + '/api/shortcut/jobs/<job_id>/download')
 def shortcut_download(job_id):
     body = request.get_json()
     quality = body.get('quality')
-    if quality == 'En yüksek kalite':
-        body['quality'] = 'best'
-    elif isinstance(quality,str) and re.fullmatch(r'[1-9][0-9]{1,3}p',quality):
-        body['quality'] = int(quality[:-1])
-    else:
-        return jsonify(error='Listeden bir kalite seç.'),400
+    with lock:
+        job=owned_job(job_id)
+        if not job or job_expired(job):return jsonify(error='İşlem bulunamadı veya süresi doldu.'),404
+        try:body['quality']=resolve_quality(job,quality,MAX_BYTES)
+        except ValueError as error:return jsonify(error=str(error)),400
+        chosen=next(o for o in quality_options(job,MAX_BYTES) if o['value']==body['quality'])
+        if body.get('quality_feedback') is True and chosen['over_limit']:
+            return jsonify(ok=False,accepted='no',needs_quality=True,error='Tahmini kaynak boyutu 500 MB sınırını aşıyor. Daha düşük bir kalite seç.',
+                           suggested_choices=alternatives(job,MAX_BYTES,body['quality']))
     body['mode']='video'
-    return download(job_id)
+    response=app.make_response(download(job_id))
+    if response.status_code==202:
+        return jsonify(ok=True,accepted='yes'),202
+    return response
 
 
 @app.get(BASE + '/api/shortcut/jobs/<job_id>/file')

@@ -122,5 +122,14 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(self.client.get('/indir/api/jobs').status_code,401)
         self.assertEqual(self.store.sessions(self.owner,''),[])
 
+    def test_csrf_sec_fetch_site_and_cookie_hardening(self):
+        self.assertTrue(self.app.app.config['SESSION_COOKIE_SECURE'])
+        for site in ('cross-site','same-site'):
+            self.assertEqual(self.client.post('/indir/api/logout',json={},headers={'Sec-Fetch-Site':site}).status_code,403)
+        self.assertEqual(self.client.post('/indir/api/logout',json={},headers={'Sec-Fetch-Site':'same-origin'}).status_code,200)
+        with self.store.db() as db:
+            indexes={row[1] for row in db.execute("PRAGMA index_list('auth_limits')")}
+        self.assertIn('auth_limits_started',indexes)
+
 
 if __name__=='__main__':unittest.main()

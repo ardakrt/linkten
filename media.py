@@ -1,6 +1,20 @@
 """Media selection and explicit approximate-size estimates."""
 AUDIO_RATES=(128,192,320)
 
+
+def shortcut_quality_labels(formats):
+    """Map conventional short-edge labels to the extractor's height selector."""
+    labels={}
+    for fmt in formats:
+        height=fmt.get('height');width=fmt.get('width')
+        if fmt.get('vcodec')=='none' or type(height) not in (int,float) or not 1<=height<=8640:
+            continue
+        height=int(height)
+        short=min(int(width),height) if type(width) in (int,float) and width>=1 else height
+        label=str(short)+'p'
+        labels[label]=max(height,labels.get(label,0))
+    return labels
+
 def extension(job):
     return 'mp3' if job.get('mode')=='audio' else 'mp4'
 

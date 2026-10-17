@@ -115,3 +115,18 @@ Ana bağlantı alanı hazırlama sırasında açık kalır; yeni yapıştırıla
 - Yönetimde gerçek disk alanı, kuyruk/kapasite, çalışan işçi, aktif işler ve platformlara göre hata oranı/ortalama hazırlama süresi; görünür sekmede 15 saniyede bir yenilenir.
 - Bildirim izni veya tarayıcı bildirimi eklenmedi.
 
+
+
+## Dosya adı ve favori kalite
+
+İsteğe bağlı dosya adı boşsa video adı kullanılır; MP4/MP3 uzantısı otomatik eklenir. Güvenli olmayan dosya adları sunucuda reddedilir.
+
+Ayarlar → İndirme tercihleri bölümünden varsayılan MP4/MP3 türünü ve favori video/ses kalitesini seç. Tercihler bu tarayıcıda saklanır.
+
+Geçmişteki Yeniden hazırla, kayıtlı kalite, dosya türü ve dosya adını kullanarak tam videoyu hazırlar.
+
+## iPhone paylaşım kestirmesi
+
+`/indir/#url=` sonrasına URL kodlanmış video bağlantısı eklenerek Safari’de açılır. Giriş yoksa bağlantı sayfa içinde giriş tamamlanana kadar bekler; girişten sonra en yüksek kalitede MP4 hazırlanır. Hazır dosyanın indirmesi açılır; tarayıcı engellerse Dosyayı indir kullanılır. URL, hash bölümünden alındıktan sonra adres çubuğundan temizlenir. Kişisel anahtar gerekmez.
+
+API tabanlı kestirmelerde `/api/shortcut/inspect`, kalite sorulmadan `best` video hazırlamayı başlatır; tamamlanma durumunu beklemek ve dosyayı kaydetmek yeterlidir.

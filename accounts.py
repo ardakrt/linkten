@@ -64,6 +64,7 @@ class Accounts:
                 CREATE INDEX IF NOT EXISTS transfers_member ON transfer_events(member_id);
                 CREATE TABLE IF NOT EXISTS traffic_checkpoint(source TEXT PRIMARY KEY,inode TEXT NOT NULL,offset INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS auth_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, started REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS auth_limits_started ON auth_limits(started);
                 CREATE TABLE IF NOT EXISTS membership_audit (id INTEGER PRIMARY KEY, member_id TEXT, action TEXT NOT NULL, created REAL NOT NULL);
             ''')
 
@@ -76,6 +77,10 @@ class Accounts:
                     db.execute('ALTER TABLE browser_sessions ADD COLUMN '+name+(' REAL' if name=='last_seen' else ' TEXT'))
             if 'mode' not in {row[1] for row in db.execute('PRAGMA table_info(download_history)')}:
                 db.execute("ALTER TABLE download_history ADD COLUMN mode TEXT NOT NULL DEFAULT 'video'")
+            history_columns={row[1] for row in db.execute('PRAGMA table_info(download_history)')}
+            for name, definition in [('download_name', "TEXT NOT NULL DEFAULT ''")]:
+                if name not in history_columns:
+                    db.execute('ALTER TABLE download_history ADD COLUMN '+name+' '+definition)
             db.execute('''INSERT OR IGNORE INTO job_metrics(job_id,member_id,platform,created,status,mode,size,downloaded)
                 SELECT job_id,member_id,platform,downloaded,'complete',mode,size,1 FROM download_history''')
 
@@ -329,18 +334,28 @@ class Accounts:
         with self.db() as db:
             db.execute('UPDATE job_metrics SET downloaded=1 WHERE job_id=? AND member_id=?',(job_id,member_id))
             db.execute('''INSERT OR IGNORE INTO download_history
-                (job_id,member_id,title,platform,url,thumbnail,quality,size,downloaded,mode)
-                SELECT ?,id,?,?,?,?,?,?,?,? FROM members WHERE id=?''',
+                (job_id,member_id,title,platform,url,thumbnail,quality,size,downloaded,mode,download_name)
+                SELECT ?,id,?,?,?,?,?,?,?,?,? FROM members WHERE id=?''',
                 (job_id, job['title'], job['platform'], job['url'], job.get('thumbnail'),
-                 str(job.get('quality') or 'best'), job['size'], time.time(), job.get('mode','video'), member_id))
+                 str(job.get('quality') or 'best'), job['size'], time.time(), job.get('mode','video'),
+                 job.get('download_name',''), member_id))
 
-    def download_history(self, member_id, offset=0, query='', platform='all'):
+    def history_item(self, member_id, job_id):
+        with self.db() as db:
+            row=db.execute('SELECT * FROM download_history WHERE member_id=? AND job_id=?',(member_id,job_id)).fetchone()
+        return dict(row) if row else None
+
+    def download_history(self, member_id, offset=0, query='', platform='all', since=0, kind='all'):
         where='member_id=?';args=[member_id]
         if query:
             where+=' AND instr(searchfold(title),searchfold(?))>0';args.append(query[:150])
         if platform!='all':
             where+=' AND platform=?';args.append(platform)
+        if since:
+            where+=' AND downloaded>=?';args.append(since)
+        if kind!='all':
+            where+=' AND mode=?';args.append(kind)
         with self.db() as db:
-            rows=db.execute('SELECT job_id,title,platform,url,thumbnail,quality,size,downloaded,mode FROM download_history WHERE '+where+
+            rows=db.execute('SELECT job_id,title,platform,url,thumbnail,quality,size,downloaded,mode,download_name FROM download_history WHERE '+where+
                 ' ORDER BY downloaded DESC,job_id DESC LIMIT 51 OFFSET ?',args+[offset]).fetchall()
         return [dict(row) for row in rows[:50]],len(rows)>50

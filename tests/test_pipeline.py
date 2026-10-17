@@ -20,23 +20,29 @@ class PipelineTests(unittest.TestCase):
         self.owner=app.accounts.create(self._testMethodName+'@example.invalid','pipeline-test-password',True)
         self.addCleanup(lambda:app.accounts.manage(self.owner,'delete'))
 
-    def execute(self, expired=False):
+    def execute(self, expired=False, ios=False, best=False, oversized=False, select_quality=False):
         job_id = ('a' if expired else 'b') * 32
         app.jobs[job_id] = dict(id=job_id,owner='member:'+self.owner,url='https://www.youtube.com/watch?v=jNQXAC9IVRw',
-            status='queued', auto_prepare=True, requested_quality=720, timings={},
+            status='queued', auto_prepare=True, requested_quality='best' if ios or best else 720,
+            ios_compatible=ios, select_quality=select_quality, timings={},
             _started=time.monotonic())
         calls = []
         def download(args, directory, timeout, current_id):
             calls.append(args)
             if '--dump-single-json' in args:
+                selected=dict(format_id='av1',vcodec='av01',acodec='none',width=1920,height=1080,fps=60,dynamic_range='SDR',ext='mp4')
+                audio=dict(format_id='251',vcodec='none',acodec='opus')
+                native={**selected,'format_id':'137','vcodec':'avc1.64002a'}
+                if oversized:native['filesize']=app.MAX_BYTES+1
                 return json.dumps(dict(title='Test video', duration=5,
-                    formats=[dict(height=h, vcodec='avc1') for h in (360,720,1080)]))
+                    requested_formats=[selected,audio],
+                    formats=[dict(height=h, vcodec='avc1') for h in (360,720,1080)]+[native,selected,audio]))
             if expired and len(calls) == 2:
                 (directory/'process.log').write_text('HTTP Error 403: Forbidden')
                 raise ValueError('Expired URL')
             (directory/'video.mp4').write_bytes(b'test video')
             return ''
-        with patch.object(app, 'run_process', side_effect=download), patch.object(app.subprocess, 'run') as probe:
+        with patch.object(app, 'run_process', side_effect=download), patch.object(app,'prepare_photos',return_value=False), patch.object(app.subprocess, 'run') as probe:
             probe.return_value.stdout = '5.0'
             app.process(job_id, 'inspect')
         return app.jobs[job_id], calls, app.DATA/job_id
@@ -52,12 +58,69 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual((directory/'source.info.json').stat().st_mode & 0o777, 0o600)
         self.assertIn('height<=720', calls[1][calls[1].index('-f')+1])
 
+    def test_shortcut_menu_excludes_synthetic_resolutions(self):
+        job,_,_=self.execute(select_quality=True)
+        self.assertEqual(job['qualities'],['best',360,720,1080])
+
     def test_expired_source_refreshes_once(self):
         job, calls, _ = self.execute(expired=True)
         self.assertEqual(job['status'], 'complete')
         self.assertEqual(len(calls), 3)
         self.assertEqual(calls[2][-1], job['url'])
         self.assertTrue(job['timings']['refreshed_source'])
+
+    def test_iphone_uses_equal_quality_native_stream_and_refresh_resets_ids(self):
+        job,calls,_=self.execute(ios=True,expired=True)
+        self.assertEqual(job['status'],'complete')
+        self.assertEqual(calls[1][calls[1].index('-f')+1],'137+251/bv*+ba/b')
+        self.assertEqual(calls[2][calls[2].index('-f')+1],'bv*+ba/b')
+
+    def test_browser_best_selection_stays_unchanged(self):
+        job,calls,_=self.execute(best=True)
+        self.assertEqual(job['status'],'complete')
+        self.assertEqual(calls[1][calls[1].index('-f')+1],'bv*+ba/b')
+
+    def test_iphone_known_oversized_native_format_fails_before_transfer(self):
+        with self.assertRaisesRegex(ValueError,'500 MB'):
+            self.execute(ios=True,oversized=True)
+
+    def test_youtube_bot_gate_rotates_warp_and_raises_transient_error(self):
+        job_id = 'd' * 32
+        directory = app.DATA / job_id
+        directory.mkdir(exist_ok=True)
+        (directory / 'source.info.json').write_text('{}', encoding='utf-8')
+        fake_warp = directory / 'warp-cli'
+        fake_warp.write_text('', encoding='utf-8')
+        app.jobs[job_id] = dict(id=job_id, owner='member:' + self.owner,
+            url='https://www.youtube.com/watch?v=jNQXAC9IVRw', status='inspecting', timings={})
+        ips = iter(['2a09:bac1:1e20:8::1', '2a09:bac1:1e20:8::2', '2a09:bac5:27bc:18fa::9'])
+        class DummyProc:
+            pid = 99999
+            returncode = 1
+            def poll(self):
+                return 1
+            def wait(self):
+                return 1
+        def fake_popen(args, stdout=None, **kwargs):
+            stdout.write(b"ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you're not a bot.\n")
+            stdout.flush()
+            return DummyProc()
+        class StatusResult:
+            returncode = 0
+            stdout = 'Status update: Connected\n'
+        with patch.object(app, 'YOUTUBE_PROXY', 'socks5://127.0.0.1:40000'), \
+             patch.object(app, 'WARP_CLI', str(fake_warp)), \
+             patch.object(app, 'YTDLP_WORKER_PYTHON', ''), \
+             patch.object(app, 'warp_exit_ip', side_effect=lambda h, p: next(ips)), \
+             patch.object(app.subprocess, 'Popen', side_effect=fake_popen), \
+             patch.object(app.subprocess, 'run', return_value=StatusResult()), \
+             patch.object(app.os, 'killpg', create=True), \
+             patch.object(app.signal, 'SIGKILL', 9, create=True), \
+             patch.object(app.time, 'sleep'):
+            with self.assertRaises(app.TransientError):
+                app.run_process([app.YTDLP, '--dump-single-json', '--', app.jobs[job_id]['url']], directory, 10, job_id)
+        self.assertEqual(app.jobs[job_id]['timings'].get('warp_rotations'), 1)
+        self.assertFalse((directory / 'source.info.json').exists())
 
 class CacheTests(unittest.TestCase):
     def setUp(self):

@@ -1,0 +1,95 @@
+--- a/static/extras.js
++++ b/static/extras.js
+@@ -8,7 +8,7 @@
+   for(const [container,entries] of [[$('batchItems'),visible],[$('previousItems'),previous]])entries.forEach((entry,index)=>{if(container.children[index]!==entry.element)container.insertBefore(entry.element,container.children[index]||null);});
+   $('activeQueue').hidden=!visible.length;
+   $('previousQueue').hidden=!previous.length;
+-  $('previousSummary').textContent='Önceki işlemler'+(previous.length?' · '+previous.length:'');
++  $('previousCount').textContent=String(previous.length);
+   $('batchQueue').hidden=!batchEntries.length;
+ }
+ 
+@@ -114,22 +114,16 @@
+   if(addingLinks)return false;
+   if(!urls.length||urls.length>10||urls.some(url=>!supportedLink(url)))throw new Error('Her satıra bir desteklenen video bağlantısı ekle; bir defada en fazla 10 bağlantı.');
+   const authToken=authVersion;
+-  addingLinks=true;$('batchAdd').disabled=true;$('inspectButton').disabled=true;$('batchNotice').textContent='Bağlantılar ekleniyor…';
++  addingLinks=true;$('inspectButton').disabled=true;announce('Bağlantı ekleniyor…');
+   try{
+     const result=await api('batch',{urls});
+     if(authToken!==authVersion)return false;
+     for(const item of result.items){sessionJobs.add(item.id);const entry={...item,mode:'video',job:{status:'queued'}};batchEntries.push(entry);renderBatchEntry(entry);}
+-    arrangeQueue();$('batchNotice').textContent=result.items.length+' bağlantı eklendi. Kaliteler bulundukça her video için seçim yapabilirsin.';
+-    document.querySelector('.batch-composer').open=false;announce($('batchNotice').textContent);
++    arrangeQueue();announce('Bağlantı eklendi. Kaliteler bulunduğunda seçim yapabilirsin.');
+     clearTimeout(batchTimer);pollBatch(++batchVersion);
+     return true;
+-  }finally{addingLinks=false;$('batchAdd').disabled=false;$('inspectButton').disabled=false;}
++  }finally{addingLinks=false;$('inspectButton').disabled=false;}
+ }
+-$('batchForm').addEventListener('submit',async event=>{
+-  event.preventDefault();
+-  const urls=[...new Set($('batchUrls').value.split(/\s+/).filter(Boolean))];
+-  try{if(await addQueuedLinks(urls))$('batchUrls').value='';}catch(e){$('batchNotice').textContent=e.message;}
+-});
+ let installPrompt=null;
+ window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;});
+ $('installApp').addEventListener('click',async()=>{
+--- a/static/index.html
++++ b/static/index.html
+@@ -1,10 +1,10 @@
+ <!doctype html>
+ <html lang="tr">
+-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#08090b"><title>Akış</title><link rel="manifest" href="static/manifest.webmanifest?v=28"><link rel="apple-touch-icon" href="static/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" type="image/svg+xml" href="static/akis.svg?v=28"><script src="static/theme.js?v=28"></script><link rel="stylesheet" href="static/style.css?v=28"><script src="static/app.js?v=28" defer></script><script src="static/extras.js?v=28" defer></script><script src="static/settings.js?v=28" defer></script></head>
++<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#08090b"><title>Akış</title><link rel="manifest" href="static/manifest.webmanifest?v=29"><link rel="apple-touch-icon" href="static/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" type="image/svg+xml" href="static/akis.svg?v=29"><script src="static/theme.js?v=29"></script><link rel="stylesheet" href="static/style.css?v=29"><script src="static/app.js?v=29" defer></script><script src="static/extras.js?v=29" defer></script><script src="static/settings.js?v=29" defer></script></head>
+ <body>
+ <div class="ambient" aria-hidden="true"><div class="ambient-halo"></div><div class="ambient-arc"></div></div>
+ <a class="skip-link" href="#main">İçeriğe geç</a>
+-<header><a class="brand" href="./" aria-label="Akış ana sayfa"><img src="static/akis.svg?v=28" width="36" height="36" alt="">Akış</a><div class="account-controls"><button id="accountMenuToggle" class="quiet account-toggle" type="button" aria-expanded="false" aria-controls="accountNav" hidden>Hesap <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><nav id="accountNav" class="header-actions" aria-label="Hesap"><button id="historyButton" type="button" class="quiet" aria-controls="history" aria-expanded="false" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>İndirme geçmişi</button><button id="sessionsButton" class="quiet" type="button" aria-controls="sessionsPanel" aria-expanded="false" hidden>Ayarlar</button><button id="logout" class="quiet" hidden>Çıkış yap</button></nav></div></header>
++<header><a class="brand" href="./" aria-label="Akış ana sayfa"><img src="static/akis.svg?v=29" width="36" height="36" alt="">Akış</a><div class="account-controls"><button id="accountMenuToggle" class="quiet account-toggle" type="button" aria-expanded="false" aria-controls="accountNav" hidden>Hesap <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><nav id="accountNav" class="header-actions" aria-label="Hesap"><button id="historyButton" type="button" class="quiet" aria-controls="history" aria-expanded="false" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>İndirme geçmişi</button><button id="sessionsButton" class="quiet" type="button" aria-controls="sessionsPanel" aria-expanded="false" hidden>Ayarlar</button><button id="logout" class="quiet" hidden>Çıkış yap</button></nav></div></header>
+ <main id="main">
+ <section id="login" class="login" hidden>
+ <div class="auth-story"><h2>Bir bağlantı.<br><span>Hepsi sende.</span></h2><p>YouTube, X, TikTok ve Instagram.<br>Sevdiğin videolar, tek bir yerde.</p>
+@@ -34,8 +34,7 @@
+ <div id="qualityOptions" class="quality-options" aria-describedby="qualityHint"></div>
+ <p id="qualityHint" class="hint">Bir kalite seç; video hemen hazırlanmaya başlasın.</p>
+ </fieldset><div class="platforms" aria-label="Desteklenen platformlar"><span>YouTube</span><span>X</span><span>TikTok</span><span>Instagram</span></div></div>
+-<details class="batch-composer"><summary>Birden fazla bağlantı ekle <span aria-hidden="true">+</span></summary><form id="batchForm"><label for="batchUrls">Her satıra bir bağlantı</label><textarea id="batchUrls" rows="4" placeholder="https://youtu.be/…&#10;https://www.instagram.com/reel/…" required></textarea><button id="batchAdd" type="submit">Linkleri ekle</button><p id="batchNotice" class="hint" role="status"></p></form></details>
+-<section id="batchQueue" class="batch-queue" hidden aria-label="Toplu işlemler"><div id="activeQueue"><div class="queue-heading"><h2>Devam eden işlemler</h2><div class="queue-actions"><button id="queueRefresh" type="button" class="quiet">Yenile</button><button id="clearFinished" type="button" class="quiet" hidden>Listeyi temizle</button><button id="cancelWaiting" type="button" class="quiet" disabled>Bekleyenleri iptal et</button></div></div><p id="queueNotice" class="hint"></p><p id="queueError" class="hint" role="status"></p><div id="batchItems"></div></div><details id="previousQueue" class="previous-queue" hidden><summary id="previousSummary">Önceki işlemler</summary><div id="previousItems"></div></details></section>
++<section id="batchQueue" class="batch-queue" hidden aria-label="Toplu işlemler"><div id="activeQueue"><div class="queue-heading"><h2>Devam eden işlemler</h2><div class="queue-actions"><button id="queueRefresh" type="button" class="quiet">Yenile</button><button id="clearFinished" type="button" class="quiet" hidden>Listeyi temizle</button><button id="cancelWaiting" type="button" class="quiet" disabled>Bekleyenleri iptal et</button></div></div><p id="queueNotice" class="hint"></p><p id="queueError" class="hint" role="status"></p><div id="batchItems"></div></div><details id="previousQueue" class="previous-queue" hidden><summary id="previousSummary"><svg class="previous-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg><span>Önceki işlemler</span><span id="previousCount" class="previous-count"></span><svg class="previous-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary><div id="previousItems"></div></details></section>
+ <section id="result" class="glass" hidden aria-label="Video işlemi"><div id="busy" hidden><div class="status-head"><span id="statusText">Video bulunuyor…</span><div class="progress-actions"><span id="percent"></span><button id="cancelButton" type="button" class="quiet" hidden>İptal et</button></div></div><progress id="progress" class="sr-only" max="100" aria-label="Video hazırlama ilerlemesi"></progress><div id="progressTrack" class="progress-track indeterminate" aria-hidden="true"><span id="progressFill" class="progress-fill"></span></div><p id="transferDetails" class="hint transfer-details" role="status"></p></div><div id="video" hidden><div class="video-layout"><img id="thumbnail" alt="" referrerpolicy="no-referrer" hidden><div><span id="platform" class="source"></span><h2 id="title"></h2><p id="duration" class="hint"></p><p id="chosenQuality" class="chosen-quality"></p><div id="completed" hidden><p class="success"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6 10 3 3 5-6"/></svg>Dosyan hazır.</p><a id="file" class="button" href="#">Dosyayı indir <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a><p id="size" class="hint"></p></div></div></div></div><button id="retryButton" class="quiet" type="button" hidden>Yeniden dene</button></section>
+ </section>
+ <section id="history" hidden aria-labelledby="historyTitle">
+--- a/static/style.css
++++ b/static/style.css
+@@ -365,7 +365,16 @@
+ }
+ @media(prefers-reduced-motion:reduce){.account-controls .header-actions.is-open{animation:none}.account-toggle svg{transition:none}}
+ 
+-.previous-queue{margin-top:24px;border-top:1px solid var(--line)}
+-.previous-queue>summary{min-height:52px;display:list-item;padding:16px 0;cursor:pointer;color:var(--muted);font-size:14px}
+-.previous-queue>summary:hover{color:var(--ink)}
+-.previous-queue .batch-entry:last-child{border-bottom:0}
++.previous-queue{margin-top:8px;border:0;border-radius:16px;background:var(--surface);overflow:hidden}
++.previous-queue>summary{display:flex;align-items:center;gap:12px;min-height:64px;padding:18px 20px;list-style:none;cursor:pointer;color:var(--ink);font-size:14px;font-weight:500;transition:background .2s var(--ease)}
++.previous-queue>summary::-webkit-details-marker{display:none}
++.previous-queue>summary::marker{content:''}
++.previous-queue>summary:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
++.previous-icon,.previous-chevron{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;color:var(--muted)}
++.previous-count{padding:3px 8px;border-radius:7px;background:color-mix(in srgb,var(--ink) 7%,transparent);font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
++.previous-chevron{margin-left:auto;transition:transform .25s var(--ease)}
++.previous-queue[open] .previous-chevron{transform:rotate(180deg)}
++#previousItems{padding:0 20px 8px}
++.previous-queue .batch-entry{border:0;padding:18px 0}
++.previous-queue .batch-entry+.batch-entry{margin-top:8px}
++@media(prefers-reduced-motion:reduce){.previous-chevron,.previous-queue>summary{transition:none}}
+--- a/static/sw.js
++++ b/static/sw.js
+@@ -1,5 +1,5 @@
+-const CACHE='akis-shell-v28';
+-const SHELL=['/indir/static/theme.js?v=28','/indir/','/indir/static/style.css?v=28','/indir/static/settings.js?v=28','/indir/static/app.js?v=28','/indir/static/extras.js?v=28','/indir/static/akis.svg?v=28'];
++const CACHE='akis-shell-v29';
++const SHELL=['/indir/static/theme.js?v=29','/indir/','/indir/static/style.css?v=29','/indir/static/settings.js?v=29','/indir/static/app.js?v=29','/indir/static/extras.js?v=29','/indir/static/akis.svg?v=29'];
+ self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));});
+ self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('akis-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});
+ self.addEventListener('fetch',event=>{
