@@ -11,6 +11,7 @@ const {
   nativeImage,
   session
 } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('path');
 
 const APP_URL = 'https://video.ardakaratas.com.tr/indir/';
@@ -18,6 +19,7 @@ const APP_URL = 'https://video.ardakaratas.com.tr/indir/';
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
+let manualUpdateCheck = false;
 
 function normalizeVideoUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -131,6 +133,94 @@ function setupPermissionsAndDownloads() {
   });
 }
 
+function sendUpdateStatus(payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('akis:update-status', payload);
+}
+
+function checkForUpdates(manual = false) {
+  manualUpdateCheck = manual;
+  if (!app.isPackaged) {
+    if (manual) {
+      sendUpdateStatus({
+        state: 'up-to-date',
+        version: app.getVersion(),
+        manual: true
+      });
+    }
+    return;
+  }
+  autoUpdater.checkForUpdates().catch(() => {
+    if (manualUpdateCheck) {
+      sendUpdateStatus({
+        state: 'error',
+        message: 'GitHub sürüm kanalına ulaşılamadı.',
+        manual: true
+      });
+      manualUpdateCheck = false;
+    }
+  });
+}
+
+function setupAutoUpdater() {
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('update-available', (info) => {
+    sendUpdateStatus({
+      state: 'available',
+      version: info?.version || ''
+    });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    sendUpdateStatus({
+      state: 'progress',
+      percent: progress?.percent || 0
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    manualUpdateCheck = false;
+    sendUpdateStatus({
+      state: 'downloaded',
+      version: info?.version || ''
+    });
+    if (Notification.isSupported() && (!mainWindow || !mainWindow.isFocused())) {
+      const notif = new Notification({
+        title: `Akış v${info?.version || ''} hazır`,
+        body: 'Uygulamayı yeniden başlatarak yeni sürüme geçebilirsin.',
+        icon: path.join(__dirname, 'assets', 'icon.png')
+      });
+      notif.on('click', () => showAndFocusWindow());
+      notif.show();
+    }
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    sendUpdateStatus({
+      state: 'up-to-date',
+      version: app.getVersion(),
+      manual: manualUpdateCheck
+    });
+    manualUpdateCheck = false;
+  });
+
+  autoUpdater.on('error', () => {
+    sendUpdateStatus({
+      state: 'error',
+      message: 'GitHub sürüm kanalına ulaşılamadı.',
+      manual: manualUpdateCheck
+    });
+    manualUpdateCheck = false;
+  });
+
+  if (app.isPackaged) {
+    setTimeout(() => checkForUpdates(false), 4500);
+    setInterval(() => checkForUpdates(false), 4 * 60 * 60 * 1000);
+  }
+}
+
 function createTray() {
   try {
     const iconPath = path.join(
@@ -153,6 +243,13 @@ function createTray() {
       {
         label: 'İndirilenler Klasörünü Aç',
         click: () => shell.openPath(app.getPath('downloads'))
+      },
+      {
+        label: 'Güncellemeleri Denetle',
+        click: () => {
+          showAndFocusWindow();
+          checkForUpdates(true);
+        }
       },
       { type: 'separator' },
       {
@@ -270,6 +367,11 @@ ipcMain.on('akis:theme-changed', (_event, theme) => {
   }
 });
 
+ipcMain.on('akis:install-update', () => {
+  isQuitting = true;
+  autoUpdater.quitAndInstall(false, true);
+});
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -283,6 +385,7 @@ if (!gotLock) {
     setupPermissionsAndDownloads();
     createWindow();
     createTray();
+    setupAutoUpdater();
 
     try {
       globalShortcut.register('CommandOrControl+Shift+A', () => {
