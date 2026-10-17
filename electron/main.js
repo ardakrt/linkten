@@ -179,8 +179,8 @@ function createTray() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 820,
+    width: 1200,
+    height: 840,
     minWidth: 780,
     minHeight: 560,
     backgroundColor: '#08090b',
@@ -194,7 +194,7 @@ function createWindow() {
     titleBarOverlay: {
       color: '#08090b',
       symbolColor: '#f6f6f7',
-      height: 38
+      height: 36
     },
     autoHideMenuBar: true,
     show: false,
@@ -222,28 +222,16 @@ function createWindow() {
           position: fixed;
           top: 0;
           left: 0;
-          right: 140px;
-          height: 38px;
+          width: 100vw;
+          height: 36px;
+          background: var(--paper, #08090b);
+          border-bottom: 1px solid rgba(255, 255, 255, .05);
           -webkit-app-region: drag;
-          z-index: 9999;
+          z-index: 9998;
           pointer-events: none;
         }
-        header {
-          padding-top: 38px !important;
-        }
-        header a,
-        header button,
-        header nav,
-        .account-controls,
-        input,
-        button,
-        a,
-        select,
-        textarea,
-        summary,
-        label,
-        .filter-select {
-          -webkit-app-region: no-drag;
+        body {
+          padding-top: 20px !important;
         }
         .install-area {
           display: none !important;
@@ -275,7 +263,7 @@ ipcMain.on('akis:theme-changed', (_event, theme) => {
     mainWindow.setTitleBarOverlay({
       color: isLight ? '#f4f4f6' : '#08090b',
       symbolColor: isLight ? '#111216' : '#f6f6f7',
-      height: 38
+      height: 36
     });
   } catch {
     // Ignore
