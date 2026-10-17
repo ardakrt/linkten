@@ -2,7 +2,46 @@
 
 Son güncelleme: 17 Ekim 2026.
 
-## Güncel sürüm: v10 — video kalitesi seçimi ve TikTok kısa bağlantıları
+## Güncel sürüm: v12 — tek başarı bildirimi, TikTok ve X fotoğrafları
+
+18 Ekim sunucu güncellemesi — anlaşılır hata nedenleri: video ve fotoğraf indiricisi yanıtları ortak `download_errors.py` üzerinden sınıflandırılır. Özel/takipçilere açık içerik, kaldırılma bildirimi, oturum gereksinimi, bölge kısıtı, doğrulama/erişim engeli, istek sınırı, geçici ağ/sunucu sorunu, desteklenmeyen bağlantı ve belirsiz erişilemezlik ayrılır. Genel 404 veya “unavailable” yanıtı, kesin silinme olarak gösterilmez. Bilinmeyen neden açıkça belirtilir; ham platform hata metni kullanıcıya iletilmez.
+
+Ağ ve 5xx hatalarında en fazla üç otomatik deneme yapılır; aralar 2 ve 4 saniyedir. 429/istek sınırında aralar 10 ve 20 saniyedir. Bekleme sırasında iptal denetlenir. Özel, kaldırılmış, oturum isteyen ve desteklenmeyen içerikler tekrar döngüsüne girmez. Mevcut YouTube bağlantı kurtarma yolu korunur. Fotoğraf çıkarıcısı, hata nedenini `AKIS_ERROR` koduyla işçiye aktarır. Durum API'si eski `error` metnini korur ve `error_code`, `retryable` alanlarını ekler. v12'yi yeniden kurmak gerekmez; ara bildirimler kapalı kalır.
+
+Bu güncellemede 42 ilgili test geçti. İşçi denemelerinin üçle sınırlanması, kalıcı hatada tek deneme ve neden sınıflandırması test edildi. Canlı API'de TikTok ve X fotoğrafları, YouTube videosu ve yalnızca takipçilere açık Instagram gönderisi kontrol edildi; sonuncusu `error_code:private`, `retryable:false`, `retry_count:0` döndürdü. Kanıt: `artifacts/error-reasons-live-proof.json`. Ağ arızası/429 senaryoları kontrollü testlerle doğrulandı; canlı platformlarda kasıtlı hata oluşturulmadı. Yedek: `/home/opc/akis-error-reasons/backup/`. Fiziksel iPhone testi yapılmadı.
+
+[İmzalı AKIŞ v12 dosyasını indir](https://video.ardakaratas.com.tr/indir/static/ios/AKIS-v12.shortcut).
+
+İlk boş **Metin** alanına kendi anahtarını gir; paylaşım menüsünde yeni sürümü kullan. Bu sürümde aşama, aktarım ve kaydetme bildirimleri kaldırıldı. Başarılı kayıt eyleminden sonra yalnızca **“Kaydedildi”** bildirimi gösterilir; ayrıca başarı uyarısı açılmaz. Hata, izin ve kalite seçimi ekranları gerektiğinde görünür. iOS'un kendi çalışma göstergeleri kestirme tarafından kaldırılamaz.
+
+TikTok ve X fotoğraf gönderileri, video indiricisi fotoğrafı çözemediğinde ayrı bir fotoğraf çıkarıcısıyla hazırlanır. Mevcut Instagram akışı korunur. TikTok `/photo/` adresleri kabul edilir. Gerçek fotoğraflar alınır; video kapağı fotoğraf gönderisi olarak kaydedilmez. Fotoğraf/video karışık albümler henüz desteklenmez; en fazla 20 fotoğraf ve fotoğraf başına 20 MiB sınırı korunur. `.jpeg` uzantısını bırakan indirici çıktısı, doğrulama öncesi `.jpg` adına taşınır. Her dosya ffprobe ile JPEG olarak doğrulanır.
+
+Yeni bağımlılık [gallery-dl](https://github.com/mikf/gallery-dl) 1.32.16, yalnızca `/opt/video-downloader/photo-runtime` ortamına kuruldu; Flask ve video indirici ortamları değiştirilmedi. `photo_extract.py` bu ortamda çalışır. Metadata sorguları mevcut iptal/zaman aşımı denetimli işçi üzerinden yürür; Bearer, sahiplik ve dosya erişim kontrolleri korunur. Sunucu yeniden kurulacaksa bu ayrı ortamda `gallery-dl==1.32.16` kurulmalıdır. Gerekirse `PHOTO_EXTRACT_PYTHON` ile Python yolu verilir.
+
+17 Ekim ek düzeltmesi: bazı TikTok kısa bağlantıları `https://m.tiktok.com/v/ID.html` adresine yönlenir. gallery-dl bu adresi çözülmemiş kuyruk mesajı olarak bırakabiliyordu. Yalnızca HTTPS, TikTok alan adı ve sayısal gönderi kimliğiyle eşleşen bu adresler standart gönderi adresine dönüştürülüp yeniden çözülür. Bu sunucu düzeltmesi için v12'yi yeniden kurmak gerekmez. Kullanıcının yeni başarısız gönderisi canlı API'de 2160×3840 JPEG olarak indirildi ve ham JPEG/Base64 eşleşmesi doğrulandı. Kanıt: `artifacts/photo-mobile-live-proof.json`; yedek: `/home/opc/akis-photo-mobile/backup/photo_extract.py`.
+
+Doğrulama: 24 ilgili backend testi, 41 derlenmiş kestirme senaryosu geçti. Başarılı akışlarda ara bildirim ve başarı uyarısı olmadığı kontrol edildi. Canlı API'de kullanıcının başarısız TikTok gönderisi bir adet 2160×3840 JPEG, X gönderisi iki adet JPEG olarak hazırlandı. Instagram fotoğrafı da 720×711 JPEG olarak doğrulandı. Fotoğraf API'sinin ham JPEG ve JSON/Base64 çıktıları eşleşti. Kanıt dosyası: `artifacts/photo-fix-live-proof.json`. Bunlar sunucu testleridir; fiziksel iPhone'da yeni sürümün Fotoğraflar kaydı henüz doğrulanmadı.
+
+Yedekler: `/home/opc/akis-photo-fix/backup/app.py`, `jpeg-backup/instagram_photos.py`, `x-backup/app.py`. Her değişiklik hash ve aktif iş kontrolü sonrası yapıldı; yerel ve genel HTTPS 200 doğrulandı. İmzalı dosya SHA-256: `127a68d133031d36f3f7ff5ce8b8e88bf6459002970a27fe81cb8cb65ef7888e`.
+
+## Önceki sürüm: v11 — boyut, işlem aşamaları, kalite önerisi ve tekrar deneme
+
+[İmzalı AKIŞ v11 dosyasını indir](https://video.ardakaratas.com.tr/indir/static/ios/AKIS-v11.shortcut).
+
+Kestirmeyi ekle, ilk boş **Metin** alanına mevcut kişisel anahtarını yapıştır. Paylaşım menüsünde yeni kestirmeyi seç; karışıklığı önlemek için eski sürümü kaldırabilirsin. Dosyada kişisel anahtar bulunmaz; tarayıcı açma eylemi yoktur.
+
+- Kalite menüsünde yaklaşık **kaynak dosya boyutu** gösterilir. Bilgi yoksa “boyut bilinmiyor” yazar. Bu, son iPhone dosyasının boyutu değildir: dönüşüm sonucunda dosya büyüyebilir.
+- Aşama değiştiğinde sessiz bildirim gösterilir: bilgi alma, indirme, iPhone için hazırlama, telefona aktarma ve Fotoğraflar'a kaydetme. Kestirmeler bildirim izni gerekir; bu bir Live Activity veya kesintisiz arka plan çalışma garantisi değildir. İndirme yüzdesi, dönüşüm yüzdesi gibi sunulmaz.
+- Tahmini kaynak boyutu mevcut 500 MiB sınırını aşarsa daha düşük seçenekler sunulur. Kullanıcı seçmeden indirme başlamaz ve kalite kendiliğinden düşmez. Son dosya sınırı aşarsa hata sonrası daha düşük kaliteyle tekrar denenebilir.
+- Sunucuda geçici bağlantı hatası olduğunda aynı iş için “Tekrar dene” sunulur. Sunucunun mevcut üç denemesinden sonra en fazla iki kullanıcı tekrarına izin verilir. Kalıcı hatalar, süresi dolmuş işler ve hâlâ çalışan işlemler tekrar başlatılmaz. iOS'un kendi ağ veya Fotoğraflar hatalarını bu menü yakalamaz; bu hatalar kestirmeyi durdurabilir.
+
+API eski alanları korur; durum yanıtına `menu_choices`, `quality_options`, `stage_key`, `stage_message`, `recovery_choices`, `error_kind`, `retry_count`, aktarım baytları ve ETA eklenmiştir. `POST /indir/api/shortcut/jobs/{id}/download` için `quality_feedback:true`, boyut sınırında `accepted:"no"` ve `suggested_choices` döndürür. Normal kabul yanıtı `accepted:"yes"` olur. `POST /indir/api/shortcut/jobs/{id}/retry` aynı kimliği korur; JSON `quality` alanı “Tekrar dene” veya sunucunun önerdiği boyutlu kalite etiketi olabilir. Her istekte Bearer zorunludur. Eski düz kalite etiketleri ve otomatik en yüksek kalite akışı korunur.
+
+Doğrulama: ilgili backend test çalıştırmasında 55 test, derlenmiş kestirme için 41 mock senaryo geçti. 273 eylem ve 33 kontrol grubu denetlendi. Canlı TikTok indirmesi 720×1280 H264/AAC; YouTube'da boyut uyarısının iş başlatmadığı ve boyut hatasından sonra aynı kimlikle 144p indirme tamamlandığı doğrulandı. Kanıt: `artifacts/shortcut-extras-live-proof.json`. Fiziksel iPhone kurulumu ve Fotoğraflar kaydı bu sürümde henüz test edilmedi.
+
+Sunucuda hash kontrolü, aktif iş kontrolü ve yedek sonrası yalnızca video-downloader servisi yeniden başlatıldı. Yerel API ve genel HTTPS 200 döndü. Yedek: `/home/opc/akis-shortcut-extras/backup/app.py`; yeni yardımcı modül `shortcut_details.py` eklendi. İmzalı boş anahtarlı dosyanın SHA-256 değeri: `4c133da8cda9e1b387e9308a880f8f6da35319bf0348ea6760aae7bc1f07399b`.
+
+## Önceki sürüm: v10 — video kalitesi seçimi ve TikTok kısa bağlantıları
 
 [İmzalı AKIŞ v10 dosyasını indir](https://video.ardakaratas.com.tr/indir/static/ios/AKIS-v10.shortcut).
 

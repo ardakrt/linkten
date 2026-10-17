@@ -4,19 +4,12 @@ __pycache__/
 data/
 *.log
 .impeccable/
-deploy/*.local
-deploy/*.tar
-deploy/smoke-video.mp4
+deploy/
 .private/
-artifacts/cherri.exe
-artifacts/cherri-source/
-artifacts/shortcut-decode-deps/
-artifacts/shortcut-decoder/
-artifacts/gallery-photo-source/
-artifacts/gallery_dl-*.whl
-artifacts/app-before-photos.py
-artifacts/app-live-latest.py
+artifacts/
+ios-shortcut/publish-template.py
 node_modules/
 electron/node_modules/
 electron/dist/
+
 

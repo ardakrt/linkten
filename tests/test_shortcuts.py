@@ -100,6 +100,40 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(response.status_code,202)
         self.assertEqual((job['quality'],job['mode']),('best','video'))
 
+    def test_browser_preview_is_owned_inline_and_does_not_record_download(self):
+        key='8'*32;path='jobs/'+key
+        job=dict(id=key,owner='member:'+self.uid,status='complete',updated=time.time(),title='Test',size=10,mode='video')
+        self.module.jobs[key]=job
+        directory=Path(self.temp.name)/key;directory.mkdir();(directory/'video.mp4').write_bytes(b'0123456789')
+        self.assertEqual(self.get(path+'/watch').status_code,401)
+        self.post('login',dict(email='shortcut@example.invalid',password='original-password'))
+        with patch.object(self.module,'NGINX_ACCEL',False),patch.object(self.store,'record_download') as record:
+            response=self.get(path+'/watch',headers={'Range':'bytes=2-5'})
+            self.assertEqual(response.status_code,206);self.assertEqual(response.data,b'2345')
+            self.assertTrue(response.headers['Content-Disposition'].startswith('inline'));response.close();record.assert_not_called()
+            response=self.get(path+'/file');self.assertTrue(response.headers['Content-Disposition'].startswith('attachment'));response.close();record.assert_called_once()
+        with patch.object(self.module,'NGINX_ACCEL',True):
+            response=self.get(path+'/watch');self.assertTrue(response.headers['Content-Disposition'].startswith('inline'))
+            self.assertEqual(response.headers['X-Accel-Redirect'],'/_video_files/'+key+'/video.mp4')
+        job['owner']='member:other';self.assertEqual(self.get(path+'/watch').status_code,404)
+        job['owner']='member:'+self.uid;job['_expires_at']=time.time()-1
+        self.assertEqual(self.get(path+'/watch').status_code,404)
+
+    def test_browser_photo_preview_and_explicit_photo_inspection(self):
+        key='7'*32;path='jobs/'+key+'/items/0/file'
+        job=dict(id=key,owner='member:'+self.uid,status='complete',updated=time.time(),media_type='image',items=[dict(index=0)],title='Photo')
+        self.module.jobs[key]=job
+        directory=Path(self.temp.name)/key;directory.mkdir();(directory/'photo-0.jpg').write_bytes(b'jpeg')
+        self.assertEqual(self.get(path+'?inline=1').status_code,401)
+        self.post('login',dict(email='shortcut@example.invalid',password='original-password'))
+        with patch.object(self.store,'record_download') as record:
+            response=self.get(path+'?inline=1');self.assertEqual(response.data,b'jpeg')
+            self.assertTrue(response.headers['Content-Disposition'].startswith('inline'));response.close();record.assert_not_called()
+        job['owner']='member:other';self.assertEqual(self.get(path+'?inline=1').status_code,404)
+        with patch.object(self.module,'admit_work'),patch.object(self.module.work,'put_nowait'),patch.object(self.module.state,'save'):
+            result=self.post('inspect',dict(url='https://www.instagram.com/p/DedvoaAiS7y/',include_photos=True))
+            self.assertEqual(result.status_code,202);self.assertTrue(self.module.jobs[result.json['id']]['include_photos'])
+
     def test_quality_selection_is_explicit_opt_in(self):
         with patch.object(self.module,'enqueue_inspection') as enqueue:
             enqueue.return_value=({'id':'new'},202)
@@ -162,12 +196,12 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(self.get(path,headers=self.headers).status_code,404)
         self.assertEqual(self.get(path+'?encoding=base64',headers=self.headers).status_code,404)
 
-    def test_browser_cannot_enable_photo_mode(self):
+    def test_browser_can_explicitly_enable_photo_mode(self):
         self.post('login',dict(email='shortcut@example.invalid',password='original-password'))
         with patch.object(self.module,'admit_work'),patch.object(self.module.work,'put_nowait'),patch.object(self.module.state,'save'):
             result=self.post('inspect',{'url':'https://www.instagram.com/p/DedvoaAiS7y/','quality':'best','include_photos':True})
         self.assertEqual(result.status_code,202)
-        self.assertFalse(self.module.jobs[result.json['id']]['include_photos'])
+        self.assertTrue(self.module.jobs[result.json['id']]['include_photos'])
 
 
 if __name__=='__main__':unittest.main()

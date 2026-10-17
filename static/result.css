@@ -1,0 +1,36 @@
+/* The current video stays one compact task surface in both themes. */
+#panel #result{padding:28px;border-radius:24px}
+#panel .video-layout{grid-template-columns:208px minmax(0,1fr);gap:28px;align-items:start}
+#panel .video-layout:has(#thumbnail[hidden]){grid-template-columns:minmax(0,1fr)}
+#panel #thumbnail{display:block;aspect-ratio:16/10;object-fit:contain;background:var(--paper);border-radius:14px}
+#panel #thumbnail[hidden]{display:none}
+#panel .video-copy{min-width:0}
+#panel #platform{display:inline-block;font-size:12px;font-weight:500;line-height:1.4;color:var(--muted)}
+#panel #title{margin:8px 0 12px;font-size:22px;line-height:1.35;font-weight:650;letter-spacing:-.025em;text-wrap:pretty}
+.video-facts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+#panel .video-facts :is(#duration,#chosenQuality){margin:0;font-size:12px;line-height:1.5;color:var(--muted)}
+.video-facts p:empty{display:none}
+#panel #completed{margin-top:24px}
+#panel #completed .success{margin:0 0 14px;gap:7px;font-size:12px;font-weight:500}
+#panel #completed .success svg{width:16px;height:16px;flex-shrink:0}
+.result-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#panel .result-actions #file{min-height:48px;min-width:188px;padding:13px 20px;border-radius:14px;justify-content:space-between;gap:24px;font-size:13px}
+#panel .result-actions #previewFile{margin:0;min-height:48px;padding:12px 18px;border-radius:14px;font-size:13px}
+#panel #size{margin:12px 0 0;font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
+#panel #busy:not([hidden])+#video:not([hidden]){margin-top:24px;padding-top:0;border-top:0}
+@media(max-width:740px){
+ #panel #result{padding:20px;border-radius:20px}
+ #panel .video-layout{grid-template-columns:88px minmax(0,1fr);gap:0 16px}
+ #panel #thumbnail{aspect-ratio:1;max-height:none;border-radius:12px}
+ #panel #title{font-size:17px;line-height:1.4;margin:6px 0 10px}
+ #panel #platform{font-size:11px}
+ #panel .video-copy{display:contents}
+ #panel .video-copy>:is(#platform,#title,.video-facts){grid-column:2}
+ #panel #thumbnail{grid-column:1;grid-row:1/4;width:88px;height:88px}
+ #panel .video-layout:has(#thumbnail[hidden]) .video-copy>:is(#platform,#title,.video-facts){grid-column:1}
+ #panel .video-facts{gap:4px 12px;min-height:20px}
+ #panel #completed{grid-column:1/-1;padding-top:0;margin-top:24px}
+ #panel .result-actions #file{flex:1;min-width:0}
+ #panel .result-actions #previewFile{flex-shrink:0}
+ #panel #size{margin-top:12px}
+}

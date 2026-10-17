@@ -605,7 +605,7 @@ def is_extension_request():
     origin = request.headers.get('Origin', '')
     if origin:
         return bool(re.fullmatch(r'chrome-extension://[a-p]{32}', origin))
-    return request.headers.get('X-Akis-Client') in ('chrome-extension', 'electron-desktop')
+    return request.headers.get('X-Akis-Client') == 'chrome-extension'
 
 
 def request_cookie_token():

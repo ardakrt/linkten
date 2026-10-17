@@ -31,9 +31,9 @@ function batchText(entry){
 }
 function focusQueuedJob(entry){
   if(jobId&&jobId!==entry.id)keepMainJob(jobId,currentUrl,currentJob||{status:'inspecting'});
-  stopAllAudioPreviews();clearTimeout(timer);clearTimeout(inputTimer);
+  clearFilePreview();selectedQuality=null;stopAllAudioPreviews();clearTimeout(timer);clearTimeout(inputTimer);
   const token=++generation;
-  jobId=entry.id;currentJob=entry.job;currentUrl=entry.url;sharedFileDownload=false;
+  jobId=entry.id;currentJob=entry.job;currentUrl=entry.url;
   jobQuality=null;readyForSelection=false;
   $('url').value=entry.url;updateDetectedPlatform();message();announce('Video açılıyor…');
   $('qualitySettings').hidden=true;$('fileOptions').open=false;
@@ -55,10 +55,10 @@ function renderBatchEntry(entry,force=false){
   const status=document.createElement('p');status.className='batch-status hint';status.textContent=batchText(entry);
   copy.append(heading,status);
   const controls=document.createElement('div');controls.className='batch-controls';
-  const open=document.createElement('button');open.type='button';open.className='quiet';open.textContent=entry.job.status==='ready'?'Kalite seç':'Aç';
+  const open=document.createElement('button');open.type='button';open.className='quiet';open.textContent=entry.job.status==='ready'?'Kalite seç':entry.job.status==='complete'?'Önizleme için aç':'Aç';
   open.setAttribute('aria-label',(entry.job.title||'Video')+' · '+open.textContent);
   open.addEventListener('click',()=>focusQueuedJob(entry));controls.append(open);
-  if(entry.job.status==='complete'){
+  if(entry.job.status==='complete'&&entry.job.media_type!=='image'){
     const file=document.createElement('a');file.className='button';file.href='api/jobs/'+entry.id+'/file';file.textContent='İndir';file.setAttribute('aria-label',(entry.job.title||'Video')+' · İndir');controls.append(file);
   }else if(['ready','queued','inspecting','downloading'].includes(entry.job.status)){
     const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet queue-cancel';cancel.textContent='İptal';cancel.setAttribute('aria-label',(entry.job.title||'Video')+' · İptal et');

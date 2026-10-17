@@ -138,6 +138,45 @@ function sendUpdateStatus(payload) {
   mainWindow.webContents.send('akis:update-status', payload);
 }
 
+function isNewerVersion(remote, current) {
+  const r = String(remote || '').replace(/^v/i, '').split('.').map(Number);
+  const c = String(current || '').replace(/^v/i, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const rv = r[i] || 0;
+    const cv = c[i] || 0;
+    if (rv > cv) return true;
+    if (rv < cv) return false;
+  }
+  return false;
+}
+
+const RELEASE_FEED_URL = 'https://video.ardakaratas.com.tr/indir/static/releases';
+
+async function fallbackCheckGitHubRelease(manual) {
+  try {
+    const res = await fetch(`${RELEASE_FEED_URL}/latest.yml`, {
+      headers: { 'Cache-Control': 'no-cache' }
+    });
+    if (!res.ok) throw new Error('status ' + res.status);
+    const text = await res.text();
+    const m = text.match(/^version:\s*([^\s#]+)/m);
+    const latestVer = m ? m[1].replace(/^['"]|['"]$/g, '') : app.getVersion();
+    if (isNewerVersion(latestVer, app.getVersion())) {
+      sendUpdateStatus({ state: 'available', version: latestVer });
+    } else {
+      sendUpdateStatus({ state: 'up-to-date', version: app.getVersion(), manual });
+    }
+  } catch {
+    if (manual) {
+      sendUpdateStatus({
+        state: 'error',
+        message: 'Güncelleme sunucusuna ulaşılamadı.',
+        manual: true
+      });
+    }
+  }
+}
+
 function checkForUpdates(manual = false) {
   manualUpdateCheck = manual;
   if (!app.isPackaged) {
@@ -150,19 +189,18 @@ function checkForUpdates(manual = false) {
     }
     return;
   }
-  autoUpdater.checkForUpdates().catch(() => {
-    if (manualUpdateCheck) {
-      sendUpdateStatus({
-        state: 'error',
-        message: 'GitHub sürüm kanalına ulaşılamadı.',
-        manual: true
-      });
-      manualUpdateCheck = false;
-    }
-  });
+  autoUpdater.checkForUpdates().catch(() => {});
 }
 
 function setupAutoUpdater() {
+  try {
+    autoUpdater.setFeedURL({
+      provider: 'generic',
+      url: RELEASE_FEED_URL
+    });
+  } catch {
+    // Ignore feed init error
+  }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
@@ -207,12 +245,9 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('error', () => {
-    sendUpdateStatus({
-      state: 'error',
-      message: 'GitHub sürüm kanalına ulaşılamadı.',
-      manual: manualUpdateCheck
-    });
+    const wasManual = manualUpdateCheck;
     manualUpdateCheck = false;
+    fallbackCheckGitHubRelease(wasManual);
   });
 
   if (app.isPackaged) {

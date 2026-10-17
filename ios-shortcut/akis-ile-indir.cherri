@@ -51,7 +51,6 @@ if !validID {
 }
 const jobURL = "{baseURL}/jobs/{jobID}"
 @qualityRequested = "no"
-@lastStage = ""
 
 repeat attempt for 300 {
     const response = downloadURL(jobURL, {"Authorization": "Bearer {key}"})
@@ -78,8 +77,7 @@ repeat attempt for 300 {
                 }
                 @retryStarted = "yes"
                 @qualityRequested = "no"
-                @lastStage = ""
-                @status = "queued"
+                                @status = "queued"
             }
         }
         if @retryStarted == "no" {
@@ -132,7 +130,6 @@ repeat attempt for 300 {
         const mediaTypeValue = getValue(state, "media_type")
         @mediaType = "{mediaTypeValue}"
         if @mediaType == "image" {
-            showNotification("Fotoğraflar iPhone'a aktarılıyor.", "AKIŞ · Aktarılıyor", false)
             const photoItems = getValue(state, "items")
             if !photoItems {
                 alert("Sunucu fotoğraf listesi döndürmedi.", "AKIŞ · Kayıt yapılamadı")
@@ -169,37 +166,22 @@ repeat attempt for 300 {
                 savePhoto(photoImages)
                 @photoIndex += 1
             }
-            showNotification("{photoCount} fotoğraf için kayıt adımı tamamlandı. Son Kaydedilenler'i kontrol et.", "AKIŞ · Kayıt tamamlandı", true)
-            alert("Fotoğraflar kayıt adımı tamamlandı. Fotoğraflar → Son Kaydedilenler bölümünü kontrol et.", "AKIŞ · Kayıt tamamlandı")
+            showNotification("Kaydedildi", "AKIŞ", true)
             stop()
         }
-        showNotification("Video iPhone'a indiriliyor.", "AKIŞ · Aktarılıyor", false)
         const movie = downloadURL("{jobURL}/file", {"Authorization": "Bearer {key}"})
-        showNotification("Video Fotoğraflar'a kaydediliyor.", "AKIŞ · Kaydediliyor", false)
         const photosVideo = encodeVideo(movie)
         const saved = savePhoto(photosVideo)
         if !saved {
             alert("Fotoğraflar kayıt adımı bir sonuç döndürmedi. Video kaydı doğrulanamadı. Kestirmeler'in Fotoğraflar iznini kontrol et.", "AKIŞ · Kayıt doğrulanamadı")
             stop()
         }
-        showNotification("Video Fotoğraflar'a kaydedildi.", "AKIŞ · İndirme tamamlandı", true)
-        alert("Fotoğraflar kayıt adımı tamamlandı. Fotoğraflar → Son Kaydedilenler bölümünü kontrol et.", "AKIŞ · Kayıt tamamlandı")
+        showNotification("Kaydedildi", "AKIŞ", true)
         stop()
     }
     if !@status {
         alert("Sunucunun durum yanıtı geçersiz.\n\nİşlem: {jobID}", "AKIŞ · Geçersiz yanıt")
         stop()
-    }
-    const stageValue = getValue(state, "stage_key")
-    @currentStage = "{stageValue}"
-    if @currentStage {
-        if @currentStage != "error" {
-            if @currentStage != @lastStage {
-                const stageMessage = getValue(state, "stage_message")
-                showNotification("{stageMessage}", "AKIŞ · İşlem durumu", false)
-                @lastStage = "{currentStage}"
-            }
-        }
     }
     wait(2)
 }

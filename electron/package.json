@@ -21,6 +21,10 @@
     },
     "publish": [
       {
+        "provider": "generic",
+        "url": "https://video.ardakaratas.com.tr/indir/static/releases"
+      },
+      {
         "provider": "github",
         "owner": "ardakrt",
         "repo": "video-downloader"
