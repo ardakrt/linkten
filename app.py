@@ -98,7 +98,7 @@ def validate_url(value):
         valid = bool(re.fullmatch(r'/(p|reel|reels|tv)/[A-Za-z0-9_-]+', path))
     else:
         valid = bool(re.fullmatch(r'/[A-Za-z0-9_-]+', path)) if host in ('vm.tiktok.com', 'vt.tiktok.com') else bool(
-            re.fullmatch(r'/@[^/]+/video/\d+|/t/[A-Za-z0-9_-]+', path))
+            re.fullmatch(r'/@[^/]+/(?:video|photo)/\d+|/t/[A-Za-z0-9_-]+', path))
     if not valid:
         raise ValueError('Profil veya yönlendirme yerine tek bir videonun bağlantısını kullan.')
     addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
@@ -345,15 +345,21 @@ def process(job_id, action):
             job.update(status='inspecting',phase='inspect')
             state.save(job)
         args = command(job['url'])
-        photo_mode = job.get('include_photos') and job['platform'] == 'Instagram'
+        photo_mode = job.get('include_photos') and job['platform'] in ('Instagram','TikTok','X')
         inspect_options = ['--dump-single-json', '--skip-download']
         if photo_mode:inspect_options.append('--ignore-no-formats-error')
-        text = run_process(args[:-2] + inspect_options + args[-2:], directory, 100, job_id)
+        try:
+            text = run_process(args[:-2] + inspect_options + args[-2:], directory, 100, job_id)
+        except ValueError:
+            if not photo_mode:raise
+            python=os.environ.get('PHOTO_EXTRACT_PYTHON',str(ROOT/'photo-runtime/bin/python'))
+            if not Path(python).is_file():raise
+            text=run_process([python,str(ROOT/'photo_extract.py'),job['url']],directory,100,job_id)
         info = next((json.loads(line) for line in text.splitlines() if line.startswith('{')), None)
         images = photo_entries(info) if photo_mode and info else None
         if images:
             with lock:
-                job.update(status='downloading',phase='photos',title=info.get('title') or 'Instagram fotoğrafları',progress=10)
+                job.update(status='downloading',phase='photos',title=info.get('title') or 'Fotoğraflar',progress=10)
                 state.save(job)
             items = prepare_images(images,directory,args,FFMPEG,
                 lambda argv:run_process(argv,directory,180,job_id))
@@ -589,13 +595,28 @@ def cleaner():
         time.sleep(60)
 
 
+def is_extension_request():
+    origin = request.headers.get('Origin', '')
+    if origin:
+        return bool(re.fullmatch(r'chrome-extension://[a-p]{32}', origin))
+    return request.headers.get('X-Akis-Client') == 'chrome-extension'
+
+
+def request_cookie_token():
+    token = request.cookies.get(COOKIE, '')
+    if not token and is_extension_request():
+        token = request.headers.get('X-Akis-Session', '')
+    return token
+
+
 @app.before_request
 def access():
     if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
         origin = request.headers.get('Origin')
-        if origin and urlsplit(origin).netloc != request.host:
+        ext_req = is_extension_request()
+        if origin and not ext_req and urlsplit(origin).netloc != request.host:
             return jsonify(error='Geçersiz istek kaynağı.'), 403
-        if request.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+        if not ext_req and request.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
             return jsonify(error='Geçersiz istek kaynağı.'), 403
         if request.mimetype != 'application/json':
             return jsonify(error='JSON isteği gerekli.'), 415
@@ -607,7 +628,7 @@ def access():
             authorization = request.headers.get('Authorization','')
             g.video_user = accounts.authenticate_shortcut(authorization[7:] if authorization.startswith('Bearer ') else '')
         else:
-            g.video_user = accounts.authenticate(request.cookies.get(COOKIE))
+            g.video_user = accounts.authenticate(request_cookie_token())
         # Never accept the old shared-password session as membership authorization.
         session['authenticated'] = bool(g.video_user)
         if g.video_user:
@@ -622,7 +643,7 @@ def access():
 @app.after_request
 def headers(response):
     user = getattr(g, 'video_user', None)
-    if user and user['remember'] and request.path not in (BASE + '/api/logout', BASE + '/api/login', BASE + '/api/sessions/revoke'):
+    if user and user['remember'] and COOKIE in request.cookies and request.path not in (BASE + '/api/logout', BASE + '/api/login', BASE + '/api/sessions/revoke'):
         # Browsers cap cookie lifetimes. Renew on use; the database session has no idle/absolute timeout.
         response.set_cookie(COOKIE, request.cookies[COOKIE], max_age=COOKIE_DAYS * 86400,
                             secure=True, httponly=True, samesite='Strict', path=BASE)
@@ -703,9 +724,12 @@ def login():
         return jsonify(error=str(error)), 401
     except PermissionError as error:
         return jsonify(error=str(error)), 403
-    accounts.logout(request.cookies.get(COOKIE))
+    accounts.logout(request_cookie_token())
     session.clear()
-    response = jsonify(ok=True)
+    body = dict(ok=True)
+    if is_extension_request():
+        body['session_token'] = token
+    response = jsonify(**body)
     response.set_cookie(COOKIE, token, max_age=COOKIE_DAYS * 86400 if payload.get('remember') else None,
                         secure=True, httponly=True, samesite='Strict', path=BASE)
     return response
@@ -725,7 +749,7 @@ def register():
 
 @app.post(BASE + '/api/logout')
 def logout():
-    accounts.logout(request.cookies.get(COOKIE))
+    accounts.logout(request_cookie_token())
     session.clear()
     response = jsonify(ok=True)
     response.delete_cookie(COOKIE, path=BASE, secure=True, httponly=True, samesite='Strict')
@@ -734,7 +758,7 @@ def logout():
 
 @app.get(BASE + '/api/sessions')
 def sessions():
-    return jsonify(items=accounts.sessions(g.video_user['id'],request.cookies.get(COOKIE,'')))
+    return jsonify(items=accounts.sessions(g.video_user['id'],request_cookie_token()))
 
 
 @app.route(BASE + '/api/profile', methods=['GET','POST'])
@@ -747,7 +771,7 @@ def profile_settings():
     if not login_slots.acquire(blocking=False):
         return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'),429
     try:
-        profile = accounts.update_profile(member_id,request.cookies.get(COOKIE,''),request.get_json())
+        profile = accounts.update_profile(member_id,request_cookie_token(),request.get_json())
     except ValueError as error:
         return jsonify(error=str(error)),400
     finally:
@@ -760,7 +784,7 @@ def revoke_session():
     selected=request.get_json().get('id')
     if selected!='all' and (not isinstance(selected,str) or not re.fullmatch('[a-f0-9]{64}',selected)):
         return jsonify(error='Geçerli bir oturum seç.'),400
-    current=accounts.digest(request.cookies.get(COOKIE,''))
+    current=accounts.digest(request_cookie_token())
     accounts.revoke_session(g.video_user['id'],None if selected=='all' else selected)
     response=jsonify(ok=True,logged_out=selected in ('all',current))
     if selected in ('all',current):

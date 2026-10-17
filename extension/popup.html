@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akış</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <div class="ambient-halo"></div>
+    <div class="ambient-arc"></div>
+  </div>
+
+  <header class="topbar">
+    <a id="openPanelBrand" class="brand" href="https://video.ardakaratas.com.tr/indir/" target="_blank" rel="noreferrer" title="Akış panelini yeni sekmede aç">
+      <img src="icons/akis.svg" width="28" height="28" alt="">
+      <span>Akış</span>
+    </a>
+    <nav class="header-actions" aria-label="Hızlı bağlantılar">
+      <button id="openHistoryBtn" type="button" class="quiet" title="İndirme geçmişini aç" hidden>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>
+        Geçmiş
+      </button>
+      <button id="openSettingsBtn" type="button" class="quiet" title="Ayarları aç" hidden>Ayarlar</button>
+      <button id="openWebBtn" type="button" class="quiet" title="Tam web panelini aç">Panel ↗</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Giriş Ekranı -->
+    <section id="loginSection" class="auth-surface glass" hidden>
+      <h1>Tekrar hoş geldin.</h1>
+      <p class="intro">Videolarını doğrudan tarayıcıdan hazırlamak için Akış hesabınla giriş yap.</p>
+      <form id="loginForm" class="auth-form">
+        <label for="email">E-posta adresi</label>
+        <input id="email" type="email" autocomplete="username" inputmode="email" maxlength="254" placeholder="ornek@eposta.com" required>
+        <label for="password">Şifre</label>
+        <input id="password" type="password" autocomplete="current-password" maxlength="128" placeholder="••••••••" required>
+        <label class="remember">
+          <input id="remember" type="checkbox" checked>
+          <span>Beni hatırla<span class="hint">Çıkış yapana kadar oturumun açık kalsın.</span></span>
+        </label>
+        <button id="loginButton" type="submit">
+          <span>Giriş yap</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- Ana Eklenti Paneli -->
+    <section id="panelSection" hidden>
+      <!-- Aktif Sekme Hızlı Kartı -->
+      <div id="activeTabCard" class="active-tab-card glass" hidden>
+        <div class="active-tab-head">
+          <span id="activeTabBadge" class="detected-platform">YouTube · Aktif Sekme</span>
+          <span class="active-tab-dot" aria-hidden="true"></span>
+        </div>
+        <p id="activeTabTitle" class="active-tab-title"></p>
+        <div class="active-tab-actions">
+          <button id="quickMp4Btn" type="button" class="quick-primary">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Hemen MP4 İndir
+          </button>
+          <button id="quickMp3Btn" type="button" class="quiet">Ses · MP3</button>
+        </div>
+      </div>
+
+      <!-- Bağlantı Alanı -->
+      <div class="workspace glass">
+        <form id="linkForm">
+          <div class="link-label">
+            <label for="url">Video bağlantısı</label>
+            <span id="detectedPlatform" class="detected-platform" hidden></span>
+          </div>
+          <div class="input-row">
+            <svg class="link-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 13 4-4m-7 7-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 1 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(1 0)"/></svg>
+            <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="Video bağlantısını yapıştır" required>
+            <div class="link-actions">
+              <button id="pasteButton" class="quiet paste-button" type="button" aria-label="Panodan yapıştır" title="Panodan yapıştır">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="8" y="4" width="8" height="4" rx="2"/><path d="M8 6H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2M9 13h6m-6 4h6"/></svg>
+              </button>
+              <button id="inspectButton" type="submit">Bul →</button>
+            </div>
+          </div>
+        </form>
+        <div class="platforms" aria-label="Desteklenen platformlar">
+          <span>
+            <svg class="platform-logo" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6Z"/></svg>
+            YouTube
+          </span>
+          <span>
+            <svg class="platform-logo" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M18.9 2H22l-6.8 7.8L23.2 22H17l-4.9-7.4L5.6 22H2.4l8.2-9.4L.8 2h6.4l4.5 6.8ZM17.8 20h1.7L6.2 3.9H4.4Z"/></svg>
+            X
+          </span>
+          <span>
+            <svg class="platform-logo" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M16.6 1c.4 3.2 2.2 5.1 5.4 5.3v4.1a10 10 0 0 1-5.3-1.6v7.7a7.5 7.5 0 1 1-6.4-7.4v4.2a3.4 3.4 0 1 0 2.3 3.2V1Z"/></svg>
+            TikTok
+          </span>
+          <span>
+            <svg class="platform-logo" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></g><circle cx="17.5" cy="6.5" r="1.2"/></svg>
+            Instagram
+          </span>
+        </div>
+      </div>
+
+      <!-- Video Sonucu ve Kalite Seçici -->
+      <section id="result" class="result-card glass" hidden aria-label="Video işlemi">
+        <div id="busy" hidden>
+          <div class="status-head">
+            <span id="statusText">Video bulunuyor…</span>
+            <div class="progress-actions">
+              <span id="percent"></span>
+              <button id="cancelButton" type="button" class="quiet" hidden>İptal</button>
+            </div>
+          </div>
+          <div id="progressTrack" class="progress-track indeterminate" aria-hidden="true">
+            <span id="progressFill" class="progress-fill"></span>
+          </div>
+          <p id="transferDetails" class="hint transfer-details"></p>
+        </div>
+
+        <div id="video" hidden>
+          <div class="video-layout">
+            <img id="thumbnail" alt="" referrerpolicy="no-referrer" hidden>
+            <div class="video-meta">
+              <span id="platform" class="source"></span>
+              <h2 id="title"></h2>
+              <p id="duration" class="hint"></p>
+              <p id="chosenQuality" class="chosen-quality"></p>
+            </div>
+          </div>
+          <div id="completed" class="completed-box" hidden>
+            <div class="completed-info">
+              <p class="success">
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6 10 3 3 5-6"/></svg>
+                Dosyan hazır.
+              </p>
+              <p id="size" class="hint"></p>
+            </div>
+            <button id="downloadFileBtn" type="button" class="button">
+              Dosyayı indir
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <button id="retryButton" class="quiet retry-btn" type="button" hidden>Yeniden dene</button>
+
+        <fieldset id="qualitySettings" class="quality-settings" hidden>
+          <legend>Hangi kalitede indirelim?</legend>
+          <div id="formatControls" class="format-controls">
+            <label><input type="radio" name="outputType" value="video" checked><span>Video · MP4</span></label>
+            <label><input id="audioMode" type="radio" name="outputType" value="audio"><span>Ses · MP3</span></label>
+          </div>
+          <div id="qualityOptions" class="quality-options"></div>
+          <div class="custom-name-row">
+            <input id="customFilename" type="text" maxlength="100" placeholder="Özel dosya adı (isteğe bağlı)">
+          </div>
+          <p class="hint">Kaliteye tıkladığında hazırlama başlar ve bitince otomatik indirilir.</p>
+        </fieldset>
+      </section>
+
+      <!-- Devam Eden / Hazır Diğer İşlemler -->
+      <section id="queueSection" class="queue-card glass" hidden>
+        <div class="queue-header">
+          <span class="queue-title">Son işlemler <span id="queueCount" class="queue-badge"></span></span>
+          <button id="refreshQueueBtn" type="button" class="quiet">Yenile</button>
+        </div>
+        <div id="queueList" class="queue-list"></div>
+      </section>
+    </section>
+
+    <p id="message" role="alert" hidden></p>
+  </main>
+
+  <footer class="ext-footer">
+    <label class="toggle-row" title="YouTube, X, TikTok ve Instagram sayfalarında sağ altta hızlı indirme butonu göster">
+      <input id="inPageToggle" type="checkbox" checked>
+      <span>Sayfa içi hızlı indirme butonu</span>
+    </label>
+    <button id="logoutButton" type="button" class="quiet" hidden>Çıkış</button>
+  </footer>
+</body>
+</html>
