@@ -27,6 +27,7 @@ from progress_info import update_progress
 from ios_media import native_format, prepare_photos
 from instagram_photos import photo_entries, prepare_images
 from shortcut_details import best_source_size, quality_options, resolve_quality, alternatives, stage_details
+from download_errors import DownloadError, TransientError, classify_download_error
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('DATA_DIR', ROOT / 'data'))
@@ -59,8 +60,6 @@ ACTIVE = ('queued', 'inspecting', 'downloading', 'cancelling')
 class Cancelled(Exception):
     pass
 
-class TransientError(ValueError):
-    pass
 class SizeLimitError(ValueError):
     pass
 MAX_BYTES = 500 * 1024 * 1024
@@ -315,20 +314,12 @@ def run_process(args, directory, timeout, job_id):
     if returncode:
         details = next((line for line in reversed(text.splitlines()) if 'ERROR:' in line), 'Downloader failed')
         app.logger.warning('Downloader: %s', re.sub(r'https?://\S+', '[URL]', details)[:600])
-        lowered = text.lower()
-        if '[youtube]' in lowered and any(s in lowered for s in ('not a bot', 'sign in', '429', 'too many requests')):
-            msg = ('YouTube mevcut oturumu kabul etmedi. Yönetici oturumu yenileyip tekrar denemeli.'
-                   if YOUTUBE_COOKIES.is_file() else
-                   'YouTube mevcut bağlantıdan erişimi kabul etmedi. Yönetici çıkış bağlantısını veya oturum ayarını kontrol etmeli.')
+        error=classify_download_error('\n'.join(line for line in text.splitlines() if 'ERROR:' in line or line.startswith('AKIS_ERROR ')) or text[-4000:])
+        if '[youtube]' in text.lower() and error.code in ('platform_blocked','login_required','rate_limit'):
             if '--load-info-json' not in args and rotate_youtube_proxy(directory, job_id):
                 jobs[job_id]['timings']['warp_rotations'] = jobs[job_id]['timings'].get('warp_rotations', 0) + 1
-                raise TransientError(msg)
-            raise ValueError(msg)
-        if any(s in lowered for s in ('sign in', 'login', 'cookies', 'log in', '403', 'bot', '429')):
-            raise ValueError('Platform sunucudan erişimi engelledi veya oturum istiyor. Başka bir herkese açık video dene.')
-        if any(s in text.lower() for s in ('timed out','timeout','connection reset','connection aborted','remote end closed','temporary failure','network is unreachable','http error 500','http error 502','http error 503','http error 504')):
-            raise TransientError('Platform bağlantısı kesildi. Yeniden deneyebilirsin.')
-        raise ValueError('Video alınamadı. Bağlantının herkese açık ve geçerli olduğunu kontrol et.')
+                raise TransientError(str(error),error.code)
+        raise error
     return text
 
 
@@ -348,14 +339,25 @@ def process(job_id, action):
         photo_mode = job.get('include_photos') and job['platform'] in ('Instagram','TikTok','X')
         inspect_options = ['--dump-single-json', '--skip-download']
         if photo_mode:inspect_options.append('--ignore-no-formats-error')
+        gallery_used=False
         try:
             text = run_process(args[:-2] + inspect_options + args[-2:], directory, 100, job_id)
-        except ValueError:
-            if not photo_mode:raise
+        except TransientError:
+            raise
+        except ValueError as error:
+            if not photo_mode or job['platform'] not in ('TikTok','X'):raise
+            if isinstance(error,DownloadError) and error.code not in ('unknown','no_media','unsupported'):raise
             python=os.environ.get('PHOTO_EXTRACT_PYTHON',str(ROOT/'photo-runtime/bin/python'))
             if not Path(python).is_file():raise
             text=run_process([python,str(ROOT/'photo_extract.py'),job['url']],directory,100,job_id)
+            gallery_used=True
         info = next((json.loads(line) for line in text.splitlines() if line.startswith('{')), None)
+        # X can return success with metadata but no playable formats for photos.
+        if photo_mode and job['platform'] in ('TikTok','X') and not gallery_used and not any(
+                f.get('vcodec') not in (None,'none') for f in (info or {}).get('formats',[])):
+            python=os.environ.get('PHOTO_EXTRACT_PYTHON',str(ROOT/'photo-runtime/bin/python'))
+            text=run_process([python,str(ROOT/'photo_extract.py'),job['url']],directory,100,job_id)
+            info=next((json.loads(line) for line in text.splitlines() if line.startswith('{')),None)
         images = photo_entries(info) if photo_mode and info else None
         if images:
             with lock:
@@ -393,7 +395,8 @@ def process(job_id, action):
             job.update(status='ready', title=info.get('title') or 'Video',
                        duration=info.get('duration'), thumbnail=info.get('thumbnail'),
                        qualities=['best'] + sorted(qualities), max_height=maximum, updated=time.time(),
-                       estimates=estimate_sizes(info,qualities),audio_available=any(f.get('acodec') not in (None,'none') for f in formats))
+                       estimates=estimate_sizes(info,qualities),best_source_bytes=best_source_size(info),
+                       audio_available=any(f.get('acodec') not in (None,'none') for f in formats))
             if job.get('select_quality'):
                 job['quality_labels']=shortcut_quality_labels(formats)
                 job['best_source_bytes']=best_source_size(info)
@@ -536,12 +539,13 @@ def worker():
                     check_job_access(job)
                     process(job_id, action)
                     break
-                except TransientError:
+                except TransientError as error:
                     if attempt==2:raise
                     with lock:
                         job.update(phase='retry',retry_count=attempt+1,speed=None,eta=None)
                         state.save(job)
-                    for _ in range((attempt+1)*20):
+                    delay=(10 if error.code=='rate_limit' else 2)*(attempt+1)
+                    for _ in range(delay*10):
                         if job.get('cancel_requested'):raise Cancelled()
                         time.sleep(.1)
         except Cancelled:
@@ -561,7 +565,9 @@ def worker():
                 if job_id in jobs:
                     jobs[job_id].update(status='error', error=str(error) if isinstance(error, ValueError)
                                         else 'İşlem tamamlanamadı. Başka bir bağlantı dene.', updated=time.time(),
-                                        error_kind='transient' if isinstance(error,TransientError) else 'size_limit' if isinstance(error,SizeLimitError) else 'permanent')
+                                        error_kind='transient' if isinstance(error,TransientError) else 'size_limit' if isinstance(error,SizeLimitError) else 'permanent',
+                                        error_code=getattr(error,'code','size_limit' if isinstance(error,SizeLimitError) else 'processing_failed'),
+                                        retryable=isinstance(error,TransientError))
                     accounts.finish_job(job_id,'error',jobs[job_id])
             shutil.rmtree(DATA / job_id, ignore_errors=True)
         finally:
@@ -599,7 +605,7 @@ def is_extension_request():
     origin = request.headers.get('Origin', '')
     if origin:
         return bool(re.fullmatch(r'chrome-extension://[a-p]{32}', origin))
-    return request.headers.get('X-Akis-Client') == 'chrome-extension'
+    return request.headers.get('X-Akis-Client') in ('chrome-extension', 'electron-desktop')
 
 
 def request_cookie_token():
@@ -848,7 +854,7 @@ def prepare_history(history_id):
 def enqueue_inspection(body):
     requested_quality = body.get('quality')
     ios_compatible = bool(getattr(g, 'shortcut_request', False) and body.get('ios_compatible') is True)
-    include_photos = bool(getattr(g, 'shortcut_request', False) and body.get('include_photos') is True)
+    include_photos = body.get('include_photos') is True
     mode=body.get('mode','video')
     if mode not in ('video','audio') or (mode=='audio' and requested_quality not in AUDIO_RATES):
         return jsonify(error='Geçerli bir dosya türü ve kalite seç.'),400
@@ -975,7 +981,7 @@ def retry_job(job_id):
         try:admit_work(session['owner'])
         except ValueError as error:return jsonify(error=str(error)),429
         job.update(status='queued',phase='queued',progress=0,error=None,cancel_requested=False,retry_count=0,
-                   auto_prepare=selected is not None,requested_quality=selected,timings={},updated=time.time(),error_kind=None)
+                   auto_prepare=selected is not None,requested_quality=selected,timings={},updated=time.time(),error_kind=None,error_code=None,retryable=False)
         if getattr(g,'shortcut_request',False):job['manual_retries']=job.get('manual_retries',0)+1
         for field in ('_parts','downloaded_bytes','total_bytes','speed','eta'):job.pop(field,None)
         accounts.finish_job(job_id,'queued',job)
@@ -1176,6 +1182,15 @@ def download_history():
 
 @app.get(BASE + '/api/jobs/<job_id>/file')
 def file(job_id):
+    return serve_job_file(job_id)
+
+
+@app.get(BASE + '/api/jobs/<job_id>/watch')
+def watch_file(job_id):
+    return serve_job_file(job_id,inline=True)
+
+
+def serve_job_file(job_id,inline=False):
     with lock:
         job = owned_job(job_id)
         if not job or job['status'] != 'complete' or job_expired(job):
@@ -1183,7 +1198,7 @@ def file(job_id):
         ext=extension(job);mime='audio/mpeg' if ext=='mp3' else 'video/mp4'
         if not (DATA / job_id / ('video.'+ext)).is_file():
             return jsonify(error='Dosyanın süresi doldu. Videoyu yeniden hazırla.'),404
-        if request.method=='GET':
+        if request.method=='GET' and not inline:
             accounts.record_download(g.video_user['id'],job_id,job)
         title = re.sub(r'[^\w .-]', '', job.get('download_name') or job['title'])[:100].strip() or 'video'
         if NGINX_ACCEL:
@@ -1192,10 +1207,10 @@ def file(job_id):
             return Response(headers={
                 'X-Accel-Redirect': f'/_video_files/{job_id}/video.{ext}',
                 'Content-Type': mime,
-                'Content-Disposition': f'attachment; filename="{fallback}.{ext}"; filename*=UTF-8\'\'{quote(filename)}',
+                'Content-Disposition': f'{"inline" if inline else "attachment"}; filename="{fallback}.{ext}"; filename*=UTF-8\'\'{quote(filename)}',
                 'Cache-Control': 'private, no-store',
             })
-        return send_file(DATA / job_id / ('video.'+ext), as_attachment=True,
+        return send_file(DATA / job_id / ('video.'+ext), as_attachment=not inline,
                          download_name=title + '.'+ext, mimetype=mime, conditional=True)
 
 
@@ -1246,11 +1261,12 @@ def shortcut_job(job_id):
                        choices=choices,progress=job.get('progress',0),error=job.get('error',''),
                        menu_choices=[o['display'] for o in options],quality_options=options,
                        stage_key=stage_key,stage_message=stage_message,recovery_choices=recovery,
-                       error_kind=job.get('error_kind'),retry_count=job.get('retry_count',0),
+                       error_kind=job.get('error_kind'),error_code=job.get('error_code'),retryable=job.get('retryable',False),retry_count=job.get('retry_count',0),
                        downloaded_bytes=job.get('downloaded_bytes'),total_bytes=job.get('total_bytes'),eta=job.get('eta'),
                        media_type=job.get('media_type','video'),items=job.get('items',[]),image_count=job.get('image_count',0))
 
 
+@app.get(BASE + '/api/jobs/<job_id>/items/<int:index>/file')
 @app.get(BASE + '/api/shortcut/jobs/<job_id>/items/<int:index>/file')
 def shortcut_image(job_id,index):
     with lock:
@@ -1261,13 +1277,14 @@ def shortcut_image(job_id,index):
             return jsonify(error='Fotoğraf bulunamadı.'),404
         target=DATA/job_id/('photo-'+str(index)+'.jpg')
         if not target.is_file():return jsonify(error='Fotoğrafın süresi doldu.'),404
-        if request.method=='GET':accounts.record_download(g.video_user['id'],job_id,job)
+        inline=request.args.get('inline')=='1'
+        if request.method=='GET' and not inline:accounts.record_download(g.video_user['id'],job_id,job)
         if request.args.get('encoding')=='base64':
             # Opt-in text transport avoids native Shortcuts HTTP image coercion.
             # Keep the existing authenticated JPEG download unchanged.
             return jsonify(content_base64=base64.b64encode(target.read_bytes()).decode('ascii'),
                            filename='AKIS-'+str(index+1)+'.jpg',mime_type='image/jpeg')
-        response=send_file(target,mimetype='image/jpeg',as_attachment=True,
+        response=send_file(target,mimetype='image/jpeg',as_attachment=not inline,
             download_name='AKIS-'+str(index+1)+'.jpg',conditional=True)
         response.headers['Cache-Control']='private, no-store'
         return response

@@ -12,4 +12,11 @@ artifacts/cherri.exe
 artifacts/cherri-source/
 artifacts/shortcut-decode-deps/
 artifacts/shortcut-decoder/
+artifacts/gallery-photo-source/
+artifacts/gallery_dl-*.whl
+artifacts/app-before-photos.py
+artifacts/app-live-latest.py
+node_modules/
+electron/node_modules/
+electron/dist/
 

@@ -1,0 +1,251 @@
+/* Akış Desktop — Frameless Monochrome Glass Shell */
+body {
+  height: 100dvh;
+  overflow: hidden;
+  user-select: none;
+}
+
+input, textarea, h1, h2, p, .selectable {
+  user-select: text;
+}
+
+.desktop-titlebar {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(10, 11, 14, .78);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  -webkit-app-region: drag;
+  z-index: 100;
+}
+
+html[data-theme="light"] .desktop-titlebar {
+  background: rgba(246, 246, 248, .85);
+  border-bottom-color: rgba(17, 18, 22, .09);
+}
+
+.titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -.02em;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.titlebar-brand img {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+.titlebar-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 100px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid var(--line);
+}
+
+html[data-theme="light"] .titlebar-nav {
+  background: rgba(17, 18, 22, .04);
+}
+
+.nav-tab {
+  min-height: 28px;
+  padding: 5px 13px;
+  border-radius: 100px;
+  font-size: 12px;
+  font-weight: 550;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  gap: 6px;
+}
+
+.nav-tab:hover {
+  background: rgba(255, 255, 255, .07);
+  color: var(--ink);
+  box-shadow: none;
+  transform: none;
+}
+
+.nav-tab.is-active {
+  background: rgba(255, 255, 255, .14);
+  color: var(--ink);
+}
+
+html[data-theme="light"] .nav-tab.is-active {
+  background: #ffffff;
+  color: #111216;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .08);
+}
+
+.titlebar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
+
+.folder-pill {
+  min-height: 30px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  gap: 6px;
+}
+
+.folder-pill svg,
+.nav-tab svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.window-controls {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+}
+
+.win-btn {
+  min-height: 32px;
+  width: 38px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+}
+
+.win-btn:hover {
+  background: rgba(255, 255, 255, .09);
+  color: var(--ink);
+  box-shadow: none;
+  transform: none;
+}
+
+.win-btn.win-close:hover {
+  background: #d93848;
+  color: #ffffff;
+}
+
+.win-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.desktop-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.desktop-scroll main {
+  padding-top: 34px;
+  padding-bottom: 48px;
+}
+
+.completed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.folder-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.folder-path-box {
+  flex: 1;
+  min-width: 220px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, .22);
+  font-size: 12.5px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-theme="light"] .folder-path-box {
+  background: rgba(17, 18, 22, .04);
+}
+
+.desktop-toggle-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.clipboard-banner {
+  margin-bottom: 18px;
+  padding: 13px 18px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  animation: result-arrive .28s var(--ease) both;
+}
+
+.clipboard-banner-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.clipboard-banner-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  display: block;
+}
+
+.clipboard-banner-copy span {
+  font-size: 11.5px;
+  color: var(--muted);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+
+.clipboard-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
