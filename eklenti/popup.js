@@ -328,7 +328,7 @@ async function pollJob(token, shouldAutoDownload = false) {
             ? 'Video bilgileri alınıyor…'
             : 'Video hazırlanıyor…';
     setProgress(job.status === 'downloading' ? job.progress : null);
-    pollTimer = setTimeout(() => pollJob(token, shouldAutoDownload), 700);
+    pollTimer = setTimeout(() => pollJob(token, shouldAutoDownload), job.status === 'inspecting' ? 250 : 380);
   } catch (err) {
     if (token !== generation) return;
     $('busy').hidden = true;

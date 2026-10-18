@@ -11,7 +11,7 @@ from network_guard import install
 def main():
     install()
     # Recycle periodically to bound growth in library caches.
-    for index in range(24):
+    for index in range(64):
         line = sys.stdin.readline()
         if not line:
             return
@@ -26,7 +26,7 @@ def main():
                 except Exception:
                     traceback.print_exc()
                     code = 1
-        print(json.dumps({'returncode': code, 'retire': index == 23}), flush=True)
+        print(json.dumps({'returncode': code, 'retire': index == 63}), flush=True)
 
 
 if __name__ == '__main__':

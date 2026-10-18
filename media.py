@@ -39,8 +39,12 @@ def estimate_sizes(info,qualities):
 
 def output_options(directory,quality,mode,rate):
     template='download:AKIS_PROGRESS {"format":%(info.format_id)j,"progress":{"downloaded_bytes":%(progress.downloaded_bytes|0)s,"total_bytes":%(progress.total_bytes|0)s,"total_bytes_estimate":%(progress.total_bytes_estimate|0)s,"speed":%(progress.speed|0)s}}'
-    common=['--newline','--progress','--progress-template',template,'--no-colors','--limit-rate',rate,'--concurrent-fragments','4']
+    common=['--newline','--progress','--progress-template',template,'--no-colors','--limit-rate',rate,
+            '--concurrent-fragments','10','--buffer-size','64K','--http-chunk-size','10M']
     if mode=='audio':
-        return common+['-f','ba/b','-x','--audio-format','mp3','--audio-quality',str(quality)+'K','-o',str(directory/'video.%(ext)s')]
+        return common+['-f','ba/b','-x','--audio-format','mp3','--audio-quality',str(quality)+'K',
+                       '--postprocessor-args','ExtractAudio+ffmpeg:-threads 2','-o',str(directory/'video.%(ext)s')]
     fmt=('bv*+ba/b' if quality=='best' else f'bv*[height<={quality}][ext=mp4]+ba[ext=m4a]/b[height<={quality}][ext=mp4]/bv*[height<={quality}]+ba/b[height<={quality}]/b')
-    return common+['-f',fmt,'--merge-output-format','mp4','--remux-video','mp4','-o',str(directory/'video.%(ext)s')]
+    return common+['-f',fmt,'--merge-output-format','mp4','--remux-video','mp4',
+                   '--postprocessor-args','Merger+ffmpeg:-threads 2 -movflags +faststart','-o',str(directory/'video.%(ext)s')]
+

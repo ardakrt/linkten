@@ -1,7 +1,9 @@
 """Private snapshots and a single-worker queue, with owner-scoped ordering."""
 import json
+import os
 import queue
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,17 +12,32 @@ from pathlib import Path
 class JobState:
     def __init__(self, path):
         self.path = str(path)
+        self._lock = threading.RLock()
+        self._conn = None
         with self.db() as db:
             db.execute('PRAGMA journal_mode=WAL')
+            db.execute('PRAGMA synchronous=NORMAL')
             db.execute('CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, body TEXT NOT NULL)')
         Path(self.path).chmod(0o600)
 
     @contextmanager
     def db(self):
-        db=sqlite3.connect(self.path,timeout=10)
-        try:
-            with db:yield db
-        finally:db.close()
+        if os.name == 'posix':
+            with self._lock:
+                if self._conn is None:
+                    self._conn = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
+                    self._conn.execute('PRAGMA journal_mode=WAL')
+                    self._conn.execute('PRAGMA synchronous=NORMAL')
+                with self._conn:
+                    yield self._conn
+        else:
+            db = sqlite3.connect(self.path, timeout=10)
+            try:
+                db.execute('PRAGMA synchronous=NORMAL')
+                with db:
+                    yield db
+            finally:
+                db.close()
 
     def save(self, job):
         if not job.get('id') or not job.get('owner'):
@@ -48,12 +65,14 @@ class JobQueue(queue.Queue):
         self.last_owner = None
 
     def _get(self):
-        # Rotate between owners while preserving each owner's selected job order.
-        index=next((i for i,item in enumerate(self.queue)
-                    if self.jobs[item[0]]['owner'] != self.last_owner),0)
-        item=self.queue[index]
+        # Prioritize fast metadata inspections before heavy transfers while rotating owners.
+        inspects = [i for i, item in enumerate(self.queue) if item[1] == 'inspect']
+        candidates = inspects or range(len(self.queue))
+        index = next((i for i in candidates
+                      if self.jobs[self.queue[i][0]]['owner'] != self.last_owner), candidates[0])
+        item = self.queue[index]
         del self.queue[index]
-        self.last_owner=self.jobs[item[0]]['owner']
+        self.last_owner = self.jobs[item[0]]['owner']
         return item
 
     def _put(self, item):
