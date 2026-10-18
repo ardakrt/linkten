@@ -127,7 +127,7 @@ README görsellerini güncellemek için Playwright ve Chrome kurulu ortamda `nod
 <details>
 <summary><strong>Veri, saklama ve çalışma sınırları</strong></summary>
 
-- Dosya başına üst sınır **500 MB**, video süresi en fazla **30 dakika**dır.
+- Dosya başına üst sınır **2 GB**, video süresi en fazla **30 dakika**dır.
 - Hazırlanmış dosyalar geçicidir; sunucudaki temizleme süresi **1 saat**tir.
 - Üyelikler ve geçmiş SQLite içinde tutulur. Veri dizinini yedekleme planına dahil et.
 - Oturum sırları, çerezler, özel anahtarlar ve çalışma zamanı dosyaları depoya eklenmemelidir.

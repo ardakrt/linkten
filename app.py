@@ -64,10 +64,11 @@ class Cancelled(Exception):
 
 class SizeLimitError(ValueError):
     pass
-MAX_BYTES = 500 * 1024 * 1024
+MAX_BYTES = 2 * 1024 ** 3
 TTL = 3600
 MEMBER_PENDING = 4
-MEMBER_DISK_BYTES = 2 * 1024 ** 3
+MEMBER_DISK_BYTES = 4 * MAX_BYTES
+MIN_FREE_BYTES = 4 * MAX_BYTES + 1024 ** 3  # Two transfers with merge space and a 1 GiB reserve.
 login_slots = threading.BoundedSemaphore(2)
 DOMAINS = {'youtube.com': 'YouTube', 'youtu.be': 'YouTube', 'x.com': 'X',
            'twitter.com': 'X', 'tiktok.com': 'TikTok', 'instagram.com': 'Instagram'}
@@ -122,7 +123,7 @@ def command(url):
             '--use-extractors', 'youtube.*,twitter.*,tiktok.*,vm.tiktok,instagram.*,end',
             '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
             '--js-runtimes', 'deno:' + DENO, '--ffmpeg-location', FFMPEG,
-            '--max-filesize', '500M', '--match-filter', '!is_live & duration <=? 1800',
+            '--max-filesize', str(MAX_BYTES), '--match-filter', '!is_live & duration <=? 1800',
             '--', url]
     host = (urlsplit(url).hostname or '').lower()
     if host == 'youtu.be' or host == 'youtube.com' or host.endswith('.youtube.com'):
@@ -337,7 +338,7 @@ def run_process(args, directory, timeout, job_id):
                     now = time.monotonic()
                     if now >= disk_check:
                         if sum(p.stat().st_size for p in directory.iterdir() if p.is_file()) > 2 * MAX_BYTES + 32 * 1024 * 1024:
-                            raise ValueError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+                            raise ValueError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
                         if logfile.stat().st_size > 8 * 1024 * 1024:
                             raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
                         disk_check = now + 0.5
@@ -402,7 +403,7 @@ def process(job_id, action):
     phase_start = time.monotonic()
     directory = DATA / job_id
     directory.mkdir(exist_ok=True)
-    if shutil.disk_usage(DATA).free < 3 * 1024 ** 3:
+    if shutil.disk_usage(DATA).free < MIN_FREE_BYTES:
         raise ValueError('Sunucuda yeterli boş alan yok. Daha sonra tekrar dene.')
     if action == 'inspect':
         with lock:
@@ -526,7 +527,7 @@ def process(job_id, action):
                 selected=[by_id.get(identifier,{}) for identifier in preferred.split('+')]
             known_bytes=sum(f.get('filesize') or 0 for f in selected)
             if known_bytes > MAX_BYTES:
-                raise SizeLimitError('Seçilen kalite 500 MB sınırını aşıyor. Daha düşük bir kalite seç.')
+                raise SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
         elif job.get('ios_compatible') and isinstance(height, int) and job.get('mode','video')=='video' and reuse:
             # Same resolution in H264 avoids a CPU-bound libx264 transcode on 2 ARM cores.
             preferred = native_format_for_height(json.loads(metadata.read_text(encoding='utf-8')), height)
@@ -549,10 +550,10 @@ def process(job_id, action):
         if not file.exists() or file.stat().st_size == 0:
             download_log=(directory/'process.log').read_text(errors='replace')
             if any(message in download_log.lower() for message in ('larger than max-filesize','larger than the max-filesize')):
-                raise SizeLimitError('Seçilen kalite 500 MB sınırını aşıyor. Daha düşük bir kalite seç.')
+                raise SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
             raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
         if file.stat().st_size > MAX_BYTES:
-            raise SizeLimitError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+            raise SizeLimitError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
         if job.get('ios_compatible'):
             with lock:
                 job.update(phase='iphone', progress=98, speed=None, eta=None)
@@ -560,7 +561,7 @@ def process(job_id, action):
             job['iphone_transcoded'] = prepare_photos(file, FFMPEG,
                 lambda args: run_process(args, directory, 900, job_id))
             if file.stat().st_size > MAX_BYTES:
-                raise SizeLimitError('iPhone için hazırlanan video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+                raise SizeLimitError('iPhone için hazırlanan video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
         with lock:
             job.update(phase='verify',progress=max(98,job.get('progress',0)),speed=None,eta=None)
         if not (0 < (job.get('duration') or 0) <= 1800) or job.get('iphone_transcoded'):
@@ -1424,7 +1425,7 @@ def shortcut_download(job_id):
         except ValueError as error:return jsonify(error=str(error)),400
         chosen=next(o for o in quality_options(job,MAX_BYTES) if o['value']==body['quality'])
         if body.get('quality_feedback') is True and chosen['over_limit']:
-            return jsonify(ok=False,accepted='no',needs_quality=True,error='Tahmini kaynak boyutu 500 MB sınırını aşıyor. Daha düşük bir kalite seç.',
+            return jsonify(ok=False,accepted='no',needs_quality=True,error='Tahmini kaynak boyutu 2 GB sınırını aşıyor. Daha düşük bir kalite seç.',
                            suggested_choices=alternatives(job,MAX_BYTES,body['quality']))
     body['mode']='video'
     response=app.make_response(download(job_id))

@@ -8,7 +8,7 @@ const path=require('node:path'),assert=require('node:assert/strict');
  let downloadCount=0;page.on('download',()=>downloadCount++);
  const id='a'.repeat(32);let posts=[],backgroundJobs=[],photo=false,completed=false,previewRequests=0;
  const job=()=>({id,status:completed?'complete':'ready',title:photo?'Fotoğraf gönderisi':'İndirme öncesi seçenekler',platform:'YouTube',duration:134,qualities:['best',1080,720,480],
-   audio_available:true,best_source_bytes:700000000,estimates:{video:{1080:40000000,720:24000000},audio:{320:5300000,192:3200000,128:2100000}},
+   audio_available:true,best_source_bytes:3*1024**3,estimates:{video:{1080:40000000,720:1024**3},audio:{320:5300000,192:3200000,128:2100000}},
    media_type:photo?'image':'video',image_count:photo?2:0,items:photo?[{index:0},{index:1}]:[],size:24000000,quality:720,mode:'video'});
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url());
@@ -33,7 +33,7 @@ const path=require('node:path'),assert=require('node:assert/strict');
  assert.equal(await page.locator('#prepareFile').count(),0);
  assert.equal(posts.length,0);assert.equal(downloadCount,0);
  await page.getByRole('button',{name:/Kaynak/}).click();
- assert.equal(posts.length,0);assert.match(await page.locator('#message').innerText(),/500 MB/);
+ assert.equal(posts.length,0);assert.match(await page.locator('#message').innerText(),/2 GB/);
  await page.getByRole('button',{name:/720p/}).click();
  await page.locator('#completed').waitFor({state:'visible'});
  assert.equal(downloadCount,0);assert(await page.locator('#file').isVisible());

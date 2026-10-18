@@ -42,6 +42,11 @@ before changing a profile; one small video is not a throughput benchmark.
 
 ## Disk work
 
+The per-file limit is 2 GiB (2,147,483,648 bytes). The member quota is 8 GiB,
+including temporary files. Starting work requires 9 GiB free, allowing room for
+two transfers and their merge files plus a 1 GiB reserve. The 30-minute duration
+limit and 1-hour output retention remain unchanged.
+
 Progress output is limited to two updates per second. Log tails are reread only
 when they change, at most approximately once per 300 ms. Temporary directory size
 checks run every 500 ms, while cancellation and process-exit checks keep their

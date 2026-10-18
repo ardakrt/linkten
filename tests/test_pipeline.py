@@ -125,6 +125,24 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(target['_expires_at'],source['_expires_at'])
         self.assertTrue((app.DATA/key/'video.mp4').samefile(source_dir/'video.mp4'))
 
+    def test_final_file_accepts_one_and_two_gib_but_rejects_one_byte_more(self):
+        key = 'e' * 32
+        for size in (1024**3, 2*1024**3, 2*1024**3+1):
+            app.jobs[key] = dict(id=key,owner='member:'+self.owner,
+                url='https://youtu.be/jNQXAC9IVRw',status='queued',quality=720,
+                duration=5,timings={},_started=time.monotonic())
+            def download(args,directory,*unused):
+                # A sparse file exercises real stat checks without allocating gigabytes.
+                with (directory/'video.mp4').open('wb') as stream:stream.truncate(size)
+                return ''
+            with self.subTest(size=size),patch.object(app,'run_process',side_effect=download):
+                if size>app.MAX_BYTES:
+                    with self.assertRaisesRegex(app.SizeLimitError,'2 GB'):app.process(key,'download')
+                else:
+                    app.process(key,'download')
+                    self.assertEqual(app.jobs[key]['status'],'complete')
+                    self.assertEqual(app.jobs[key]['size'],size)
+
     def test_shortcut_menu_excludes_synthetic_resolutions(self):
         job,_,_=self.execute(select_quality=True)
         self.assertEqual(job['qualities'],['best',360,720,1080])
@@ -148,7 +166,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(calls[1][calls[1].index('-f')+1],'bv*+ba/b')
 
     def test_iphone_known_oversized_native_format_fails_before_transfer(self):
-        with self.assertRaisesRegex(ValueError,'500 MB'):
+        with self.assertRaisesRegex(ValueError,'2 GB'):
             self.execute(ios=True,oversized=True)
 
     def test_youtube_bot_gate_rotates_warp_and_raises_transient_error(self):

@@ -127,7 +127,7 @@ To update the README screenshots, run `node docs/capture-readme.cjs` in an envir
 <details>
 <summary><strong>Data, retention, and operating limits</strong></summary>
 
-- The maximum file size is **500 MB**, and the maximum video duration is **30 minutes**.
+- The maximum file size is **2 GB**, and the maximum video duration is **30 minutes**.
 - Prepared files are temporary; server copies are cleaned up after **1 hour**.
 - Accounts and history are stored in SQLite. Include the data directory in your backup plan.
 - Session secrets, cookies, private keys, and runtime files must not be committed to the repository.
