@@ -28,6 +28,7 @@ from ios_media import native_format, native_format_for_height, prepare_photos
 from instagram_photos import photo_entries, prepare_images
 from shortcut_details import best_source_size, quality_options, resolve_quality, alternatives, stage_details
 from download_errors import DownloadError, TransientError, classify_download_error
+from reuse import reuse_metadata, reuse_output
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('DATA_DIR', ROOT / 'data'))
@@ -303,6 +304,9 @@ def run_process(args, directory, timeout, job_id):
             retire = False
             start = time.monotonic()
             security_check = 0
+            disk_check = 0
+            progress_check = 0
+            last_log_size = -1
             try:
                 while True:
                     if jobs[job_id].get('cancel_requested'):
@@ -330,16 +334,23 @@ def run_process(args, directory, timeout, job_id):
                         break
                     if time.monotonic() - start > timeout:
                         raise TransientError('Bağlantı zaman aşımına uğradı. Yeniden deneyebilirsin.')
-                    if sum(p.stat().st_size for p in directory.iterdir() if p.is_file()) > 2 * MAX_BYTES + 32 * 1024 * 1024:
-                        raise ValueError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
-                    if logfile.stat().st_size > 8 * 1024 * 1024:
-                        raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
-                    if jobs[job_id]['status'] == 'downloading':
+                    now = time.monotonic()
+                    if now >= disk_check:
+                        if sum(p.stat().st_size for p in directory.iterdir() if p.is_file()) > 2 * MAX_BYTES + 32 * 1024 * 1024:
+                            raise ValueError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+                        if logfile.stat().st_size > 8 * 1024 * 1024:
+                            raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
+                        disk_check = now + 0.5
+                    log_size = logfile.stat().st_size if now >= progress_check else last_log_size
+                    if jobs[job_id]['status'] == 'downloading' and now >= progress_check and log_size != last_log_size:
                         with logfile.open('rb') as stream:
-                            stream.seek(max(0, logfile.stat().st_size - 3000))
+                            stream.seek(max(0, log_size - 3000))
                             tail = stream.read().decode('utf-8', 'replace')
                         with lock:
                             update_progress(jobs[job_id], tail)
+                    if now >= progress_check:
+                        last_log_size = log_size
+                        progress_check = now + 0.3
                     if persistent:
                         try:
                             select.select([proc.stdout], [], [], 0.1)
@@ -402,8 +413,12 @@ def process(job_id, action):
         inspect_options = ['--dump-single-json', '--skip-download']
         if photo_mode:inspect_options.append('--ignore-no-formats-error')
         gallery_used=False
+        with lock:
+            cached_metadata = reuse_metadata(job, jobs, DATA, job_expired)
         try:
-            text = run_process(args[:-2] + inspect_options + args[-2:], directory, 100, job_id)
+            text = cached_metadata if cached_metadata is not None else run_process(args[:-2] + inspect_options + args[-2:], directory, 100, job_id)
+            if cached_metadata is not None:
+                job['timings']['metadata_cache_hit'] = True
         except TransientError:
             raise
         except ValueError as error:
@@ -448,7 +463,8 @@ def process(job_id, action):
             raise ValueError('En fazla 30 dakikalık, canlı yayın olmayan bir video seç.')
         # Keep extraction results private to this job and reuse the signed media URLs.
         metadata = directory / 'source.info.json'
-        metadata.write_text(json.dumps(info), encoding='utf-8')
+        if cached_metadata is None:
+            metadata.write_text(json.dumps(info), encoding='utf-8')
         metadata.chmod(0o600)
         formats = info.get('formats') or []
         heights = sorted({int(f['height']) for f in formats if f.get('height') and f.get('vcodec') != 'none'})
@@ -484,9 +500,19 @@ def process(job_id, action):
         with lock:
             job.update(status='downloading',phase='download')
             state.save(job)
+            cached_output = reuse_output(job, jobs, DATA, job_expired, extension, TTL)
+            if cached_output:
+                check_job_access(job)
+                job['timings'].update(output_cache_hit=True, total=round(time.monotonic()-job['_started'],3))
+                job.update(status='complete',phase='complete',progress=100,updated=time.time(),**cached_output)
+                if NGINX_ACCEL:
+                    subprocess.run(['/usr/bin/setfacl','-m','u:nginx:--x',str(directory)],check=True,timeout=10)
+                state.save(job)
+                accounts.finish_job(job_id,'complete',job)
+                return
         height = job['quality']
         args = command(job['url'])
-        options = output_options(directory,height,job.get('mode','video'),DOWNLOAD_RATE)
+        options = output_options(directory,height,job.get('mode','video'),DOWNLOAD_RATE,job.get('platform'))
         metadata = directory / 'source.info.json'
         reuse = metadata.is_file() and time.time() - metadata.stat().st_mtime < 300
         if job.get('ios_compatible') and height == 'best' and reuse:
@@ -516,7 +542,7 @@ def process(job_id, action):
                 raise
             job['timings']['refreshed_source'] = True
             # A refreshed extraction can change IDs and available resolutions.
-            options = output_options(directory,height,job.get('mode','video'),DOWNLOAD_RATE)
+            options = output_options(directory,height,job.get('mode','video'),DOWNLOAD_RATE,job.get('platform'))
             run_process(args[:-2] + options + args[-2:], directory, 900, job_id)
         job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
         file = directory / ('video.'+extension(job))
@@ -596,9 +622,9 @@ def prepare_audio_preview(job_id):
         with lock:job.update(preview_status='error',preview_error='Ses örneği hazırlanamadı. Tekrar deneyebilir veya MP3 indirebilirsin.')
 
 
-def worker():
+def worker(inspect_only=False):
     while True:
-        job_id, action = work.get()
+        job_id, action = work.get_inspection() if inspect_only else work.get()
         try:
             with lock:
                 job=jobs[job_id]
@@ -1449,5 +1475,7 @@ worker_thread=threading.Thread(target=worker, daemon=True)
 worker_thread.start()
 worker_thread_2=threading.Thread(target=worker, daemon=True)
 worker_thread_2.start()
+inspection_thread=threading.Thread(target=worker, kwargs={'inspect_only':True}, daemon=True)
+inspection_thread.start()
 threading.Thread(target=cleaner, daemon=True).start()
 

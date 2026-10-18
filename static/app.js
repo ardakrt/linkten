@@ -27,10 +27,33 @@ async function resumeSharedDownload(){
   if(!supportedLink(url)){message('Paylaşılan video bağlantısı desteklenmiyor.');return;}
   $('url').value=url;await start({automaticBest:true});
 }
+// A short-lived account snapshot serves both the current card and the queue.
+// Mutations and authentication changes invalidate it; nothing is stored offline.
+let statusSnapshot=null,statusFlight=null,statusEpoch=0,statusRenderVersion=0;
+function invalidateStatus(){statusEpoch++;statusSnapshot=null;statusFlight=null;}
+async function jobSnapshot(){
+  if(statusSnapshot&&performance.now()-statusSnapshot.at<650)return statusSnapshot.data;
+  if(statusFlight)return statusFlight;
+  const epoch=statusEpoch;
+  const flight=rawApi('jobs').then(data=>{if(epoch===statusEpoch)statusSnapshot={at:performance.now(),data};return data;});
+  statusFlight=flight;
+  try{return await flight;}finally{if(statusFlight===flight)statusFlight=null;}
+}
 async function api(path, body) {
+  if(body!==undefined)invalidateStatus();
+  if(body===undefined&&(path==='jobs'||/^jobs\/[a-f0-9]{32}$/.test(path))){
+    const result=await jobSnapshot();
+    if(path==='jobs')return result;
+    const job=result.items.find(item=>item.id===path.slice(5));
+    if(job)return job;
+  }
+  if(body!==undefined){try{return await rawApi(path,body);}finally{invalidateStatus();}}
+  return rawApi(path,body);
+}
+async function rawApi(path, body) {
   const response = await fetch('api/' + path, {method:body === undefined ? 'GET' : 'POST',headers:body === undefined ? {} : {'Content-Type':'application/json'},body:body === undefined ? undefined : JSON.stringify(body)});
   const result = await response.json();
-  if (!response.ok) { if(response.status === 401 && path !== 'login') showAuth(false); const error=new Error(result.error || 'İşlem tamamlanamadı. Tekrar dene.');error.status=response.status;throw error; }
+  if (!response.ok) { if(response.status === 401 && path !== 'login'){invalidateStatus();showAuth(false);} const error=new Error(result.error || 'İşlem tamamlanamadı. Tekrar dene.');error.status=response.status;throw error; }
   return result;
 }
 function message(text='') { $('message').textContent=text; $('message').hidden=!text; }
@@ -54,6 +77,7 @@ function setActive(value) {
 }
 function reset() { clearFilePreview(); selectedQuality=null; stopAllAudioPreviews();generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false); $('qualitySettings').hidden=true; $('result').hidden=true;$('retryButton').hidden=true;announce(''); }
 function showAuth(authenticated) {
+  invalidateStatus();
   closeAccountMenu();$('accountMenuToggle').hidden=!authenticated;
   authVersion++;
   document.body.classList.toggle('authenticated', authenticated);
@@ -202,8 +226,10 @@ function transferDetails(job){
 }
 async function poll(token){
   if(token!==generation||!jobId)return;
+  clearTimeout(timer);
+  const renderVersion=++statusRenderVersion;
   try {
-    const job=await api('jobs/'+jobId); if(token!==generation)return;
+    const job=await api('jobs/'+jobId); if(token!==generation||renderVersion!==statusRenderVersion)return;
     currentJob=job;
     $('retryButton').hidden=!['error','cancelled'].includes(job.status);
     $('transferDetails').textContent=transferDetails(job);
@@ -233,9 +259,16 @@ async function poll(token){
       $('statusText').textContent=job.status==='cancelling'?'İptal ediliyor…':job.status==='queued'?'Sırada bekliyor…':job.status==='inspecting'?'Video bilgileri alınıyor…':'Video hazırlanıyor…';
       setProgress(job.status==='downloading'?job.progress:null);
     }
-    timer=setTimeout(()=>poll(token),job.status==='inspecting'?220:350);
-  }catch(e){if(token===generation){message(e.message);setActive(false);$('busy').hidden=true;}}
+    timer=setTimeout(()=>poll(token),document.hidden?5000:job.status==='inspecting'?750:1000);
+  }catch(e){if(token===generation&&renderVersion===statusRenderVersion){message(e.message);setActive(false);$('busy').hidden=true;}}
 }
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&document.body.classList.contains('authenticated')){
+    invalidateStatus();
+    if(active&&jobId)poll(generation);
+    restoreQueue(false);
+  }
+});
 $('thumbnail').addEventListener('error',()=>{$('thumbnail').hidden=true;});
 api('session').then(result=>showAuth(result.authenticated)).catch(()=>{showAuth(false);message(navigator.onLine?'Panele erişilemiyor. Sayfayı yenile.':'Giriş yapmak için internet bağlantısı gerekiyor.');});
 $('cancelButton').addEventListener('click',async()=>{
