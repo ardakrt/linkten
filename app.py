@@ -74,6 +74,9 @@ HOSTS = {'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com',
          'x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com',
          'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com',
          'instagram.com', 'www.instagram.com'}
+_REAL_GETADDRINFO = socket.getaddrinfo
+_host_dns_cache = {}
+_host_dns_lock = threading.Lock()
 
 
 def validate_url(value):
@@ -101,9 +104,15 @@ def validate_url(value):
             re.fullmatch(r'/@[^/]+/(?:video|photo)/\d+|/t/[A-Za-z0-9_-]+', path))
     if not valid:
         raise ValueError('Profil veya yönlendirme yerine tek bir videonun bağlantısını kullan.')
-    addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-    if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
-        raise ValueError('Bu bağlantıya erişilemiyor.')
+    use_cache = socket.getaddrinfo is _REAL_GETADDRINFO
+    now = time.monotonic()
+    if not (use_cache and _host_dns_cache.get(host, 0.0) > now):
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
+            raise ValueError('Bu bağlantıya erişilemiyor.')
+        if use_cache:
+            with _host_dns_lock:
+                _host_dns_cache[host] = now + 60.0
     return value.strip(), platform
 
 
@@ -138,6 +147,23 @@ def stop_extractor():
         for stream in (extractor_worker.stdin, extractor_worker.stdout):
             stream.close()
         extractor_worker = None
+
+
+def warm_extractor():
+    global extractor_worker
+    if not YTDLP_WORKER_PYTHON or not Path(YTDLP_WORKER_PYTHON).is_file():
+        return
+    if not extractor_lock.acquire(blocking=False):
+        return
+    try:
+        if extractor_worker is None or extractor_worker.poll() is not None:
+            stop_extractor()
+            extractor_worker = subprocess.Popen(
+                [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                start_new_session=True)
+    finally:
+        extractor_lock.release()
 
 
 def warp_exit_ip(proxy_host, proxy_port):
@@ -314,7 +340,13 @@ def run_process(args, directory, timeout, job_id):
                             tail = stream.read().decode('utf-8', 'replace')
                         with lock:
                             update_progress(jobs[job_id], tail)
-                    time.sleep(0.1)
+                    if persistent:
+                        try:
+                            select.select([proc.stdout], [], [], 0.1)
+                        except (OSError, ValueError, TypeError):
+                            time.sleep(0.1)
+                    else:
+                        time.sleep(0.1)
             finally:
                 if persistent:
                     if primary_persistent:
@@ -338,6 +370,8 @@ def run_process(args, directory, timeout, job_id):
         finally:
             if primary_persistent:
                 extractor_lock.release()
+                if retire:
+                    threading.Thread(target=warm_extractor, daemon=True).start()
     text = logfile.read_text(errors='replace')
     if returncode:
         details = next((line for line in reversed(text.splitlines()) if 'ERROR:' in line), 'Downloader failed')
@@ -393,6 +427,12 @@ def process(job_id, action):
                 state.save(job)
             items = prepare_images(images,directory,args,FFMPEG,
                 lambda argv:run_process(argv,directory,180,job_id))
+            if NGINX_ACCEL and items:
+                subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:--x', str(directory)],
+                               check=True, timeout=10)
+                subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:r--'] +
+                               [str(directory / f"photo-{i['index']}.jpg") for i in items],
+                               check=True, timeout=10)
             with lock:
                 check_job_access(job)
                 job['timings']['total'] = round(time.monotonic()-job['_started'],3)
@@ -492,11 +532,12 @@ def process(job_id, action):
                 raise SizeLimitError('iPhone için hazırlanan video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
         with lock:
             job.update(phase='verify',progress=max(98,job.get('progress',0)),speed=None,eta=None)
-        probe = subprocess.run([str(Path(FFMPEG) / 'ffprobe'), '-v', 'error', '-show_entries',
-                                'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
-                               capture_output=True, text=True, timeout=15, check=True)
-        if float(probe.stdout.strip()) > 1800:
-            raise ValueError('En fazla 30 dakikalık bir video seç.')
+        if not (0 < (job.get('duration') or 0) <= 1800) or job.get('iphone_transcoded'):
+            probe = subprocess.run([str(Path(FFMPEG) / 'ffprobe'), '-v', 'error', '-show_entries',
+                                    'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
+                                   capture_output=True, text=True, timeout=15, check=True)
+            if float(probe.stdout.strip()) > 1800:
+                raise ValueError('En fazla 30 dakikalık bir video seç.')
         if NGINX_ACCEL:
             # Grant traversal and read access only to the finished video.
             subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:--x', str(directory)],
@@ -1327,8 +1368,16 @@ def shortcut_image(job_id,index):
             # Keep the existing authenticated JPEG download unchanged.
             return jsonify(content_base64=base64.b64encode(target.read_bytes()).decode('ascii'),
                            filename='AKIS-'+str(index+1)+'.jpg',mime_type='image/jpeg')
+        filename = 'AKIS-' + str(index + 1) + '.jpg'
+        if NGINX_ACCEL:
+            return Response(headers={
+                'X-Accel-Redirect': f'/_video_files/{job_id}/photo-{index}.jpg',
+                'Content-Type': 'image/jpeg',
+                'Content-Disposition': f'{"inline" if inline else "attachment"}; filename="{filename}"',
+                'Cache-Control': 'private, no-store',
+            })
         response=send_file(target,mimetype='image/jpeg',as_attachment=not inline,
-            download_name='AKIS-'+str(index+1)+'.jpg',conditional=True)
+            download_name=filename,conditional=True)
         response.headers['Cache-Control']='private, no-store'
         return response
 
@@ -1390,6 +1439,7 @@ def restore_jobs():
 
 
 restore_jobs()
+threading.Thread(target=warm_extractor, daemon=True).start()
 worker_thread=threading.Thread(target=worker, daemon=True)
 worker_thread.start()
 worker_thread_2=threading.Thread(target=worker, daemon=True)
