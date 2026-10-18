@@ -157,7 +157,7 @@ $('url').addEventListener('input',()=>{
     reset();message();updateDetectedPlatform();arrangeQueue();
     return;
   }
-  if(supportedLink(value))inputTimer=setTimeout(start,400);
+  if(supportedLink(value))inputTimer=setTimeout(start,150);
 });
 $('linkForm').addEventListener('submit',event=>{event.preventDefault();clearTimeout(inputTimer);start();});
 $('pasteButton').addEventListener('click',async()=>{
@@ -169,6 +169,7 @@ $('pasteButton').addEventListener('click',async()=>{
     if(!text){message('Panoda bir bağlantı yok. Önce video bağlantısını kopyala.');$('url').focus();return;}
     $('url').value=text;$('url').focus();
     $('url').dispatchEvent(new Event('input',{bubbles:true}));
+    if(supportedLink(text)){clearTimeout(inputTimer);start();}
   }catch{
     if(!$('panel').hidden){message('Panoya erişilemedi. Bağlantı alanına basılı tutarak veya Ctrl+V ile yapıştırabilirsin.');$('url').focus();}
   }finally{button.disabled=false;}
@@ -232,7 +233,7 @@ async function poll(token){
       $('statusText').textContent=job.status==='cancelling'?'İptal ediliyor…':job.status==='queued'?'Sırada bekliyor…':job.status==='inspecting'?'Video bilgileri alınıyor…':'Video hazırlanıyor…';
       setProgress(job.status==='downloading'?job.progress:null);
     }
-    timer=setTimeout(()=>poll(token),650);
+    timer=setTimeout(()=>poll(token),job.status==='inspecting'?220:350);
   }catch(e){if(token===generation){message(e.message);setActive(false);$('busy').hidden=true;}}
 }
 $('thumbnail').addEventListener('error',()=>{$('thumbnail').hidden=true;});

@@ -48,9 +48,10 @@ DENO = os.environ.get('DENO', '/opt/video-downloader/bin/deno')
 YOUTUBE_COOKIES = Path(os.environ.get('YOUTUBE_COOKIES_FILE', '/var/lib/video-downloader/youtube-cookies.txt'))
 YOUTUBE_PROXY = os.environ.get('YOUTUBE_PROXY', '').strip()
 NGINX_ACCEL = os.environ.get('NGINX_ACCEL', '0') == '1'
-DOWNLOAD_RATE = os.environ.get('DOWNLOAD_RATE', '16M')
+DOWNLOAD_RATE = os.environ.get('DOWNLOAD_RATE', '64M')
 YTDLP_WORKER_PYTHON = os.environ.get('YTDLP_WORKER_PYTHON', '')
 extractor_worker = None
+extractor_lock = threading.Lock()
 jobs = {}
 lock = threading.RLock()
 state = JobState(DATA / 'jobs.sqlite3')
@@ -203,7 +204,13 @@ def owner_bytes(owner):
     total=0
     for job in jobs.values():
         if job['owner']!=owner:continue
-        for path in (DATA/job['id']).rglob('*'):
+        job_dir = DATA / job['id']
+        if job.get('status')=='complete' and isinstance(job.get('size'),int) and job['size']>0 and job_dir.is_dir():
+            total += job['size']
+            continue
+        if not job_dir.is_dir():
+            continue
+        for path in job_dir.rglob('*'):
             try:
                 if path.is_file():total+=path.stat().st_size
             except FileNotFoundError:
@@ -244,72 +251,93 @@ def run_process(args, directory, timeout, job_id):
     global extractor_worker
     logfile = directory / 'process.log'
     persistent = bool(YTDLP_WORKER_PYTHON) and args[0] == YTDLP
+    primary_persistent = persistent and extractor_lock.acquire(blocking=False)
     with logfile.open('wb') as out:
-        if persistent:
-            if extractor_worker is None or extractor_worker.poll() is not None:
-                stop_extractor()
-                extractor_worker = subprocess.Popen(
-                    [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    start_new_session=True)
-            proc = extractor_worker
-            proc.stdin.write((json.dumps(dict(args=args[1:], log=str(logfile))) + '\n').encode())
-            proc.stdin.flush()
-        else:
-            proc = subprocess.Popen(args, stdout=out, stderr=subprocess.STDOUT,
-                                    cwd=directory, start_new_session=True)
-        returncode = None
-        retire = False
-        start = time.monotonic()
-        security_check = 0
         try:
-            while True:
-                if jobs[job_id].get('cancel_requested'):
-                    raise Cancelled()
-                if time.monotonic() >= security_check:
-                    check_job_access(jobs[job_id])
-                    with lock:
-                        if owner_bytes(jobs[job_id]['owner'])>MEMBER_DISK_BYTES:
-                            raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
-                    if directory.name=='preview' and sum(p.stat().st_size for p in directory.glob('*') if p.is_file())>10*1024*1024:
-                        raise ValueError('Ses örneği için kaynak dosya çok büyük.')
-                    security_check=time.monotonic()+1
-                if persistent and select.select([proc.stdout], [], [], 0)[0]:
-                    reply = proc.stdout.readline()
-                    if not reply:
-                        raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
-                    response = json.loads(reply)
-                    returncode = response['returncode']
-                    retire = response.get('retire', False)
-                    break
-                if proc.poll() is not None:
-                    if persistent:
-                        raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
-                    returncode = proc.returncode
-                    break
-                if time.monotonic() - start > timeout:
-                    raise TransientError('Bağlantı zaman aşımına uğradı. Yeniden deneyebilirsin.')
-                if sum(p.stat().st_size for p in directory.iterdir() if p.is_file()) > 2 * MAX_BYTES + 32 * 1024 * 1024:
-                    raise ValueError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
-                if logfile.stat().st_size > 8 * 1024 * 1024:
-                    raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
-                if jobs[job_id]['status'] == 'downloading':
-                    with logfile.open('rb') as stream:
-                        stream.seek(max(0, logfile.stat().st_size - 3000))
-                        tail = stream.read().decode('utf-8', 'replace')
-                    with lock:
-                        update_progress(jobs[job_id], tail)
-                time.sleep(0.2)
-        finally:
             if persistent:
-                if returncode is None or retire:
-                    stop_extractor()
+                if primary_persistent:
+                    if extractor_worker is None or extractor_worker.poll() is not None:
+                        stop_extractor()
+                        extractor_worker = subprocess.Popen(
+                            [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+                    proc = extractor_worker
+                else:
+                    proc = subprocess.Popen(
+                        [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                        start_new_session=True)
+                proc.stdin.write((json.dumps(dict(args=args[1:], log=str(logfile))) + '\n').encode())
+                proc.stdin.flush()
             else:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                proc.wait()
+                proc = subprocess.Popen(args, stdout=out, stderr=subprocess.STDOUT,
+                                        cwd=directory, start_new_session=True)
+            returncode = None
+            retire = False
+            start = time.monotonic()
+            security_check = 0
+            try:
+                while True:
+                    if jobs[job_id].get('cancel_requested'):
+                        raise Cancelled()
+                    if time.monotonic() >= security_check:
+                        check_job_access(jobs[job_id])
+                        with lock:
+                            if owner_bytes(jobs[job_id]['owner'])>MEMBER_DISK_BYTES:
+                                raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
+                        if directory.name=='preview' and sum(p.stat().st_size for p in directory.glob('*') if p.is_file())>10*1024*1024:
+                            raise ValueError('Ses örneği için kaynak dosya çok büyük.')
+                        security_check=time.monotonic()+1
+                    if persistent and select.select([proc.stdout], [], [], 0)[0]:
+                        reply = proc.stdout.readline()
+                        if not reply:
+                            raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
+                        response = json.loads(reply)
+                        returncode = response['returncode']
+                        retire = response.get('retire', False)
+                        break
+                    if proc.poll() is not None:
+                        if persistent:
+                            raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
+                        returncode = proc.returncode
+                        break
+                    if time.monotonic() - start > timeout:
+                        raise TransientError('Bağlantı zaman aşımına uğradı. Yeniden deneyebilirsin.')
+                    if sum(p.stat().st_size for p in directory.iterdir() if p.is_file()) > 2 * MAX_BYTES + 32 * 1024 * 1024:
+                        raise ValueError('Video 500 MB sınırını aşıyor. Daha düşük kalite seç.')
+                    if logfile.stat().st_size > 8 * 1024 * 1024:
+                        raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
+                    if jobs[job_id]['status'] == 'downloading':
+                        with logfile.open('rb') as stream:
+                            stream.seek(max(0, logfile.stat().st_size - 3000))
+                            tail = stream.read().decode('utf-8', 'replace')
+                        with lock:
+                            update_progress(jobs[job_id], tail)
+                    time.sleep(0.1)
+            finally:
+                if persistent:
+                    if primary_persistent:
+                        if returncode is None or retire:
+                            stop_extractor()
+                    else:
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        proc.wait()
+                        for stream in (proc.stdin, proc.stdout):
+                            if stream:
+                                stream.close()
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.wait()
+        finally:
+            if primary_persistent:
+                extractor_lock.release()
     text = logfile.read_text(errors='replace')
     if returncode:
         details = next((line for line in reversed(text.splitlines()) if 'ERROR:' in line), 'Downloader failed')
@@ -889,6 +917,21 @@ def enqueue_inspection(body):
                     return jsonify(id=previous['id'], cached=True), 202
                 if previous['status'] in ACTIVE:
                     return jsonify(id=previous['id'], reused=True), 202
+        else:
+            select_opt = bool(getattr(g, 'shortcut_request', False) and body.get('select_quality') is True)
+            for previous in owned:
+                if (previous.get('_cache_key') != key or
+                        previous.get('status') != 'ready' or
+                        previous.get('auto_prepare') or
+                        bool(previous.get('include_photos')) != include_photos or
+                        bool(previous.get('select_quality')) != select_opt or
+                        job_expired(previous)):
+                    continue
+                meta_path = DATA / previous['id'] / 'source.info.json'
+                if meta_path.is_file() and time.time() - meta_path.stat().st_mtime < 300:
+                    previous['cache_hits'] = previous.get('cache_hits', 0) + 1
+                    state.save(previous)
+                    return jsonify(id=previous['id'], cached=True), 202
         if len(owned) >= 24 or len(jobs) >= 96 or work.full():
             return jsonify(error='İşlem sınırına ulaşıldı. Daha sonra tekrar dene.'), 429
         try:admit_work(session['owner'])
@@ -1349,4 +1392,7 @@ def restore_jobs():
 restore_jobs()
 worker_thread=threading.Thread(target=worker, daemon=True)
 worker_thread.start()
+worker_thread_2=threading.Thread(target=worker, daemon=True)
+worker_thread_2.start()
 threading.Thread(target=cleaner, daemon=True).start()
+
