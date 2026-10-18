@@ -64,4 +64,19 @@ class IOSMediaTests(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(),b'original')
         self.assertFalse(self.file.with_name('iphone-ready.mp4').exists())
 
+    def test_fixed_height_prefers_same_resolution_h264(self):
+        from ios_media import native_format_for_height
+        formats=[dict(format_id='140',ext='m4a',vcodec='none',acodec='mp4a.40.2'),
+                 dict(format_id='251',ext='webm',vcodec='none',acodec='opus'),
+                 dict(format_id='136',ext='mp4',height=720,vcodec='avc1.64001F',acodec='none'),
+                 dict(format_id='398',ext='mp4',height=720,vcodec='av01.0.05M.08',acodec='none'),
+                 dict(format_id='137',ext='mp4',height=1080,vcodec='avc1.640028',acodec='none'),
+                 dict(format_id='399',ext='mp4',height=1080,vcodec='av01.0.08M.08',acodec='none')]
+        self.assertEqual(native_format_for_height(dict(formats=formats),1080),'137+140')
+        self.assertEqual(native_format_for_height(dict(formats=formats),900),'136+140')
+        # No H264 at the best available height: keep the original selection (transcode path).
+        vp9=[f for f in formats if f['format_id']!='137']
+        self.assertIsNone(native_format_for_height(dict(formats=vp9),1080))
+        self.assertIsNone(native_format_for_height(dict(formats=formats),'best'))
+
 if __name__=='__main__':unittest.main()

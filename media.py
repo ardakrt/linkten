@@ -42,9 +42,9 @@ def output_options(directory,quality,mode,rate):
     common=['--newline','--progress','--progress-template',template,'--no-colors','--limit-rate',rate,
             '--concurrent-fragments','10','--buffer-size','64K','--http-chunk-size','10M']
     if mode=='audio':
-        return common+['-f','ba/b','-x','--audio-format','mp3','--audio-quality',str(quality)+'K',
+        return common+['-f','ba[ext=m4a]/ba/b','-x','--audio-format','mp3','--audio-quality',str(quality)+'K',
                        '--postprocessor-args','ExtractAudio+ffmpeg:-threads 2','-o',str(directory/'video.%(ext)s')]
     fmt=('bv*+ba/b' if quality=='best' else f'bv*[height<={quality}][ext=mp4]+ba[ext=m4a]/b[height<={quality}][ext=mp4]/bv*[height<={quality}]+ba/b[height<={quality}]/b')
     return common+['-f',fmt,'--merge-output-format','mp4','--remux-video','mp4',
-                   '--postprocessor-args','Merger+ffmpeg:-threads 2 -movflags +faststart','-o',str(directory/'video.%(ext)s')]
+                   '--postprocessor-args','Merger+ffmpeg:-threads 2','-o',str(directory/'video.%(ext)s')]
 

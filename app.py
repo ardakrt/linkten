@@ -24,7 +24,7 @@ from media import AUDIO_RATES, estimate_sizes, extension, output_options, shortc
 from download_settings import settings as download_settings
 from job_state import JobState, JobQueue
 from progress_info import update_progress
-from ios_media import native_format, prepare_photos
+from ios_media import native_format, native_format_for_height, prepare_photos
 from instagram_photos import photo_entries, prepare_images
 from shortcut_details import best_source_size, quality_options, resolve_quality, alternatives, stage_details
 from download_errors import DownloadError, TransientError, classify_download_error
@@ -501,6 +501,11 @@ def process(job_id, action):
             known_bytes=sum(f.get('filesize') or 0 for f in selected)
             if known_bytes > MAX_BYTES:
                 raise SizeLimitError('Seçilen kalite 500 MB sınırını aşıyor. Daha düşük bir kalite seç.')
+        elif job.get('ios_compatible') and isinstance(height, int) and job.get('mode','video')=='video' and reuse:
+            # Same resolution in H264 avoids a CPU-bound libx264 transcode on 2 ARM cores.
+            preferred = native_format_for_height(json.loads(metadata.read_text(encoding='utf-8')), height)
+            if preferred:
+                options[options.index('-f')+1] = preferred + '/' + options[options.index('-f')+1]
         source = ['--load-info-json', str(metadata)] if reuse else args[-2:]
         try:
             run_process(args[:-2] + options + source, directory, 900, job_id)
