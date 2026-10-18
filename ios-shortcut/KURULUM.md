@@ -1,8 +1,18 @@
 # AKIŞ ile İndir — iPhone kestirmesi
 
-Son güncelleme: 17 Ekim 2026.
+Son güncelleme: 18 Ekim 2026.
 
-## Güncel sürüm: v12 — tek başarı bildirimi, TikTok ve X fotoğrafları
+## Güncel sürüm: v13 — tekrar kodlamadan Fotoğraflar'a kayıt
+
+[İmzalı AKIŞ v13 dosyasını indir](https://video.ardakaratas.com.tr/indir/static/ios/AKIS-v13.shortcut). Önceki kestirmeyi bununla değiştir ve mevcut kişisel anahtarını ilk boş **Metin** alanına ekle. Anahtarını yeniden oluşturman gerekmez. Kurulu kestirme kendiliğinden güncellenmez.
+
+Sunucu iPhone için H.264/AAC MP4 hazırladığı için kestirmedeki ikinci **Medyayı Kodla** adımı kaldırıldı. Dosya `.mp4` olarak adlandırılıp doğrudan Fotoğraflar'a kaydedilir. Yerel ağ veya Fotoğraflar izin hatası başarı bildiriminden önce kestirmeyi durdurur; kayıt eyleminin boş dönebilen çıktısı hata sayılmaz. Fotoğraf albümü akışı korunur. Durum sorgusu 2 yerine 1 saniye aralıkla yapılır; 600 sorguyla yaklaşık 10 dakikalık bekleme bütçesi korunur. Boyut uyarısı güncel 2 GB sınırını gösterir.
+
+Instagram'ın dönüştürülmesi gereken videolarında H.264 `veryfast` profili kullanılır; diğer platformların profili değişmez. CRF 18, kaynak çözünürlük ve kare hızı korunur, AAC ses tekrar kodlanmaz. Bu profil CPU'da biraz daha uzun sürebilir fakat telefona gönderilen dosyayı küçültür; tüm bağlantılarda toplam süreyi azaltma garantisi değildir.
+
+Gönderilen `Deo4Nxut8CK` videosunda 1080×1920, 30 fps, 480 kare ve 16,047 saniye doğrulandı. Eski iPhone dosyası 6.167.143, yenisi 1.500.686 bayt (%75,7 daha küçük). Kontrollü kodlama karşılaştırması ultrafast 5,03 s / veryfast 6,20 s; canlı yeni iPhone hazırlığı metadata önbelleğiyle 7,36 s sürdü. Bu süre telefon aktarımı ve Fotoğraflar kaydını içermez. Aynı çözünürlükte hazır H.264 bulunmadı; mevcut 720p kopyaya sessizce düşürülmedi. Derlenmiş kestirmede 41 senaryo geçti. İmzalı dosyanın eylemleri boş anahtarlı kaynakla eşleşti; fiziksel iPhone testi henüz yapılmadı. Canlı ölçümler: `artifacts/instagram58-live-proof.json`. Geri dönüş yedeği: `/home/opc/akis-instagram58/release/before`.
+
+## Önceki sürüm: v12 — tek başarı bildirimi, TikTok ve X fotoğrafları
 
 18 Ekim sunucu güncellemesi — anlaşılır hata nedenleri: video ve fotoğraf indiricisi yanıtları ortak `download_errors.py` üzerinden sınıflandırılır. Özel/takipçilere açık içerik, kaldırılma bildirimi, oturum gereksinimi, bölge kısıtı, doğrulama/erişim engeli, istek sınırı, geçici ağ/sunucu sorunu, desteklenmeyen bağlantı ve belirsiz erişilemezlik ayrılır. Genel 404 veya “unavailable” yanıtı, kesin silinme olarak gösterilmez. Bilinmeyen neden açıkça belirtilir; ham platform hata metni kullanıcıya iletilmez.
 

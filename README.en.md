@@ -70,7 +70,7 @@ A mobile layout and a dedicated settings area. Manage file format, favorite qual
 
 **[Browser extension](eklenti/)** — Send the current tab's URL to Akış from Chromium-based browsers.
 
-**[iOS Shortcut](ios-shortcut/KURULUM.md)** — Access the download workflow from the iPhone share sheet. Setup instructions are in Turkish.
+**[iOS Shortcut](ios-shortcut/KURULUM.md)** — Choose a quality from the iPhone share sheet; the server's compatible MP4 is sent to Photos without another encoding step on the phone. Setup instructions are in Turkish.
 
 Clients connect to a running Akış server with an authorized account.
 

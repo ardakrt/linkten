@@ -179,8 +179,12 @@ class Runner:
                 assert get('WFEncodeMode') == 'Decode'
                 out = base64.b64decode(get('WFInput'),validate=True)
             elif name == 'setitemname':
-                assert get('WFInput') == b'MOCK JPEG' and re.fullmatch('AKIS-'+JOB+r'-[0-9]+\.jpg',get('WFName'))
-                out = ('named-jpeg', get('WFInput'))
+                if get('WFInput') == b'MOCK MP4':
+                    assert get('WFName') == 'AKIS-'+JOB+'.mp4'
+                    out = ('named-mp4', get('WFInput'))
+                else:
+                    assert get('WFInput') == b'MOCK JPEG' and re.fullmatch('AKIS-'+JOB+r'-[0-9]+\.jpg',get('WFName'))
+                    out = ('named-jpeg', get('WFInput'))
             elif name == 'detect.images':
                 assert get('WFInput') == ('named-jpeg', b'MOCK JPEG')
                 out = [] if self.invalid_image else [b'MOCK DECODED IMAGE']
@@ -188,7 +192,7 @@ class Runner:
                 assert isinstance(get('Input'),list)
                 out = len(get('Input'))
             elif name == 'savetocameraroll':
-                assert get('WFInput') in (b'MOCK MEDIA ASSET', [b'MOCK DECODED IMAGE'])
+                assert get('WFInput') in (('named-mp4', b'MOCK MP4'), [b'MOCK DECODED IMAGE'])
                 if self.photo_error: raise PermissionError('Simulated Photos denial')
                 self.events.append('saved')
                 out = None if self.save_empty else b'MOCK SAVED PHOTO'
@@ -197,7 +201,7 @@ class Runner:
                     assert self.events and all(e=='saved' for e in self.events); self.events.append('notified')
                 else:self.stage_notifications.append((get('WFNotificationActionTitle'),get('WFNotificationActionBody')))
             elif name == 'alert': self.alerts.append(get('WFAlertActionTitle'))
-            elif name == 'delay': assert get('WFDelayTime') == 2; self.delays += 1
+            elif name == 'delay': assert get('WFDelayTime') == 1; self.delays += 1
             elif name == 'exit': raise Halt()
             elif name != 'nothing': raise AssertionError(('Unhandled action', name))
             if 'UUID' in p: self.outputs[p['UUID']] = out
@@ -250,6 +254,14 @@ assert decoded['WFWorkflowActionIdentifier'] == PREFIX+'base64encode'
 assert decoded['WFWorkflowActionParameters']['WFEncodeMode'] == 'Decode'
 photo_save = next(a for a in ACTIONS if a['WFWorkflowActionIdentifier'] == PREFIX+'savetocameraroll')
 assert photo_save['WFWorkflowActionParameters']['WFInput']['Value']['OutputUUID'] == image_params['UUID']
+assert not any(a['WFWorkflowActionIdentifier'] == PREFIX+'encodemedia' for a in ACTIONS)
+video_save = [a for a in ACTIONS if a['WFWorkflowActionIdentifier'] == PREFIX+'savetocameraroll'][-1]
+video_named_uuid = video_save['WFWorkflowActionParameters']['WFInput']['Value']['OutputUUID']
+video_named = next(a for a in ACTIONS if a.get('WFWorkflowActionParameters',{}).get('UUID') == video_named_uuid)
+assert video_named['WFWorkflowActionIdentifier'] == PREFIX+'setitemname'
+video_download_uuid = video_named['WFWorkflowActionParameters']['WFInput']['Value']['OutputUUID']
+video_download = next(a for a in ACTIONS if a.get('WFWorkflowActionParameters',{}).get('UUID') == video_download_uuid)
+assert video_download['WFWorkflowActionIdentifier'] == PREFIX+'downloadurl'
 
 passed = []
 for name, kwargs, expected in [
@@ -279,7 +291,7 @@ for name, kwargs, expected in [
     ('JSON null error through all active stages', {'statuses': ({'status':'queued','error':None},{'status':'downloading','error':None},{'status':'complete','error':None})}, ['saved','notified']),
     ('creation with ID and null error', {'create':{'id':JOB,'error':None}}, ['saved','notified']),
     ('actual error status with null detail still reports failure', {'statuses':({'status':'error','error':None},)}, []),
-    ('empty native save output shows warning and suppresses success', {'save_empty':True}, ['saved']),
+    ('empty native save return does not imply failure', {'save_empty':True}, ['saved','notified']),
     ('Bearer prefix and whitespace normalized', {'key': '  Bearer '+TOKEN+'  '}, ['saved','notified']),
     ('skipped setup asks for key and continues', {'key':'', 'entered_key':TOKEN}, ['saved','notified']),
     ('creation JSON error', {'create': {'error': 'Denied'}}, []),
@@ -303,12 +315,11 @@ for name, kwargs, expected in [
     if 'notified' in expected:assert not r.alerts, name
     if name in ('single photo bypasses video encoding','photo album saves every image in order'):assert r.menus==0 and not r.download_posts
     if name == 'bounded polling timeout':
-        assert len(r.requests) == 301 and r.delays == 300
+        assert len(r.requests) == 601 and r.delays == 600
     if name in ('empty personal key','missing shared URL','unsupported URL'): assert not r.requests
     if name == 'skipped setup asks for key and continues': assert r.prompts == 1
     if name == 'normal complete, all three authenticated endpoints': assert r.prompts == 0
-    if name in ('single photo bypasses video encoding','photo album saves every image in order'):
-        assert r.encodes == 0
+    assert r.encodes == 0
     photo_urls=[url for method,url in r.requests if '/items/' in url]
     if photo_urls:
         assert photo_urls == [BASE+'/jobs/'+JOB+'/items/'+str(i)+'/file?encoding=base64' for i in range(len(photo_urls))], name

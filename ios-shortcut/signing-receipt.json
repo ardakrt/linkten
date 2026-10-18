@@ -3,15 +3,19 @@
     "content_type": "application/octet-stream",
     "filename": "AKIŞ ile İndir — Signed.shortcut",
     "format": "AEA1",
-    "input_sha256": "01083e762b12abc4f78dc94c9d666cff2562ffc3b63efdbbf077198d04821c4f",
-    "signed_sha256": "127a68d133031d36f3f7ff5ce8b8e88bf6459002970a27fe81cb8cb65ef7888e",
+    "input_sha256": "d46d5066943ee6b1aef99c3392a7c45808edaffbd65572876a064efc367b110f",
+    "signed_sha256": "8794ac9dadcbc429d2fe0c85a2ff8183e441c552719463bd7f4d46833bcf3d88",
     "signing_mode": "anyone",
-    "size": 35866
+    "size": 35650
   },
   "success": true,
   "provider": "https://sign.shortcuty.app/api/v1/sign?response=json",
   "workflow_actions_match_source": true,
   "metadata_normalization": {
+    "WFWorkflowTriggers": {
+      "before": [],
+      "after": null
+    },
     "WFWorkflowImportQuestions": {
       "before": null,
       "after": []
@@ -23,15 +27,11 @@
     "WFWorkflowName": {
       "before": "AKIŞ ile İndir",
       "after": null
-    },
-    "WFWorkflowTriggers": {
-      "before": [],
-      "after": null
     }
   },
   "embedded_key_signature_verified": true,
   "apple_trust_chain_verified": false,
   "physical_iphone_tested": false,
-  "certificate_subject": "C=US,O=Apple Inc.,CN=a2dc9769d7414319a23066777eac6360",
+  "certificate_subject": "C=US,O=Apple Inc.,CN=c6f04bb2e42f4ce29c4b1ec0a7b1ac0c",
   "certificate_issuer": "C=US,O=Apple Inc.,OU=Apple Certification Authority,CN=Apple System Integration CA 4"
 }

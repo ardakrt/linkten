@@ -52,7 +52,7 @@ if !validID {
 const jobURL = "{baseURL}/jobs/{jobID}"
 @qualityRequested = "no"
 
-repeat attempt for 300 {
+repeat attempt for 600 {
     const response = downloadURL(jobURL, {"Authorization": "Bearer {key}"})
     const state = getDictionary(response)
     const statusValue = getValue(state, "status")
@@ -106,7 +106,7 @@ repeat attempt for 300 {
             const downloadAcceptedValue = getValue(downloadResult, "accepted")
             @downloadAccepted = "{downloadAcceptedValue}"
             if needsQuality {
-                const suggestedQuality = chooseFromList(needsQuality, "Bu kalite 500 MB sınırını aşabilir. Daha düşük bir kalite seç.")
+                const suggestedQuality = chooseFromList(needsQuality, "Bu kalite 2 GB sınırını aşabilir. Daha düşük bir kalite seç.")
                 if !suggestedQuality { stop() }
                 const alternativeResponse = jsonRequest("{jobURL}/download", "POST", {"quality": "{suggestedQuality}", "quality_feedback": true}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
                 const alternativeResult = getDictionary(alternativeResponse)
@@ -170,12 +170,10 @@ repeat attempt for 300 {
             stop()
         }
         const movie = downloadURL("{jobURL}/file", {"Authorization": "Bearer {key}"})
-        const photosVideo = encodeVideo(movie)
-        const saved = savePhoto(photosVideo)
-        if !saved {
-            alert("Fotoğraflar kayıt adımı bir sonuç döndürmedi. Video kaydı doğrulanamadı. Kestirmeler'in Fotoğraflar iznini kontrol et.", "AKIŞ · Kayıt doğrulanamadı")
-            stop()
-        }
+        // Server already supplies H264/AAC MP4; preserve it without encoding twice.
+        const photosVideo = setName(movie, "AKIS-{jobID}.mp4")
+        // Photos errors stop execution. A missing optional return is not failure.
+        savePhoto(photosVideo)
         showNotification("Kaydedildi", "AKIŞ", true)
         stop()
     }
@@ -183,8 +181,8 @@ repeat attempt for 300 {
         alert("Sunucunun durum yanıtı geçersiz.\n\nİşlem: {jobID}", "AKIŞ · Geçersiz yanıt")
         stop()
     }
-    wait(2)
+    wait(1)
 }
 
-alert("300 durum sorgusunda tamamlanamadı. Sunucudaki işlem devam ediyor olabilir. AKIŞ hesabındaki işlemlerden daha sonra devam edebilirsin.\n\nİşlem: {jobID}\n\nBu sınır yaklaşık 10 dakika bekleme ve ağ isteklerinin süresidir; iOS kestirmeyi daha erken durdurabilir.", "AKIŞ · Bekleme sınırı")
+alert("600 durum sorgusunda tamamlanamadı. Sunucudaki işlem devam ediyor olabilir. AKIŞ hesabındaki işlemlerden daha sonra devam edebilirsin.\n\nİşlem: {jobID}\n\nBu sınır yaklaşık 10 dakika bekleme ve ağ isteklerinin süresidir; iOS kestirmeyi daha erken durdurabilir.", "AKIŞ · Bekleme sınırı")
 stop()
