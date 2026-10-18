@@ -3,7 +3,7 @@ let selectedQuality=null;
 function selectQuality(quality){
   if(active||!readyForSelection||!jobId)return;
   const bytes=quality==='best'?inspectedJob?.best_source_bytes:inspectedJob?.estimates?.[outputMode]?.[String(quality)];
-  if(bytes>500*1024*1024){message('Bu kalite için tahmini boyut 500 MB sınırını aşıyor. Daha düşük bir kalite seç.');return;}
+  if(bytes>2*1024**3){message('Bu kalite için tahmini boyut 2 GB sınırını aşıyor. Daha düşük bir kalite seç.');return;}
   selectedQuality=quality;
   for(const button of $('qualityOptions').children)button.setAttribute('aria-pressed','false');
   const index=(outputMode==='audio'?[320,192,128]:['best',...[...new Set((inspectedJob.qualities||[]).filter(v=>typeof v==='number'))].sort((a,b)=>b-a)]).indexOf(quality);
