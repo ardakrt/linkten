@@ -1,7 +1,7 @@
 {
   "structural_checks": "PASS",
-  "actions": 247,
-  "control_flow_groups": 30,
+  "actions": 241,
+  "control_flow_groups": 29,
   "mocked_workflow_scenarios": [
     "single photo bypasses video encoding",
     "photo album saves every image in order",
@@ -29,7 +29,7 @@
     "JSON null error through all active stages",
     "creation with ID and null error",
     "actual error status with null detail still reports failure",
-    "empty native save output shows warning and suppresses success",
+    "empty native save return does not imply failure",
     "Bearer prefix and whitespace normalized",
     "skipped setup asks for key and continues",
     "creation JSON error",

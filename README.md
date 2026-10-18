@@ -70,7 +70,7 @@ Mobil yerleşim ve ayrı bir ayarlar alanı. Dosya türünü, favori kaliteni, g
 
 **[Tarayıcı eklentisi](eklenti/)** — Chromium tabanlı tarayıcılarda açık sekmenin bağlantısını Akış'a gönderme.
 
-**[iOS Kestirmesi](ios-shortcut/KURULUM.md)** — iPhone paylaşım menüsünden indirme akışına erişim.
+**[iOS Kestirmesi](ios-shortcut/KURULUM.md)** — iPhone paylaşım menüsünden kalite seçip indir; sunucunun hazırladığı uyumlu MP4, telefonda tekrar kodlanmadan Fotoğraflar'a gönderilir.
 
 İstemciler çalışan bir Akış sunucusuna ve yetkili bir hesaba bağlanır.
 

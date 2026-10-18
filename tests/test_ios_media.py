@@ -41,6 +41,18 @@ class IOSMediaTests(unittest.TestCase):
         with patch('ios_media.inspect_streams',side_effect=[source,H264]):
             self.assertTrue(prepare_photos(self.file,'/tools',run))
 
+    def test_instagram_uses_compact_profile_without_lowering_resolution_or_fps(self):
+        def run(args):
+            self.assertEqual(args[args.index('-preset')+1], 'veryfast')
+            self.assertEqual(args[args.index('-crf')+1], '18')
+            self.assertEqual(args[args.index('-c:a')+1], 'copy')
+            self.assertNotIn('-vf', args)
+            self.assertNotIn('-s', args)
+            self.assertNotIn('-r', args)
+            Path(args[-1]).write_bytes(b'converted')
+        with patch('ios_media.inspect_streams',side_effect=[VP9,H264]):
+            self.assertTrue(prepare_photos(self.file,'/tools',run,platform='Instagram'))
+
     def test_video_without_audio_does_not_require_an_audio_stream(self):
         def run(args):
             self.assertIn('0:a:0?',args)
