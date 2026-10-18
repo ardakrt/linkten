@@ -105,6 +105,26 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual((directory/'source.info.json').stat().st_mode & 0o777, 0o600)
         self.assertIn('height<=720', calls[1][calls[1].index('-f')+1])
 
+    def test_repeat_link_keeps_quality_selection_and_reuses_verified_output(self):
+        source, _, source_dir = self.execute()
+        source['_cache_key'] = app.video_key(source['url'], 'YouTube')
+        key = 'f' * 32
+        target = dict(id=key, owner=source['owner'], url=source['url'], platform='YouTube',
+                      _cache_key=source['_cache_key'], status='queued', auto_prepare=False,
+                      requested_quality=None, timings={}, _started=time.monotonic())
+        app.jobs[key] = target
+        with patch.object(app, 'run_process') as runner:
+            app.process(key, 'inspect')
+            self.assertEqual(target['status'], 'ready')
+            self.assertTrue(target['timings']['metadata_cache_hit'])
+            target['quality'] = 720
+            app.process(key, 'download')
+            runner.assert_not_called()
+        self.assertEqual(target['status'], 'complete')
+        self.assertTrue(target['timings']['output_cache_hit'])
+        self.assertEqual(target['_expires_at'],source['_expires_at'])
+        self.assertTrue((app.DATA/key/'video.mp4').samefile(source_dir/'video.mp4'))
+
     def test_shortcut_menu_excludes_synthetic_resolutions(self):
         job,_,_=self.execute(select_quality=True)
         self.assertEqual(job['qualities'],['best',360,720,1080])

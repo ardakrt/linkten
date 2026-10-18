@@ -89,10 +89,10 @@ async function pollBatch(version){
   try{await syncQueue(version);if(version!==batchVersion)return;$('queueError').textContent='';}
   catch(e){if(version!==batchVersion)return;failed=true;$('queueError').textContent=e.message+' Liste yeniden yüklenecek.';}
   const hasActive=batchEntries.some(e=>['queued','inspecting','downloading','cancelling'].includes(e.job?.status));
-  if(version===batchVersion&&(hasActive||failed))batchTimer=setTimeout(()=>pollBatch(version),failed?2000:850);
+  if(version===batchVersion&&(hasActive||failed))batchTimer=setTimeout(()=>pollBatch(version),document.hidden?5000:failed?2000:1200);
   else batchTimer=null;
 }
-function restoreQueue(){clearTimeout(batchTimer);return pollBatch(++batchVersion);}
+function restoreQueue(fresh=true){clearTimeout(batchTimer);if(fresh)invalidateStatus();return pollBatch(++batchVersion);}
 $('cancelWaiting').addEventListener('click',async()=>{
   $('cancelWaiting').disabled=true;
   try{const result=await api('queue/cancel',{});announce(result.count+' bekleyen işlem iptal edildi.');await syncQueue(batchVersion);}

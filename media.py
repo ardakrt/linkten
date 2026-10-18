@@ -1,4 +1,5 @@
 """Media selection and explicit approximate-size estimates."""
+import os
 AUDIO_RATES=(128,192,320)
 
 
@@ -37,10 +38,20 @@ def estimate_sizes(info,qualities):
             result[str(height)]=round(value) if value else None
     return {'video':result,'audio':{str(rate):round(seconds*rate*1000/8) if seconds else None for rate in AUDIO_RATES}}
 
-def output_options(directory,quality,mode,rate):
+def transfer_profile(platform):
+    """Bounded, independently tunable profiles; preserve proven defaults until measured."""
+    key={'YouTube':'YOUTUBE','Instagram':'INSTAGRAM','TikTok':'TIKTOK','X':'X'}.get(platform,'DEFAULT')
+    def bounded(name, default, low, high):
+        try:return max(low,min(high,int(os.environ.get('DOWNLOAD_'+key+'_'+name,default))))
+        except ValueError:return default
+    return bounded('FRAGMENTS',10,1,16),bounded('CHUNK_MIB',10,1,10)
+
+
+def output_options(directory,quality,mode,rate,platform=None):
     template='download:AKIS_PROGRESS {"format":%(info.format_id)j,"progress":{"downloaded_bytes":%(progress.downloaded_bytes|0)s,"total_bytes":%(progress.total_bytes|0)s,"total_bytes_estimate":%(progress.total_bytes_estimate|0)s,"speed":%(progress.speed|0)s}}'
-    common=['--newline','--progress','--progress-template',template,'--no-colors','--limit-rate',rate,
-            '--concurrent-fragments','10','--buffer-size','64K','--http-chunk-size','10M']
+    fragments,chunk=transfer_profile(platform)
+    common=['--newline','--progress','--progress-delta','0.5','--progress-template',template,'--no-colors','--limit-rate',rate,
+            '--concurrent-fragments',str(fragments),'--buffer-size','64K','--http-chunk-size',str(chunk)+'M']
     if mode=='audio':
         return common+['-f','ba[ext=m4a]/ba/b','-x','--audio-format','mp3','--audio-quality',str(quality)+'K',
                        '--postprocessor-args','ExtractAudio+ffmpeg:-threads 2','-o',str(directory/'video.%(ext)s')]

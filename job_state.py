@@ -1,4 +1,4 @@
-"""Private snapshots and a single-worker queue, with owner-scoped ordering."""
+"""Private snapshots and a shared queue with a reserved metadata lane."""
 import json
 import os
 import queue
@@ -47,7 +47,8 @@ class JobState:
             return
         body = json.dumps({k: v for k, v in job.items() if k != '_started'})
         with self.db() as db:
-            db.execute('INSERT OR REPLACE INTO snapshots VALUES (?,?)', (job['id'], body))
+            db.execute('INSERT INTO snapshots VALUES (?,?) ON CONFLICT(id) DO UPDATE '
+                       'SET body=excluded.body WHERE snapshots.body!=excluded.body', (job['id'], body))
 
     def delete(self, key):
         with self.db() as db:
@@ -81,6 +82,27 @@ class JobQueue(queue.Queue):
         job.update(_action=action, _order=time.time_ns())
         self.state.save(job)
         super()._put(item)
+        self.not_empty.notify_all()
+
+    def get_inspection(self, timeout=None):
+        """Reserve capacity for interactive metadata; automatic downloads use normal workers."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        with self.not_empty:
+            while True:
+                candidates = [i for i, (key, action) in enumerate(self.queue)
+                              if action == 'inspect' and not self.jobs[key].get('auto_prepare')]
+                if candidates:
+                    index = next((i for i in candidates if self.jobs[self.queue[i][0]]['owner']
+                                  != self.last_owner), candidates[0])
+                    item = self.queue[index]
+                    del self.queue[index]
+                    self.last_owner = self.jobs[item[0]]['owner']
+                    self.not_full.notify()
+                    return item
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    raise queue.Empty
+                self.not_empty.wait(remaining)
 
     def pending(self):
         with self.mutex:
