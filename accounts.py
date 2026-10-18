@@ -1,7 +1,9 @@
 """SQLite accounts and revocable browser sessions for the video panel."""
 import hashlib
+import os
 import secrets
 import sqlite3
+import threading
 import time
 import re
 from contextlib import contextmanager
@@ -10,6 +12,10 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 COOKIE = 'video_auth'
 COOKIE_DAYS = 400
+
+
+def _search_fold(value):
+    return (value or '').casefold().replace('i\u0307', 'i').replace('ı', 'i')
 
 
 def email_address(value):
@@ -30,6 +36,10 @@ def password_value(value):
 class Accounts:
     def __init__(self, path):
         self.path = str(path)
+        self._lock = threading.RLock()
+        self._conn = None
+        self._auth_cache = {}
+        self._member_cache = {}
         self.dummy = generate_password_hash(secrets.token_urlsafe(32), method='pbkdf2:sha256:1000000')
         with self.db() as db:
             db.executescript('''
@@ -86,15 +96,38 @@ class Accounts:
 
     @contextmanager
     def db(self):
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        db.create_function('searchfold',1,lambda value:(value or '').casefold().replace('i\u0307','i').replace('ı','i'))
-        db.execute('PRAGMA foreign_keys=ON')
-        try:
-            with db:
-                yield db
-        finally:
-            db.close()
+        with self._lock:
+            if os.name != 'nt':
+                if self._conn is None:
+                    self._conn = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
+                    self._conn.row_factory = sqlite3.Row
+                    self._conn.create_function('searchfold', 1, _search_fold)
+                    self._conn.execute('PRAGMA journal_mode=WAL')
+                    self._conn.execute('PRAGMA synchronous=NORMAL')
+                    self._conn.execute('PRAGMA cache_size=-8000')
+                    self._conn.execute('PRAGMA foreign_keys=ON')
+                before = self._conn.total_changes
+                try:
+                    with self._conn:
+                        yield self._conn
+                finally:
+                    if self._conn.total_changes != before:
+                        self._auth_cache.clear()
+                        self._member_cache.clear()
+                return
+            db = sqlite3.connect(self.path, timeout=10)
+            db.row_factory = sqlite3.Row
+            db.create_function('searchfold', 1, _search_fold)
+            db.execute('PRAGMA foreign_keys=ON')
+            before = db.total_changes
+            try:
+                with db:
+                    yield db
+            finally:
+                if db.total_changes != before:
+                    self._auth_cache.clear()
+                    self._member_cache.clear()
+                db.close()
 
     def add_job(self,job_id,member_id,platform):
         with self.db() as db:
@@ -163,8 +196,15 @@ class Accounts:
             db.execute('DELETE FROM auth_limits WHERE key=?', (self.digest(operation+':'+identity),))
 
     def authorized(self, member_id):
-        with self.db() as db:
-            return db.execute('SELECT 1 FROM members WHERE id=? AND approved=1 AND video_access=1', (member_id,)).fetchone() is not None
+        now = time.time()
+        with self._lock:
+            cached = self._member_cache.get(member_id)
+            if cached is not None and cached[0] <= now < cached[0] + 5.0:
+                return cached[1]
+            with self.db() as db:
+                ok = db.execute('SELECT 1 FROM members WHERE id=? AND approved=1 AND video_access=1', (member_id,)).fetchone() is not None
+            self._member_cache[member_id] = (now, ok)
+            return ok
 
     def exists(self, member_id):
         with self.db() as db:
@@ -204,11 +244,22 @@ class Accounts:
     def authenticate(self, token):
         if not token or len(token) > 128:
             return None
-        with self.db() as db:
-            row = db.execute('''SELECT m.id,m.email,s.remember FROM browser_sessions s
-                JOIN members m ON m.id=s.member_id WHERE s.token_hash=? AND m.approved=1 AND m.video_access=1
-                AND (s.expires IS NULL OR s.expires>?)''', (self.digest(token), time.time())).fetchone()
-        return dict(row) if row else None
+        token_hash = self.digest(token)
+        now = time.time()
+        with self._lock:
+            cached = self._auth_cache.get(token_hash)
+            if cached is not None and cached[0] <= now < cached[0] + 5.0 and (cached[1] is None or cached[1] > now):
+                return dict(cached[2])
+            with self.db() as db:
+                row = db.execute('''SELECT m.id,m.email,s.remember,s.expires FROM browser_sessions s
+                    JOIN members m ON m.id=s.member_id WHERE s.token_hash=? AND m.approved=1 AND m.video_access=1
+                    AND (s.expires IS NULL OR s.expires>?)''', (token_hash, now)).fetchone()
+            if not row:
+                self._auth_cache.pop(token_hash, None)
+                return None
+            user = dict(id=row['id'], email=row['email'], remember=row['remember'])
+            self._auth_cache[token_hash] = (now, row['expires'], user)
+            return dict(user)
 
     def shortcut_status(self, member_id):
         with self.db() as db:

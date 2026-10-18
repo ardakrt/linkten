@@ -1,4 +1,5 @@
 """Opt-in Instagram still-image posts; video jobs keep the existing pipeline."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -23,10 +24,20 @@ def photo_entries(info):
     return images
 
 
+def _verify_photo(tools, target, index):
+    result = subprocess.run([str(Path(tools)/'ffprobe'), '-v', 'error', '-show_entries',
+        'stream=codec_name,width,height', '-of', 'json', str(target)],
+        capture_output=True, text=True, check=True, timeout=15)
+    streams = json.loads(result.stdout).get('streams', [])
+    if len(streams) != 1 or streams[0].get('codec_name') != 'mjpeg' or not all(
+            0 < streams[0].get(k, 0) <= 30000 for k in ('width', 'height')):
+        raise ValueError('İndirilen fotoğraf doğrulanamadı.')
+    return dict(index=index,kind='image',width=streams[0]['width'],height=streams[0]['height'],size=target.stat().st_size)
+
+
 def prepare_images(entries, directory, command, tools, run):
     """Use the existing guarded downloader and cancellable worker runner."""
-    items = []
-    for index, entry in enumerate(entries):
+    def download_one(index, entry):
         entry=dict(entry)
         # Instagram's candidates are returned reversed by the pinned extractor.
         # With unknown dimensions, lexical thumbnail IDs put '9' after '11',
@@ -47,12 +58,11 @@ def prepare_images(entries, directory, command, tools, run):
         if not target.exists() and jpeg.is_file():jpeg.replace(target)
         if not target.is_file() or not 0 < target.stat().st_size <= MAX_PHOTO_BYTES:
             raise ValueError('Fotoğraf indirilemedi veya 20 MB sınırını aşıyor.')
-        result = subprocess.run([str(Path(tools)/'ffprobe'), '-v', 'error', '-show_entries',
-            'stream=codec_name,width,height', '-of', 'json', str(target)],
-            capture_output=True, text=True, check=True, timeout=15)
-        streams = json.loads(result.stdout).get('streams', [])
-        if len(streams) != 1 or streams[0].get('codec_name') != 'mjpeg' or not all(
-                0 < streams[0].get(k, 0) <= 30000 for k in ('width', 'height')):
-            raise ValueError('İndirilen fotoğraf doğrulanamadı.')
-        items.append(dict(index=index,kind='image',width=streams[0]['width'],height=streams[0]['height'],size=target.stat().st_size))
-    return items
+        return target
+
+    if len(entries) <= 1:
+        return [_verify_photo(tools, download_one(index, entry), index) for index, entry in enumerate(entries)]
+    with ThreadPoolExecutor(max_workers=min(4, len(entries))) as pool:
+        futures = [pool.submit(_verify_photo, tools, download_one(index, entry), index)
+                   for index, entry in enumerate(entries)]
+        return [future.result() for future in futures]

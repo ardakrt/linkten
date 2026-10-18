@@ -1,17 +1,20 @@
 """Private, sequential yt-dlp worker; its pipes are owned by the panel service."""
 import contextlib
 import json
+import os
 import sys
 import traceback
 
 import yt_dlp
 from network_guard import install
 
+MAX_RUNS = int(os.environ.get('EXTRACTOR_MAX_RUNS', '24'))
+
 
 def main():
     install()
     # Recycle periodically to bound growth in library caches.
-    for index in range(64):
+    for index in range(MAX_RUNS):
         line = sys.stdin.readline()
         if not line:
             return
@@ -26,7 +29,7 @@ def main():
                 except Exception:
                     traceback.print_exc()
                     code = 1
-        print(json.dumps({'returncode': code, 'retire': index == 63}), flush=True)
+        print(json.dumps({'returncode': code, 'retire': index == MAX_RUNS - 1}), flush=True)
 
 
 if __name__ == '__main__':
