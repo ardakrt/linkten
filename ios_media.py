@@ -75,7 +75,7 @@ def photos_compatible(streams):
             and all(s.get('codec_name') == 'aac' for s in audio))
 
 
-def prepare_photos(file, tools, run, *, platform=None):
+def prepare_photos(file, tools, run):
     """Use the application's cancellable worker runner, then atomically replace.
 
     Compatible files pass through without re-encoding. The original survives
@@ -96,11 +96,9 @@ def prepare_photos(file, tools, run, *, platform=None):
         else:
             odd_dims = (video.get('width') or 0) % 2 != 0 or (video.get('height') or 0) % 2 != 0
             vf = ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2'] if odd_dims else []
-            # Instagram VP9 reels become disproportionately large with ultrafast.
-            # Same CRF, dimensions and frame rate; trade a little CPU for far less
-            # data to transfer to the phone. Other platforms retain their profile.
-            preset = 'veryfast' if platform == 'Instagram' else 'ultrafast'
-            video_options = [*vf, '-c:v', 'libx264', '-preset', preset,
+            # Prioritize preparation latency on the two-core worker. Slower
+            # presets save bytes but make long reels wait before transfer starts.
+            video_options = [*vf, '-c:v', 'libx264', '-preset', 'ultrafast',
                              '-crf', '18', '-pix_fmt', 'yuv420p', '-threads', '0']
         audio = [s for s in streams if s.get('codec_type') == 'audio']
         audio_options = (['-c:a', 'copy'] if all(s.get('codec_name') == 'aac' for s in audio)

@@ -558,8 +558,10 @@ def process(job_id, action):
             with lock:
                 job.update(phase='iphone', progress=98, speed=None, eta=None)
                 state.save(job)
+            iphone_started = time.monotonic()
             job['iphone_transcoded'] = prepare_photos(file, FFMPEG,
-                lambda args: run_process(args, directory, 900, job_id), platform=job.get('platform'))
+                lambda args: run_process(args, directory, 900, job_id))
+            job['timings']['iphone_prepare'] = round(time.monotonic() - iphone_started, 3)
             if file.stat().st_size > MAX_BYTES:
                 raise SizeLimitError('iPhone için hazırlanan video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
         with lock:

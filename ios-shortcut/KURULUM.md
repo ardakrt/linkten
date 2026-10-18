@@ -1,6 +1,10 @@
 # AKIŞ ile İndir — iPhone kestirmesi
 
-Son güncelleme: 18 Ekim 2026.
+Son güncelleme: 19 Ekim 2026.
+
+19 Ekim sunucu düzeltmesi: kalite seçiminden sonra beklemeyi azaltmak için Instagram'ın `veryfast` profili kaldırıldı; iPhone dönüşümü tekrar `ultrafast` kullanır. Aynı kaynakla, iki çekirdek CPU sınırı altında ölçümde kodlama 6,28 saniyeden 3,87 saniyeye indi. Bunun karşılığında örnek MP4 1,5 MB yerine 6,2 MB olur; yavaş mobil bağlantıda aktarım daha uzun sürebilir. Çözünürlük, kare hızı, CRF 18 ve AAC kopyalama korunur. Durum kaydında dönüşüm süresi ayrıca `timings.iphone_prepare` olarak ölçülür. v13'te kaldırılan telefondaki ikinci kodlama geri eklenmedi. Bu sunucu düzeltmesi için kestirmeyi yeniden kurmak gerekmez. Aşağıdaki v13 yayımlama ölçümleri tarihsel sonuçlardır.
+
+Dağıtım sonrası aynı 16 saniyelik örneğin canlı iPhone hazırlığı 7,36 → 4,40 saniye oldu (metadata önbelleğiyle, yaklaşık %40 daha kısa); dönüşümün kendisi 4,18 saniye ölçüldü. 1080×1920, 30 fps, 480 kare, H.264/AAC doğrulandı. Bunlar telefon aktarımı ve Fotoğraflar kaydını kapsamaz. 8 medya ve 19 işçi testi geçti. Aktif iş kontrolü ve hash korumasıyla yalnızca video-downloader yeniden başlatıldı; yerel/genel API 200. Kanıt: `artifacts/instagram59-live-proof.json`; geri dönüş: `/home/opc/akis-instagram59/release/before`.
 
 ## Güncel sürüm: v13 — tekrar kodlamadan Fotoğraflar'a kayıt
 
