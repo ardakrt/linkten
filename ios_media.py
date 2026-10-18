@@ -37,6 +37,30 @@ def native_format(info):
     return '+'.join(ids)
 
 
+def native_format_for_height(info, max_height):
+    """Select an H264+AAC stream pair at <= max_height when it matches the best available resolution."""
+    if not isinstance(max_height, int):
+        return None
+    formats = info.get('formats') or []
+    candidates = [f for f in formats if isinstance(f.get('height'), (int, float))
+                  and f['height'] <= max_height and f.get('vcodec') not in (None, 'none')]
+    if not candidates:
+        return None
+    target_h = max(int(f['height']) for f in candidates)
+    h264 = [f for f in candidates if int(f['height']) == target_h
+            and (f.get('vcodec') or '').startswith(('h264', 'avc1'))
+            and f.get('acodec') == 'none' and f.get('ext') == 'mp4'
+            and f.get('dynamic_range', 'SDR') in ('SDR', None)]
+    audios = [f for f in formats if f.get('vcodec') == 'none'
+              and (f.get('acodec') or '').startswith(('mp4a', 'aac')) and f.get('ext') == 'm4a']
+    if not h264 or not audios:
+        return None
+    ids = [h264[-1].get('format_id'), audios[-1].get('format_id')]
+    if not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.:-]+', value) for value in ids):
+        return None
+    return '+'.join(ids)
+
+
 def inspect_streams(file, tools):
     result = subprocess.run([str(Path(tools)/'ffprobe'), '-v', 'error',
         '-show_entries', 'stream=codec_type,codec_name,pix_fmt,width,height',
@@ -67,15 +91,17 @@ def prepare_photos(file, tools, run):
     try:
         # Keep already-compatible streams bit-for-bit. In particular, AAC from
         # Instagram does not need another lossy audio encode.
-        video_options = (['-c:v', 'copy'] if video.get('codec_name') == 'h264'
-                         and video.get('pix_fmt') == 'yuv420p' else [
-            '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264',
-            '-preset', 'ultrafast', '-crf', '18', '-pix_fmt', 'yuv420p',
-            '-threads', '2', '-x264-params', 'cabac=1:bframes=2:aq-mode=1:subme=1'])
+        if video.get('codec_name') == 'h264' and video.get('pix_fmt') == 'yuv420p':
+            video_options = ['-c:v', 'copy']
+        else:
+            odd_dims = (video.get('width') or 0) % 2 != 0 or (video.get('height') or 0) % 2 != 0
+            vf = ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2'] if odd_dims else []
+            video_options = [*vf, '-c:v', 'libx264', '-preset', 'ultrafast',
+                             '-crf', '18', '-pix_fmt', 'yuv420p', '-threads', '0']
         audio = [s for s in streams if s.get('codec_type') == 'audio']
         audio_options = (['-c:a', 'copy'] if all(s.get('codec_name') == 'aac' for s in audio)
                          else ['-c:a', 'aac', '-b:a', '192k'])
-        run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-threads', '2', '-i', str(file),
+        run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-threads', '0', '-i', str(file),
              '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1',
              *video_options, *audio_options, '-movflags', '+faststart', str(temporary)])
         if not temporary.is_file() or not temporary.stat().st_size:
