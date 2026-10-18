@@ -1,3 +1,5 @@
+<p align="center"><strong>Türkçe</strong> · <a href="README.en.md" lang="en">English</a></p>
+
 <p align="center">
   <img src="docs/images/cover.png" alt="Akış — siyah-beyaz web panelinin masaüstü ve mobil görünümü" width="100%">
 </p>
