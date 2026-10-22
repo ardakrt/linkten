@@ -8,6 +8,8 @@ deploy/
 .private/
 artifacts/
 ios-shortcut/publish-template.py
+ios-shortcut/workflow.plist
+ios-shortcut/import-test/
 node_modules/
 electron/node_modules/
 electron/dist/
