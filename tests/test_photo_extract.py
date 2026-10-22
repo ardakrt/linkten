@@ -19,3 +19,7 @@ class PhotoMetadataTests(unittest.TestCase):
         image=(3,'https://cdn.example/photo.jpg',{'extension':'jpg'})
         for messages in ([video],[video,image],[(3,'http://cdn.example/a.jpg',{'extension':'jpg'})]):
             with self.assertRaises(ValueError):image_metadata(messages,'https://x.com/user/status/1')
+
+    def test_extensionless_png_cdn_keeps_actual_format_hint(self):
+        info=image_metadata([(3,'https://pbs.twimg.com/media/id?format=png&name=orig',{'extension':'png'})],'https://x.com/u/status/1')
+        self.assertEqual(info['entries'][0]['thumbnails'][0]['ext'],'png')

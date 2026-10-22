@@ -36,18 +36,16 @@ const accountForms=[['profileForm','profileNotice','name'],['emailForm','emailNo
 function formChanged(action){
   if(!savedProfile)return false;
   return action==='name'?$('profileName').value.trim()!==savedProfile.display_name:
-    action==='email'?$('profileEmail').value.trim()!==savedProfile.email||!!$('emailPassword').value:
+    action==='email'?$('profileEmail').value.trim()!==savedProfile.email||!!($('emailPassword').value||$('emailCode').value):
     !!($('settingsCurrentPassword').value||$('settingsNewPassword').value||$('settingsConfirmPassword').value);
 }
 function syncFormState(form,notice,action,announceChange=false){
   const changed=formChanged(action),busy=form.getAttribute('aria-busy')==='true';
   form.querySelector('button[type="submit"]').disabled=!changed||busy||!savedProfile;
+  if(action==='email')$('emailSendCode').disabled=busy||!savedProfile||$('profileEmail').value.trim()===savedProfile.email;
   form.dataset.dirty=String(changed);
   if(announceChange){notice.textContent=changed?'Kaydedilmemiş değişiklikler var.':'';notice.dataset.state=changed?'pending':'';}
 }
-window.addEventListener('beforeunload',event=>{
-  if(accountForms.some(([, ,action])=>formChanged(action))){event.preventDefault();event.returnValue='';}
-});
 function showSettingsPane(focus=false){
   const target=location.hash.slice(1),id=['tercihler','hesap','guvenlik','baglantilar','hakkinda'].includes(target)?target:'tercihler';
   document.querySelectorAll('.settings-pane').forEach(pane=>pane.hidden=pane.id!==id);
@@ -97,7 +95,7 @@ for(const [formId,noticeId,action] of accountForms){
     if(action==='password'&&$('settingsNewPassword').value!==$('settingsConfirmPassword').value){
       notice.textContent='Yeni şifreler eşleşmiyor.';notice.dataset.state='error';$('settingsConfirmPassword').setAttribute('aria-invalid','true');$('settingsConfirmPassword').focus();return;
     }
-    const payload=action==='name'?{action,display_name:$('profileName').value}:action==='email'?{action,email:$('profileEmail').value,current_password:$('emailPassword').value}:{action,current_password:$('settingsCurrentPassword').value,new_password:$('settingsNewPassword').value};
+    const payload=action==='name'?{action,display_name:$('profileName').value}:action==='email'?{action,email:$('profileEmail').value,current_password:$('emailPassword').value,code:$('emailCode').value}:{action,current_password:$('settingsCurrentPassword').value,new_password:$('settingsNewPassword').value};
     const auth=authVersion,version=profileVersion;button.disabled=true;form.setAttribute('aria-busy','true');notice.textContent='Kaydediliyor…';notice.dataset.state='';
     form.querySelectorAll('input').forEach(input=>input.disabled=true);
     try{
@@ -111,6 +109,22 @@ for(const [formId,noticeId,action] of accountForms){
     finally{form.querySelectorAll('input').forEach(input=>input.disabled=false);form.removeAttribute('aria-busy');syncFormState(form,notice,action);}
   });
 }
+$('profileEmail').addEventListener('input',()=>{$('emailCode').value='';});
+$('emailSendCode').addEventListener('click',async()=>{
+  const button=$('emailSendCode'),notice=$('emailNotice'),form=$('emailForm');
+  if(!savedProfile||form.getAttribute('aria-busy')==='true')return;
+  const email=$('profileEmail').value.trim(),auth=authVersion,version=profileVersion;
+  if(!$('profileEmail').reportValidity()||email===savedProfile.email)return;
+  form.setAttribute('aria-busy','true');syncFormState(form,notice,'email');
+  notice.textContent='Doğrulama kodu gönderiliyor…';notice.dataset.state='';
+  try{
+    await api('auth/send-code',{email,purpose:'change-email'});
+    if(auth!==authVersion||version!==profileVersion||$('profileEmail').value.trim()!==email)return;
+    notice.textContent='Kod yeni e-posta adresine gönderildi. Kodu ve mevcut şifreni girip değişikliği onayla.';
+    $('emailCode').focus();
+  }catch(error){if(auth===authVersion&&version===profileVersion){notice.textContent=error.message;notice.dataset.state='error';}}
+  finally{form.removeAttribute('aria-busy');syncFormState(form,notice,'email');}
+});
 for(const input of document.querySelectorAll('#emailForm input[type="password"],#passwordForm input[type="password"]')){
   const wrapper=document.createElement('div');wrapper.className='password-field';input.before(wrapper);wrapper.append(input);
   const toggle=document.createElement('button');toggle.type='button';toggle.className='quiet password-toggle';toggle.textContent='Göster';toggle.disabled=true;
@@ -226,3 +240,50 @@ if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.
 
 loadProfile();
 loadSessions();
+
+let deleteBusy=false;
+function syncDeleteState(){
+  const ready=$('deletePassword').value.length>0&&$('deleteConfirm').value.trim().toUpperCase()==='SIL';
+  $('deleteAccountButton').disabled=!ready||deleteBusy;
+}
+$('deletePassword').addEventListener('input',syncDeleteState);
+$('deleteConfirm').addEventListener('input',syncDeleteState);
+
+$('exportData').addEventListener('click',async()=>{
+  const button=$('exportData'),notice=$('exportNotice');
+  button.disabled=true;notice.textContent='Verilerin hazırlanıyor…';notice.dataset.state='';
+  try{
+    const response=await fetch('api/account/export',{headers:{'Accept':'application/json'}});
+    if(response.status===401){location.href='./';return;}
+    if(!response.ok){let result={};try{result=await response.json();}catch{}throw new Error(result.error||'Veriler indirilemedi. Tekrar dene.');}
+    const blob=await response.blob();
+    const disposition=response.headers.get('Content-Disposition')||'';
+    const match=/filename="([^"]+)"/.exec(disposition);
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(blob);link.download=match?match[1]:'akis-verilerim.json';
+    document.body.append(link);link.click();link.remove();URL.revokeObjectURL(link.href);
+    notice.textContent='Verilerin indirildi.';notice.dataset.state='saved';
+  }catch(error){notice.textContent=error.message;notice.dataset.state='error';}
+  finally{button.disabled=false;}
+});
+
+$('deleteAccountForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(deleteBusy||$('deleteAccountButton').disabled)return;
+  const form=event.currentTarget,notice=$('deleteNotice'),button=$('deleteAccountButton');
+  deleteBusy=true;form.setAttribute('aria-busy','true');
+  form.querySelectorAll('input').forEach(input=>input.disabled=true);
+  button.disabled=true;$('exportData').disabled=true;
+  notice.textContent='Hesabın siliniyor…';notice.dataset.state='';
+  try{
+    await api('account/delete',{password:$('deletePassword').value,confirm:'SIL'});
+    message('Hesabın silindi. Yönlendiriliyorsun…');
+    notice.textContent='Hesabın silindi.';notice.dataset.state='saved';
+    setTimeout(()=>location.href='./',900);
+  }catch(error){
+    notice.textContent=error.message;notice.dataset.state='error';
+    form.querySelectorAll('input').forEach(input=>input.disabled=false);
+    $('deletePassword').value='';$('deleteConfirm').value='';
+    deleteBusy=false;form.removeAttribute('aria-busy');$('exportData').disabled=false;syncDeleteState();
+  }
+});

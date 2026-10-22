@@ -15,7 +15,7 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('accountM
 window.matchMedia('(max-width:740px)').addEventListener('change',()=>closeAccountMenu());
 let jobId = null, timer = null, inputTimer = null, active = false, generation = 0;
 let jobQuality = null, registering = false, readyForSelection = false;
-let inspectedJob=null,outputMode='video',authVersion=0,addingLinks=false;
+let inspectedJob=null,outputMode='video',authVersion=0,addingLinks=false,upgradePending=false;
 let currentJob=null,currentUrl='';
 // Shared links stay pending through login; no account key is placed in the URL.
 let sharedLinkPending=new URLSearchParams(location.hash.slice(1)).get('url')||'';
@@ -53,10 +53,22 @@ async function api(path, body) {
 async function rawApi(path, body) {
   const response = await fetch('api/' + path, {method:body === undefined ? 'GET' : 'POST',headers:body === undefined ? {} : {'Content-Type':'application/json'},body:body === undefined ? undefined : JSON.stringify(body)});
   const result = await response.json();
-  if (!response.ok) { if(response.status === 401 && path !== 'login'){invalidateStatus();showAuth(false);} const error=new Error(result.error || 'İşlem tamamlanamadı. Tekrar dene.');error.status=response.status;throw error; }
+  if (!response.ok) { upgradePending=result.upgrade===true; if(response.status === 401 && path !== 'login'){invalidateStatus();showAuth(false);} const error=new Error(result.error || 'İşlem tamamlanamadı. Tekrar dene.');error.status=response.status;throw error; }
   return result;
 }
-function message(text='') { $('message').textContent=text; $('message').hidden=!text; }
+function message(text='') {
+  const box=$('message');box.replaceChildren();
+  if(!text){box.hidden=true;upgradePending=false;return;}
+  box.append(document.createTextNode(text));
+  if(upgradePending){
+    upgradePending=false;
+    const action=document.createElement('button');
+    action.type='button';action.className='message-action';action.textContent='Kayıt ol';
+    action.addEventListener('click',()=>{message();openLoginPanel(true);});
+    box.append(' ',action);
+  }
+  box.hidden=false;
+}
 function announce(text) { $('announce').textContent=text; }
 function setProgress(value=null) {
   const known=typeof value==='number'&&Number.isFinite(value);
@@ -78,15 +90,20 @@ function setActive(value) {
 function reset() { clearFilePreview(); selectedQuality=null; stopAllAudioPreviews();generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false); $('qualitySettings').hidden=true; $('result').hidden=true;$('retryButton').hidden=true;announce(''); }
 function showAuth(authenticated) {
   invalidateStatus();
-  closeAccountMenu();$('accountMenuToggle').hidden=!authenticated;
+  closeAccountMenu();
+  $('accountMenuToggle').hidden=!authenticated;
+  if($('guestAuthActions'))$('guestAuthActions').hidden=authenticated;
   authVersion++;
   document.body.classList.toggle('authenticated', authenticated);
-  $('login').hidden=authenticated; $('panel').hidden=!authenticated; $('logout').hidden=!authenticated;
+  $('login').hidden=true;
+  $('panel').hidden=false;
+  $('logout').hidden=!authenticated;
   $('historyButton').hidden=!authenticated;
   $('sessionsButton').hidden=!authenticated;
-  if(!authenticated&&typeof resetBatch==='function')resetBatch();
-  if(!authenticated){reset(); $('email').focus();}
-  else{
+  if(!authenticated){
+    const restored=typeof restoreQueue==='function'?restoreQueue():null;
+    Promise.resolve(restored).catch(()=>{});
+  }else{
     const restored=typeof restoreQueue==='function'?restoreQueue():null;
     Promise.resolve(restored).then(()=>{
       if(focusQueuePending){
@@ -137,30 +154,163 @@ async function prepare(quality) {
   }
 }
 function authMode(create) {
-  registering=create; $('login').classList.toggle('registering',create); message(); $('authNotice').hidden=true;
-  $('authTitle').textContent=create?'Üyeliğini oluştur.':'Tekrar hoş geldin.';
-  $('authIntro').textContent=create?'Kayıt ol; yönetici onayından sonra videolarını hazırlamaya başla.':'Videolarını hazırlamak için e-posta adresin ve şifrenle giriş yap.';
-  $('confirmGroup').hidden=!create; $('confirmPassword').required=create;
-  $('rememberGroup').hidden=create; $('approvalHint').hidden=!create;
-  $('password').autocomplete=create?'new-password':'current-password';
-  $('password').minLength=create?10:1;
-  $('loginButton').firstChild.textContent=create?'Üyelik oluştur ':'Giriş yap ';
-  $('authSwitchHint').textContent=create?'Zaten üye misin?':'Hesabın yok mu?';
-  $('authSwitch').textContent=create?'Giriş yap':'Üyelik oluştur';
+  let mode = typeof create === 'string' ? create : (create ? 'register' : 'login');
+  registering = (mode === 'register');
+  window.currentAuthMode = mode;
+  $('login').classList.toggle('registering', registering);
+  $('login').classList.toggle('forgot-mode', mode === 'forgot');
+  message(); $('authNotice').hidden = true;
+  if (mode === 'forgot') {
+    $('authTitle').textContent = 'Şifreni sıfırla.';
+    $('authIntro').textContent = 'E-posta adresine kod göndererek yeni şifreni belirleyebilirsin.';
+  } else {
+    $('authTitle').textContent = registering ? 'Üyeliğini oluştur.' : 'Tekrar hoş geldin.';
+    $('authIntro').textContent = registering ? 'E-postanı doğrula; hemen videolarını hazırlamaya başla.' : 'Videolarını hazırlamak için e-posta adresin ve şifrenle giriş yap.';
+  }
+  if($('storyTitle')){
+    $('storyTitle').innerHTML=registering?'Ayrıcalıkları aç.<br><span>Sınırsız indir.</span>':'Bir bağlantı.<br><span>Hepsi sende.</span>';
+  }
+  if($('storyDesc')){
+    $('storyDesc').innerHTML=registering?'Hesabını oluşturarak ekstra özelliklerin ve sınırların kilidini aç:':'YouTube, X, TikTok ve Instagram.<br>Sevdiğin videolar, tek bir yerde.';
+  }
+  if($('storyBenefits')){
+    $('storyBenefits').hidden=!registering;
+  }
+  const needsCode = (mode === 'register' || mode === 'forgot');
+  if ($('sendCodeButton')) $('sendCodeButton').hidden = !needsCode;
+  if ($('codeGroup')) {
+    $('codeGroup').hidden = !needsCode;
+    $('authCode').required = needsCode;
+    if (!needsCode) $('authCode').value = '';
+  }
+  if ($('codeHint')) {
+    $('codeHint').textContent = mode === 'forgot' ? 'Şifre sıfırlama için gönderilen 6 haneli kodu gir.' : 'E-postana gelen 6 haneli güvenlik kodunu gir.';
+  }
+  if ($('passwordLabel')) {
+    $('passwordLabel').textContent = mode === 'forgot' ? 'Yeni Şifre' : 'Şifre';
+  }
+  const needsConfirm = (mode === 'register' || mode === 'forgot');
+  $('confirmGroup').hidden = !needsConfirm; $('confirmPassword').required = needsConfirm;
+  if ($('loginActionsRow')) $('loginActionsRow').hidden = needsConfirm;
+  $('rememberGroup').hidden = needsConfirm;
+  const oauthSection = document.querySelector('.oauth-section');
+  if (oauthSection) oauthSection.hidden = (mode === 'forgot');
+  if($('approvalHint'))$('approvalHint').hidden=true;
+  $('password').autocomplete = needsConfirm ? 'new-password' : 'current-password';
+  $('password').minLength = needsConfirm ? 10 : 1;
+  $('loginButton').firstChild.textContent = mode === 'forgot' ? 'Şifreyi Güncelle ' : (registering ? 'Üyelik oluştur ' : 'Giriş yap ');
+  const switchRow = $('authSwitch')?.parentElement;
+  if (switchRow) switchRow.hidden = (mode === 'forgot');
+  if ($('forgotBackRow')) $('forgotBackRow').hidden = (mode !== 'forgot');
+  $('authSwitchHint').textContent = registering ? 'Zaten üye misin?' : 'Hesabın yok mu?';
+  $('authSwitch').textContent = registering ? 'Giriş yap' : 'Üyelik oluştur';
 }
-$('authSwitch').addEventListener('click',()=>{authMode(!registering);$('email').focus();});
+$('authSwitch').addEventListener('click',()=>{authMode(registering ? 'login' : 'register');$('email').focus();});
+$('forgotPasswordBtn')?.addEventListener('click',()=>{authMode('forgot');$('email').focus();});
+$('forgotBack')?.addEventListener('click',()=>{authMode('login');$('email').focus();});
+
+let codeCountdown = null;
+$('sendCodeButton')?.addEventListener('click', async () => {
+  const email = $('email').value.trim();
+  if (!email || !email.includes('@')) {
+    message('Lütfen geçerli bir e-posta adresi gir.');
+    $('email').focus();
+    return;
+  }
+  message(); $('authNotice').hidden = true;
+  $('sendCodeButton').disabled = true;
+  try {
+    const purpose = (window.currentAuthMode === 'forgot') ? 'reset' : 'register';
+    const res = await api('auth/send-code', { email, purpose });
+    $('authNotice').textContent = res.message || 'Doğrulama kodu e-postana gönderildi.';
+    $('authNotice').hidden = false;
+    $('authCode').focus();
+    let seconds = 60;
+    $('sendCodeButton').textContent = seconds + 's';
+    if (codeCountdown) clearInterval(codeCountdown);
+    codeCountdown = setInterval(() => {
+      seconds--;
+      if (seconds <= 0) {
+        clearInterval(codeCountdown);
+        codeCountdown = null;
+        $('sendCodeButton').disabled = false;
+        $('sendCodeButton').textContent = 'Tekrar Gönder';
+      } else {
+        $('sendCodeButton').textContent = seconds + 's';
+      }
+    }, 1000);
+  } catch (e) {
+    message(e.message);
+    $('sendCodeButton').disabled = false;
+  }
+});
+
 $('loginForm').addEventListener('submit', async event => {
   event.preventDefault();message();$('authNotice').hidden=true;
-  if(registering&&$('password').value!==$('confirmPassword').value){message('Şifreler eşleşmiyor. Tekrar kontrol et.');$('confirmPassword').focus();return;}
+  const mode = window.currentAuthMode || (registering ? 'register' : 'login');
+  if ((mode === 'register' || mode === 'forgot') && $('password').value !== $('confirmPassword').value) {
+    message('Şifreler eşleşmiyor. Tekrar kontrol et.');
+    $('confirmPassword').focus();
+    return;
+  }
+  if ((mode === 'register' || mode === 'forgot') && !$('authCode').value.trim()) {
+    message('Lütfen e-postana gelen 6 haneli doğrulama kodunu gir.');
+    $('authCode').focus();
+    return;
+  }
   $('loginButton').disabled=true;$('authSwitch').disabled=true;
+  if ($('sendCodeButton')) $('sendCodeButton').disabled = true;
   try {
-    const result=await api(registering?'register':'login',{email:$('email').value.trim(),password:$('password').value,remember:$('remember').checked});
+    const email = $('email').value.trim();
+    const password = $('password').value;
+    const code = $('authCode')?.value.trim();
+    let result;
+    if (mode === 'register') {
+      result = await api('register', { email, password, code, remember: $('remember').checked });
+    } else if (mode === 'forgot') {
+      result = await api('auth/reset-password', { email, code, new_password: password });
+    } else {
+      result = await api('login', { email, password, remember: $('remember').checked });
+    }
     $('password').value='';$('confirmPassword').value='';
-    if(registering){authMode(false);$('authNotice').textContent=result.message;$('authNotice').hidden=false;}
-    else{showAuth(true);$('url').focus();}
-  }catch(e){message(e.message);}finally{$('loginButton').disabled=false;$('authSwitch').disabled=false;}
+    if ($('authCode')) $('authCode').value = '';
+    if (mode === 'register' || mode === 'forgot') {
+      authMode('login');
+      $('authNotice').textContent = result.message;
+      $('authNotice').hidden = false;
+    } else {
+      showAuth(true);
+      $('login').hidden = true;
+      $('panel').hidden = false;
+      $('url').focus();
+    }
+  } catch (e) {
+    message(e.message);
+  } finally {
+    $('loginButton').disabled = false;
+    $('authSwitch').disabled = false;
+    if ($('sendCodeButton') && !codeCountdown) $('sendCodeButton').disabled = false;
+  }
 });
 $('logout').addEventListener('click', async()=>{try{await api('logout',{});showAuth(false);}catch(e){message(e.message);}});
+function openLoginPanel(create=false){
+  authMode(create);
+  $('panel').hidden=true;
+  $('login').hidden=false;
+  $('email').focus();
+  $('login').scrollIntoView({behavior:'smooth'});
+  if (googleClientId && window.google) {
+    renderGoogleButton();
+  }
+}
+function closeLoginPanel(){
+  $('login').hidden=true;
+  $('panel').hidden=false;
+  $('url').focus();
+}
+$('authBack')?.addEventListener('click',()=>closeLoginPanel());
+$('guestLoginNav')?.addEventListener('click',()=>openLoginPanel(false));
+$('guestRegisterNav')?.addEventListener('click',()=>openLoginPanel(true));
 function supportedLink(value) {
   try {
     const u=new URL(value), host=u.hostname.toLowerCase(), path=u.pathname.replace(/\/$/,'');
@@ -254,7 +404,7 @@ async function poll(token){
     } else if(job.status==='cancelled'){
       $('busy').hidden=true;setActive(false);$('chosenQuality').textContent='İşlem iptal edildi.';announce('İşlem iptal edildi.');return;
     } else if(job.status==='error'){
-      $('busy').hidden=true; setActive(false); message(job.error); announce('Video hazırlanamadı.'); return;
+      $('busy').hidden=true; setActive(false); if(job.upgrade)upgradePending=true; message(job.error); announce('Video hazırlanamadı.'); return;
     } else {
       $('statusText').textContent=job.status==='cancelling'?'İptal ediliyor…':job.status==='queued'?'Sırada bekliyor…':job.status==='inspecting'?'Video bilgileri alınıyor…':'Video hazırlanıyor…';
       setProgress(job.status==='downloading'?job.progress:null);
@@ -270,7 +420,53 @@ document.addEventListener('visibilitychange',()=>{
   }
 });
 $('thumbnail').addEventListener('error',()=>{$('thumbnail').hidden=true;});
-api('session').then(result=>showAuth(result.authenticated)).catch(()=>{showAuth(false);message(navigator.onLine?'Panele erişilemiyor. Sayfayı yenile.':'Giriş yapmak için internet bağlantısı gerekiyor.');});
+let googleClientId = null;
+function initGoogleAuth(clientId) {
+  if (!clientId || !window.google || !window.google.accounts) return;
+  try {
+    google.accounts.id.initialize({
+      client_id: clientId,
+      callback: async response => {
+        message();
+        try {
+          await api('auth/google', { credential: response.credential });
+          showAuth(true);
+          $('login').hidden = true;
+          $('panel').hidden = false;
+          $('url').focus();
+        } catch (e) {
+          message(e.message || 'Google ile giriş başarısız oldu.');
+        }
+      }
+    });
+    renderGoogleButton();
+  } catch (e) {
+    console.warn('Google Auth init error:', e);
+  }
+}
+function renderGoogleButton() {
+  const wrapper = $('googleBtnWrapper');
+  if (!wrapper || !window.google || !window.google.accounts) return;
+  wrapper.replaceChildren();
+  google.accounts.id.renderButton(wrapper, {
+    type: 'standard',
+    shape: 'pill',
+    theme: document.documentElement.getAttribute('data-theme') === 'light' ? 'outline' : 'filled_black',
+    text: 'continue_with',
+    size: 'large',
+    locale: 'tr',
+    width: 280
+  });
+}
+window.addEventListener('load', () => { if (googleClientId) initGoogleAuth(googleClientId); });
+api('session').then(result => {
+  googleClientId = result.google_client_id;
+  if (window.google) initGoogleAuth(googleClientId);
+  showAuth(result.authenticated);
+}).catch(() => {
+  showAuth(false);
+  message(navigator.onLine ? 'Panele erişilemiyor. Sayfayı yenile.' : 'Giriş yapmak için internet bağlantısı gerekiyor.');
+});
 $('cancelButton').addEventListener('click',async()=>{
   if(!jobId)return;const current=jobId,token=generation;$('cancelButton').disabled=true;
   try{await api('jobs/'+current+'/cancel',{});if(token!==generation)return;clearTimeout(timer);poll(token);}

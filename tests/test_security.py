@@ -111,6 +111,22 @@ class SecurityTests(unittest.TestCase):
         self.assertFalse(self.store.limited('job-budget',owner,60,3600,60))
         with self.assertRaises(ValueError):self.app.admit_work(owner)
 
+    def test_guest_limits_offer_signup_shortcut(self):
+        guest=self.app.app.test_client()
+        url='https://www.youtube.com/watch?v=jNQXAC9IVRw'
+        with patch.object(self.app,'GUEST_PENDING',0), patch.object(self.app,'validate_url',return_value=(url,'YouTube')):
+            response=guest.post('/indir/api/inspect',json=dict(url=url),environ_overrides=dict(REMOTE_ADDR='198.51.100.11'))
+        self.assertEqual(response.status_code,429)
+        self.assertTrue(response.json['upgrade'])
+        self.assertIn('kayıt ol',response.json['error'].lower())
+
+    def test_member_only_endpoint_suggests_signup_for_guests(self):
+        guest=self.app.app.test_client()
+        response=guest.get('/indir/api/profile',environ_overrides=dict(REMOTE_ADDR='198.51.100.12'))
+        self.assertEqual(response.status_code,401)
+        self.assertTrue(response.json['upgrade'])
+        self.assertIn('kayıt ol',response.json['error'].lower())
+
     def test_sessions_cannot_revoke_other_owner_and_all_logout_is_durable(self):
         mine=self.client.get('/indir/api/sessions').json['items']
         others=self.second.get('/indir/api/sessions').json['items']
@@ -119,7 +135,8 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(self.second.get('/indir/api/jobs').status_code,200)
         response=self.client.post('/indir/api/sessions/revoke',json=dict(id='all'))
         self.assertTrue(response.json['logged_out'])
-        self.assertEqual(self.client.get('/indir/api/jobs').status_code,401)
+        # After logging out, accessing member-only endpoints returns 401
+        self.assertEqual(self.client.get('/indir/api/sessions').status_code,401)
         self.assertEqual(self.store.sessions(self.owner,''),[])
 
     def test_csrf_sec_fetch_site_and_cookie_hardening(self):

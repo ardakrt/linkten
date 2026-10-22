@@ -60,6 +60,22 @@ class IOSMediaTests(unittest.TestCase):
         with patch('ios_media.inspect_streams',side_effect=[[VP9[0]],[H264[0]]]):
             self.assertTrue(prepare_photos(self.file,'/tools',run))
 
+    def test_instagram_reduces_transfer_size_without_scaling_or_retiming(self):
+        def run(args):
+            self.assertEqual(args[args.index('-preset')+1],'ultrafast')
+            self.assertEqual(args[args.index('-crf')+1],'18')
+            self.assertEqual(args[args.index('-8x8dct')+1],'1')
+            self.assertEqual(args[args.index('-subq')+1],'1')
+            self.assertEqual(args[args.index('-c:a')+1],'copy')
+            for option in ('-vf','-s','-r'):self.assertNotIn(option,args)
+            Path(args[-1]).write_bytes(b'converted')
+        with patch('ios_media.inspect_streams',side_effect=[VP9,H264]):
+            self.assertTrue(prepare_photos(self.file,'/tools',run,platform='Instagram'))
+
+    def test_instagram_compatible_mp4_still_skips_encoding(self):
+        with patch('ios_media.inspect_streams',return_value=H264):
+            self.assertFalse(prepare_photos(self.file,'/tools',lambda _:self.fail('Already compatible'),platform='Instagram'))
+
     def test_bad_output_preserves_source_and_removes_partial(self):
         def run(args):Path(args[-1]).write_bytes(b'bad')
         with patch('ios_media.inspect_streams',side_effect=[VP9,VP9]):

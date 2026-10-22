@@ -1,6 +1,7 @@
 /* Batch cards retain focus between polling updates; no account data is cached offline. */
 let batchEntries=[],batchTimer=null,batchVersion=0;
 function arrangeQueue(){
+  batchEntries=batchEntries.filter(entry=>{if(['cancelling','cancelled'].includes(entry.job.status)){entry.element?.remove();return false;}return true;});
   const unfinished=['queued','inspecting','ready','downloading','cancelling'];
   const others=batchEntries.filter(entry=>entry.id!==jobId);
   const previous=others.filter(entry=>!unfinished.includes(entry.job.status));
@@ -20,6 +21,7 @@ function arrangeQueue(){
 
 function resetBatch(){stopAllAudioPreviews();batchVersion++;clearTimeout(batchTimer);batchEntries=[];$('batchItems').replaceChildren();$('previousItems').replaceChildren();$('downloadList').open=false;$('batchQueue').hidden=true;}
 function keepMainJob(id,url,job){
+  if(['cancelling','cancelled'].includes(job.status))return;
   if(batchEntries.some(entry=>entry.id===id))return;
   const entry={id,url,mode:job.mode||outputMode,job:{...job}};
   batchEntries.push(entry);renderBatchEntry(entry);arrangeQueue();
@@ -62,7 +64,14 @@ function renderBatchEntry(entry,force=false){
     const file=document.createElement('a');file.className='button';file.href='api/jobs/'+entry.id+'/file';file.textContent='İndir';file.setAttribute('aria-label',(entry.job.title||'Video')+' · İndir');controls.append(file);
   }else if(['ready','queued','inspecting','downloading'].includes(entry.job.status)){
     const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet queue-cancel';cancel.textContent='İptal';cancel.setAttribute('aria-label',(entry.job.title||'Video')+' · İptal et');
-    cancel.addEventListener('click',async()=>{cancel.disabled=true;try{await api('jobs/'+entry.id+'/cancel',{});entry.job.status='cancelling';renderBatchEntry(entry,true);}catch(e){entry.error=e.message;renderBatchEntry(entry,true);}});controls.append(cancel);
+    cancel.addEventListener('click',async()=>{
+      const auth=authVersion;cancel.disabled=true;
+      try{
+        await api('jobs/'+entry.id+'/cancel',{});if(auth!==authVersion)return;
+        entry.job.status='cancelling';arrangeQueue();announce('İşlem iptal edildi ve listeden kaldırıldı.');
+        await restoreQueue();
+      }catch(e){if(auth===authVersion){entry.error=e.message;renderBatchEntry(entry,true);}}
+    });controls.append(cancel);
   }
   entry.element.replaceChildren(copy,controls);
   if(entry.error){const error=document.createElement('p');error.className='hint queue-row-error';error.setAttribute('role','status');error.textContent=entry.error;entry.element.append(error);}
@@ -71,7 +80,7 @@ async function syncQueue(version){
   const result=await api('jobs');if(version!==batchVersion)return;
   const next=[];
   for(const job of result.items){
-    if(job.id===jobId)continue;
+    if(job.id===jobId||['cancelling','cancelled'].includes(job.status))continue;
     let entry=batchEntries.find(e=>e.id===job.id);
     if(!entry)entry={id:job.id,url:job.url,mode:job.mode||'video'};
     entry.job=job;renderBatchEntry(entry);next.push(entry);
@@ -95,7 +104,7 @@ async function pollBatch(version){
 function restoreQueue(fresh=true){clearTimeout(batchTimer);if(fresh)invalidateStatus();return pollBatch(++batchVersion);}
 $('cancelWaiting').addEventListener('click',async()=>{
   $('cancelWaiting').disabled=true;
-  try{const result=await api('queue/cancel',{});announce(result.count+' bekleyen işlem iptal edildi.');await syncQueue(batchVersion);}
+  try{const result=await api('queue/cancel',{});announce(result.count+' bekleyen işlem iptal edildi.');await restoreQueue();}
   catch(e){$('queueError').textContent=e.message;}finally{$('cancelWaiting').disabled=false;}
 });
 $('queueRefresh').addEventListener('click',()=>restoreQueue());

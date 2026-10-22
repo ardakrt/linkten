@@ -16,6 +16,37 @@ sys.path.insert(0, str(Path.cwd()))
 app = importlib.import_module('app')
 
 class PipelineTests(unittest.TestCase):
+    def test_x_album_targets_one_video_and_keeps_cache_entries_separate(self):
+        root = 'https://x.com/asikomenn/status/2111835376197267691'
+        for base in (root, root.replace('x.com', 'twitter.com'),
+                     'https://x.com/i/web/status/2111835376197267691'):
+            self.assertEqual(app.command(base + '?s=46')[-1], base + '?s=46')
+            args=app.command(base)
+            self.assertEqual(args[args.index('--playlist-items')+1],'1')
+            self.assertEqual(app.command(base + '/video/2?s=46')[-1], base + '/video/2?s=46')
+        self.assertEqual(app.video_key(root, 'X'), app.video_key(root + '/video/1?s=46', 'X'))
+        self.assertNotEqual(app.video_key(root, 'X'), app.video_key(root + '/video/2', 'X'))
+
+    def test_x_album_video_does_not_enter_photo_fallback(self):
+        for selected in (1, 2):
+            key = str(selected) * 32
+            root = 'https://x.com/asikomenn/status/2111835376197267691'
+            app.jobs[key] = dict(id=key,owner='member:'+self.owner,
+                url=root if selected==1 else root+'/video/2',platform='X',
+                status='queued',auto_prepare=False,include_photos=True,timings={},_started=time.monotonic())
+            def run(args, *unused):
+                self.assertEqual(args[-1], root if selected==1 else root+'/video/2')
+                entry=dict(id=str(selected),title='Clip '+str(selected),duration=selected*10,
+                    formats=[dict(format_id='mp4',height=720,vcodec='h264',acodec='aac')])
+                return json.dumps(dict(_type='playlist',entries=[entry]) if selected==1 else entry)
+            with patch.object(app,'run_process',side_effect=run) as runner:
+                app.process(key,'inspect')
+            self.assertEqual(runner.call_count,1)
+            self.assertEqual(app.jobs[key]['status'],'ready')
+            self.assertEqual(app.jobs[key]['duration'],selected*10)
+            stored=json.loads((app.DATA/key/'source.info.json').read_text())
+            self.assertEqual(stored['id'],str(selected))
+
     def setUp(self):
         self.owner=app.accounts.create(self._testMethodName+'@example.invalid','pipeline-test-password',True)
         self.addCleanup(lambda:app.accounts.manage(self.owner,'delete'))
@@ -66,6 +97,23 @@ class PipelineTests(unittest.TestCase):
         with patch.object(app,'run_process',side_effect=[video_metadata,photo_metadata]) as runner,patch.object(app,'prepare_images',return_value=[dict(index=0,size=100)]):
             app.process(key,'inspect')
         self.assertEqual(runner.call_count,2);self.assertEqual(app.jobs[key]['media_type'],'image')
+
+    def test_guest_photo_album_cannot_exceed_guest_disk_limit(self):
+        key='d'*32
+        metadata=json.dumps(dict(_type='playlist',entries=[dict(id='1',thumbnails=[dict(url='https://cdn.example/a.jpg')])]))
+        for owner,size,allowed in [('guest:test',app.GUEST_DISK_BYTES+1,False),
+                                   ('guest:test',app.GUEST_DISK_BYTES,True),
+                                   ('member:'+self.owner,app.GUEST_DISK_BYTES+1,True)]:
+            app.jobs[key]=dict(id=key,owner=owner,url='https://www.instagram.com/p/example/',
+                platform='Instagram',status='queued',include_photos=True,timings={},_started=time.monotonic())
+            with patch.object(app,'run_process',return_value=metadata),patch.object(Path,'is_file',return_value=True),\
+                    patch.object(app,'prepare_images',return_value=[dict(index=0,size=size)]):
+                if allowed:
+                    app.process(key,'inspect')
+                    self.assertEqual(app.jobs[key]['media_type'],'image')
+                else:
+                    with self.assertRaises(app.JoinPrompt):app.process(key,'inspect')
+
 
     def execute(self, expired=False, ios=False, best=False, oversized=False, select_quality=False):
         job_id = ('a' if expired else 'b') * 32

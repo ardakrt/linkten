@@ -37,7 +37,8 @@ class ProfileTests(unittest.TestCase):
         for action,values in [('email',dict(email='changed@example.invalid')),('password',dict(new_password='replacement-password'))]:
             with self.assertRaises(ValueError):
                 self.store.update_profile(self.uid,self.token,dict(action=action,current_password='wrong',**values))
-        self.store.update_profile(self.uid,self.token,dict(action='email',email='changed@example.invalid',current_password='original-password'))
+        code=self.store.create_email_code('changed@example.invalid','change-email',member_id=self.uid)
+        self.store.update_profile(self.uid,self.token,dict(action='email',email='changed@example.invalid',current_password='original-password',code=code))
         self.assertIsNone(self.store.authenticate(self.other))
         self.assertTrue(self.store.authenticate(self.token))
         self.store.update_profile(self.uid,self.token,dict(action='password',new_password='replacement-password',current_password='original-password'))
