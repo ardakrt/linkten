@@ -241,14 +241,14 @@ iCloud paylaşım bağlantısı üretilmedi. Bunun için Apple Kestirmeler uygul
 
 - `AKIŞ ile İndir.shortcut`: imzalı dağıtım dosyası.
 - `AKIŞ ile İndir_unsigned.shortcut`: inceleme/yeniden üretim girdisi; iPhone'a kurulum için kullanma.
-- `akis-ile-indir.cherri`, `workflow.plist`: okunabilir kaynak ve derlenen iş akışı.
+- `akis-ile-indir.cherri`: okunabilir kaynak. Derlenen XML iş akışı `build-template.py` tarafından depo kökündeki `artifacts/ios-shortcut/workflow.plist` konumuna yazılır ve Git'e eklenmez.
 - `build-template.py`: yerel Cherri ile derler; `matchText` için doğru `text` parametresini ve benzersiz kontrol gruplarını doğrular. `--derive-uuids` bu sürümde kontrol gruplarını çakıştırdığı için kullanılmaz.
 - `verify-template.py`: gerçek derlenmiş plist için yapısal ve sahte API senaryoları.
 - `sign-template.py`: yalnızca anahtar alanı boş şablonu uzak hizmetle imzalar ve içeriği karşılaştırır; `python-aea` bağımlılığı gerekir.
-- `signing-receipt.json`, `verification.json`, `publication.json`: makinece okunabilir kanıtlar.
+- `signing-receipt.json`, `verification.json`: imza ve yerel doğrulama için makinece okunabilir kanıtlar.
 
 Kullanılan Cherri kaynak commit'i: `bcc0095754e2cc0baaeb4d93dae172b8153b4716`. Windows'ta derlemeden önce gömülü `actions/*.cherri` dosyaları LF satır sonuna çevrildi; aksi durumda bu derleyici sürümü CRLF ile hata veriyor. Yeniden üretmek dosyadaki rastgele UUID'leri ve imzayı değiştirir; dosya hash'inin aynı kalması beklenmez.
 
-Bu dizinde `python build-template.py`, ardından `python verify-template.py`, ardından `python sign-template.py` çalıştırılabilir. Son komut boş şablonu üçüncü taraf imza hizmetine yükler; kişisel anahtar eklenmiş dosyayla çalıştırılmamalıdır. Dağıtım betiği mevcut yayımlanmış dosyanın üstüne yazmayı reddeder.
+Bu dizinde `python build-template.py`, ardından `python verify-template.py`, ardından `python sign-template.py` çalıştırılabilir. Son komut boş şablonu üçüncü taraf imza hizmetine yükler; kişisel anahtar eklenmiş dosyayla çalıştırılmamalıdır. Bu komutlar sunucudaki yayımlanmış dosyaları değiştirmez.
 
 Paylaşım menüsünün iOS'taki davranışı için: [Apple — başka uygulamadan kestirme çalıştırma](https://support.apple.com/guide/shortcuts/run-a-shortcut-from-another-app-apd163eb9f95/ios).

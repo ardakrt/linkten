@@ -28,5 +28,7 @@ for action in workflow['WFWorkflowActions']:
         assert p['GroupingIdentifier'] not in groups
         groups.add(p['GroupingIdentifier'])
 path.write_bytes(plistlib.dumps(workflow, fmt=plistlib.FMT_BINARY, sort_keys=False))
-(root / 'workflow.plist').write_bytes(plistlib.dumps(workflow, sort_keys=False))
+inspection = root.parent / 'artifacts' / 'ios-shortcut'
+inspection.mkdir(parents=True, exist_ok=True)
+(inspection / 'workflow.plist').write_bytes(plistlib.dumps(workflow, sort_keys=False))
 print('Compiled', len(workflow['WFWorkflowActions']), 'actions;', len(groups), 'unique control-flow groups.')
