@@ -1,0 +1,280 @@
+#!/usr/bin/python3
+"""Akış health checks with throttled Telegram alerts and optional dead-man ping."""
+import argparse
+import datetime as dt
+import json
+import os
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get('AKIS_OPS_STATE_DIR', '/var/lib/akis-ops'))
+STATE = STATE_DIR / 'health-state.json'
+BACKUP_STATUS = STATE_DIR / 'backup-status.json'
+SERVICE = 'video-downloader'
+LOCAL_URL = 'http://127.0.0.1:8188/indir/api/session'
+PUBLIC_URL = 'https://video.ardakaratas.com.tr/indir/api/session'
+CERT_HOST = 'video.ardakaratas.com.tr'
+MIN_FREE_BYTES = 3 * 1024 ** 3
+MAX_BACKUP_AGE_HOURS = 26
+CERT_MIN_DAYS = 14
+THROTTLE_SECONDS = int(os.environ.get('HEALTH_ALERT_THROTTLE_SECONDS', '21600'))
+PING_URL = os.environ.get('HEALTHCHECK_PING_URL', '').strip()
+TELEGRAM_ENV = Path(os.environ.get('TELEGRAM_ENV', '/etc/jellypanel/telegram-alerts.env'))
+TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '1412120896').strip()
+
+
+def utc_now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def parse_time(value):
+    if not value:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed
+
+
+def load_json(path, default):
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return default
+
+
+def atomic(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + '.tmp')
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+    temp.chmod(0o600)
+    temp.replace(path)
+
+
+def read_env(path):
+    values = {}
+    try:
+        lines = Path(path).read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return values
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def notify(text):
+    token = read_env(TELEGRAM_ENV).get('TELEGRAM_BOT_TOKEN', '').strip()
+    if not token or not TELEGRAM_CHAT_ID:
+        print(json.dumps({'telegram_ok': False, 'telegram_detail': 'Telegram yapılandırılmamış'}), flush=True)
+        return False
+    payload = json.dumps({
+        'chat_id': TELEGRAM_CHAT_ID,
+        'text': text[:3900],
+        'disable_web_page_preview': True,
+    }).encode('utf-8')
+    request = urllib.request.Request(
+        'https://api.telegram.org/bot' + token + '/sendMessage',
+        data=payload,
+        headers={'Content-Type': 'application/json'},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            result = json.load(response)
+        if not result.get('ok'):
+            raise RuntimeError('Telegram mesajı kabul edilmedi')
+        print(json.dumps({'telegram_ok': True, 'telegram_detail': 'SENT'}), flush=True)
+        return True
+    except urllib.error.HTTPError as error:
+        print(json.dumps({'telegram_ok': False, 'telegram_detail': 'HTTP ' + str(error.code)}), flush=True)
+        return False
+    except Exception as error:
+        print(json.dumps({'telegram_ok': False, 'telegram_detail': type(error).__name__}), flush=True)
+        return False
+
+
+def check_service():
+    proc = subprocess.run(['systemctl', 'is-active', SERVICE], capture_output=True, text=True, timeout=15)
+    state = proc.stdout.strip()
+    if state != 'active':
+        return False, f'servis {state or "bilinmiyor"}'
+    return True, 'active'
+
+
+def check_url(url, timeout):
+    request = urllib.request.Request(url, headers={'User-Agent': 'Akis-Healthcheck/1.0'})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        if response.status != 200:
+            return False, f'HTTP {response.status}'
+    return True, 'HTTP 200'
+
+
+def check_certificate():
+    context = ssl.create_default_context()
+    with socket.create_connection(('127.0.0.1', 443), timeout=10) as raw:
+        with context.wrap_socket(raw, server_hostname=CERT_HOST) as tls:
+            cert = tls.getpeercert()
+    expires = dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(cert['notAfter']), dt.timezone.utc)
+    days = (expires - utc_now()).total_seconds() / 86400
+    if days < CERT_MIN_DAYS:
+        return False, f'sertifika {days:.1f} gün içinde bitiyor'
+    return True, f'sertifika {days:.0f} gün geçerli'
+
+
+def check_disk():
+    free = shutil.disk_usage('/').free
+    if free < MIN_FREE_BYTES:
+        return False, f'boş alan {free / 1024 ** 3:.1f} GiB'
+    return True, f'boş alan {free / 1024 ** 3:.1f} GiB'
+
+
+def check_backup():
+    unit = subprocess.run(
+        ['systemctl', 'show', 'akis-backup.service', '-p', 'Result', '-p', 'ActiveState'],
+        capture_output=True, text=True, timeout=15,
+    )
+    unit_data = dict(line.split('=', 1) for line in unit.stdout.splitlines() if '=' in line)
+    if unit_data.get('ActiveState') not in ('active', 'activating') and unit_data.get('Result') == 'failed':
+        return False, 'yedek servisi başarısız oldu'
+    data = load_json(BACKUP_STATUS, None)
+    if not data:
+        return False, 'yedek durumu yok'
+    state = data.get('state')
+    completed = parse_time(data.get('completed_utc'))
+    started = parse_time(data.get('started_utc'))
+    now = utc_now()
+    if state == 'failed':
+        return False, 'son yedek başarısız: ' + str(data.get('error', 'bilinmeyen hata'))[:160]
+    if state in ('preparing', 'uploading', 'checking'):
+        if started and (now - started).total_seconds() < 7200:
+            return True, f'yedek sürüyor ({state})'
+        return False, f'yedek 2 saatten uzun süredir {state}'
+    if state != 'complete' or not completed:
+        return False, f'yedek durumu geçersiz ({state or "boş"})'
+    age_hours = (now - completed).total_seconds() / 3600
+    if age_hours > MAX_BACKUP_AGE_HOURS:
+        return False, f'son yedek {age_hours:.1f} saat önce'
+    if not data.get('sample_restore_verified'):
+        return False, 'son yedekte örnek geri yükleme doğrulanmadı'
+    return True, f'son yedek {age_hours:.1f} saat önce'
+
+
+def collect():
+    checks = {}
+    for name, func in (
+        ('service', check_service),
+        ('local_http', lambda: check_url(LOCAL_URL, 10)),
+        ('public_https', lambda: check_url(PUBLIC_URL, 15)),
+        ('tls', check_certificate),
+        ('disk', check_disk),
+        ('backup', check_backup),
+    ):
+        try:
+            ok, detail = func()
+        except Exception as error:
+            ok, detail = False, type(error).__name__ + ': ' + str(error)[:160]
+        checks[name] = {'ok': ok, 'detail': detail}
+    failed = [name for name, item in checks.items() if not item['ok']]
+    return checks, failed
+
+
+def ping(suffix=''):
+    if not PING_URL:
+        return
+    url = PING_URL.rstrip('/') + suffix
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            response.read(1024)
+    except Exception as error:
+        print(f'Healthcheck ping failed: {type(error).__name__}', file=sys.stderr)
+
+
+def compose(checks, failed):
+    lines = [
+        f'Akış sağlık kontrolü: {"SORUN VAR" if failed else "SAĞLIKLI"}',
+        f'Zaman: {utc_now().isoformat()}',
+        '',
+    ]
+    for name, item in checks.items():
+        lines.append(f'- {name}: {"OK" if item["ok"] else "HATA"} — {item["detail"]}')
+    if failed:
+        lines += ['', 'Sunucu: opc@203.0.113.10 (oracle-ardak)', 'Log: journalctl -u akis-healthcheck -n 100']
+    return '\n'.join(lines)
+
+
+def send_alert(subject, body):
+    return notify(subject + '\n\n' + body)
+
+
+def test_telegram():
+    body = (
+        'Bu, Akış yedek ve sağlık izleme sisteminin test mesajıdır.\n'
+        'Bir sorun yok; Telegram alarm kanalı çalışıyor.\n'
+    )
+    return 0 if send_alert('[Akış] Sağlık alarmı testi', body) else 1
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--dry-run', action='store_true', help='print checks without Telegram/state changes')
+    parser.add_argument('--test-telegram', action='store_true', help='send a test Telegram message')
+    parser.add_argument('--strict', action='store_true', help='exit 1 when a check fails')
+    args = parser.parse_args()
+    if args.test_telegram:
+        return test_telegram()
+
+    checks, failed = collect()
+    result = {'ok': not failed, 'checked_utc': utc_now().isoformat(), 'checks': checks}
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+    if args.dry_run:
+        return 1 if (args.strict and failed) else 0
+
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    previous = load_json(STATE, {})
+    now = utc_now()
+    last_alert = parse_time(previous.get('last_alert_utc'))
+    was_failing = bool(previous.get('failing'))
+    alert_sent = False
+
+    if failed:
+        due = not last_alert or (now - last_alert).total_seconds() >= THROTTLE_SECONDS
+        if due or not was_failing:
+            body = compose(checks, failed)
+            if send_alert('[Akış] Sağlık uyarısı: ' + ', '.join(failed), body):
+                last_alert = now
+                alert_sent = True
+        ping('/fail')
+    elif was_failing:
+        body = compose(checks, [])
+        if send_alert('[Akış] Sağlık kontrolü düzeldi', body):
+            alert_sent = True
+        ping()
+    else:
+        ping()
+
+    atomic(STATE, {
+        'failing': bool(failed),
+        'last_status': 'fail' if failed else 'ok',
+        'last_run_utc': now.isoformat(),
+        'last_alert_utc': last_alert.isoformat() if last_alert else None,
+        'alert_sent_now': alert_sent,
+        'failed_checks': failed,
+    })
+    return 1 if (args.strict and failed) else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

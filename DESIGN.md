@@ -92,7 +92,9 @@ Ana ekranda kalite seçmek yalnızca seçimi günceller. Kalite, MP4/MP3 biçimi
 
 Tamamlanan işte Önizle, hazırlanmış dosyanın kendisini yerel video veya audio kontrolünde açar. Otomatik oynatma yoktur; önizleme kapanınca veya başka işe geçince medya durur ve kaynak kaldırılır. Tarayıcının çözemediği biçimlerde dosyayı indirme yolu ve açıklama görünür. Önizleme yeni indirme geçmişi kaydı oluşturmaz.
 
-Fotoğraf gönderileri Fotoğrafları gör ile açılır. Galeri masaüstünde üç, telefonda iki sütun kullanır; her görsel tam boy açılır ve ayrı indirilebilir. Küçük resim yerine hazırlanmış JPEG dosyası kullanılır. Video ve fotoğraf kaynakları oturumla korunan aynı sunucu adreslerinden gelir; süresi dolmuş veya erişilemeyen dosyada yeniden hazırlama açıklaması gösterilir.
+Fotoğraf gönderileri tamamlanınca video eylemleri yerine doğrudan galeri açılır. Galeri masaüstünde iki, telefonda tek sütundur; tek fotoğraf genişliği doldurur. Görseller kırpılmadan ve kendi en boy oranıyla gösterilir. Her görselin üzerinde 44 px indirme ve büyütme ikonları, altında sırası, boyutları ve kendine ait numaralı indirme düğmesi bulunur. Küçük dosya boyutları KB cinsinden gösterilir.
+
+Büyütme sayfadan ayrılmadan yerel dialog içinde açılır; başlık sıra/toplam bilgisini, alt alan çözünürlüğü ve dosya boyutunu gösterir. Önceki/sonraki düğmeleri ve klavye okları görsel değiştirir; Escape veya kapat eylemi odağı büyütme düğmesine döndürür. Görüntüleyicideki indirme düğmesi o an seçili görseli indirir. Başka işe geçerken görüntüleyici kapanır ve kaynağı temizlenir. Hazırlanmış JPEG dosyası ve oturumla korunan aynı sunucu adresleri kullanılır; süresi dolmuş veya erişilemeyen dosyada yeniden hazırlama açıklaması gösterilir.
 
 
 ## Güncel video kartı

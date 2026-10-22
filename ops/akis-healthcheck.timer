@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Akış health checks every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=akis-healthcheck.service
+
+[Install]
+WantedBy=timers.target

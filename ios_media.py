@@ -75,7 +75,7 @@ def photos_compatible(streams):
             and all(s.get('codec_name') == 'aac' for s in audio))
 
 
-def prepare_photos(file, tools, run):
+def prepare_photos(file, tools, run, platform=None):
     """Use the application's cancellable worker runner, then atomically replace.
 
     Compatible files pass through without re-encoding. The original survives
@@ -100,6 +100,10 @@ def prepare_photos(file, tools, run):
             # presets save bytes but make long reels wait before transfer starts.
             video_options = [*vf, '-c:v', 'libx264', '-preset', 'ultrafast',
                              '-crf', '18', '-pix_fmt', 'yuv420p', '-threads', '0']
+            if platform == 'Instagram':
+                # Keep the fast encoder, resolution, FPS and CRF. A small motion
+                # search avoids ultrafast's oversized files on noisy reels.
+                video_options += ['-8x8dct', '1', '-subq', '1']
         audio = [s for s in streams if s.get('codec_type') == 'audio']
         audio_options = (['-c:a', 'copy'] if all(s.get('codec_name') == 'aac' for s in audio)
                          else ['-c:a', 'aac', '-b:a', '192k'])

@@ -101,6 +101,15 @@ footer{width:min(1200px,100%);margin:0 auto;padding:24px 48px;display:flex;justi
 .auth-form input:not([type=checkbox]){width:100%;min-height:50px;border:1px solid #ffffff22;border-radius:12px;padding:14px;background:#00000022;font-size:15px;transition:border-color .18s,box-shadow .18s}
 .auth-form input:not([type=checkbox]):focus-visible{border-color:#ffffff8c;box-shadow:0 0 0 3px #ffffff08;outline:0}
 .auth-form button{margin-top:8px;justify-content:space-between}
+.email-input-wrap{display:flex;gap:8px;align-items:stretch}
+.email-input-wrap input{flex:1}
+.button-code{white-space:nowrap;padding:0 14px;min-height:50px;border-radius:12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.18);color:#fff;font-size:13px;font-weight:600;cursor:pointer;transition:background .2s,border-color .2s;display:inline-flex;align-items:center;justify-content:center}
+.button-code:hover:not(:disabled){background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.3)}
+.button-code:disabled{opacity:0.5;cursor:not-allowed}
+.login-actions-row{display:flex;justify-content:space-between;align-items:center;margin-top:4px}
+.forgot-link{font-size:12px;color:#8e94a0;text-decoration:none;padding:4px 0;background:none;border:none;cursor:pointer}
+.forgot-link:hover{color:#fff;text-decoration:underline}
+#authCode{letter-spacing:4px;font-size:18px;font-weight:700;text-align:center;font-family:monospace}
 .remember{display:flex;align-items:flex-start;gap:11px;margin:12px 0 0;cursor:pointer;font-size:12px;font-weight:500}
 .remember input{appearance:auto;flex:none;width:17px;height:17px;min-height:0;margin:1px 0;padding:0;accent-color:#fff}
 .remember .hint{display:block;margin-top:4px;font-size:11px;font-weight:400;max-width:29ch}
@@ -110,6 +119,8 @@ footer{width:min(1200px,100%);margin:0 auto;padding:24px 48px;display:flex;justi
 #confirmGroup>input{margin-top:10px}
 #message{position:relative;padding:18px 20px;border:1px solid #ffffff38;border-radius:14px;background:#202125;font-size:13px;line-height:1.7;margin-top:22px;animation:result-arrive .25s var(--ease) both}
 #message:before{content:"!";display:inline-grid;place-items:center;border:1px solid currentColor;border-radius:50%;width:18px;height:18px;margin-right:10px;font-size:11px;font-weight:700}
+#message .message-action{margin-left:10px;padding:4px 14px;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:650;cursor:pointer;transition:background .18s,border-color .18s}
+@media(hover:hover){#message .message-action:hover{background:#ffffff1f}}
 :focus-visible{outline:2px solid #f3f3f5;outline-offset:5px}
 .quality-best:has(input:focus-visible),.quality-option:has(input:focus-visible){outline:2px solid #fff;outline-offset:4px}
 ::selection{background:#e4e4e8;color:#111216}
@@ -388,6 +399,30 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
 .detected-platform{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;flex-shrink:0}
 .detected-platform svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .quality-option .quality-size,.quality-option>span{font-variant-numeric:tabular-nums}
+
+.guest-auth-actions{display:flex;align-items:center;gap:10px}
+.guest-auth-actions .quiet,.guest-auth-actions .button{padding:8px 16px;min-height:40px;font-size:13px;border-radius:11px}
+.guest-auth-actions .button{background:#fff;color:#000;font-weight:550}
+@media(max-width:740px){
+ .guest-auth-actions{gap:8px}
+ .guest-auth-actions .quiet,.guest-auth-actions .button{padding:8px 12px;min-height:36px;font-size:12px}
+}
+
+.story-platforms span{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.story-platforms .platform-logo{display:block;flex-shrink:0;width:16px;height:16px;fill:currentColor;color:#fff}
+:root[data-theme=light] .story-platforms .platform-logo{color:var(--ink)}
+
+.story-benefits{display:grid;gap:16px;margin:24px 0 32px;animation:task-enter .3s var(--ease) both}
+.benefit-item{display:flex;align-items:center;gap:14px;font-size:14px;color:var(--muted);line-height:1.5}
+.benefit-item strong{color:var(--ink);font-weight:600}
+.benefit-item svg{color:#fff;background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:8px;padding:3px;flex-shrink:0}
+:root[data-theme=light] .benefit-item svg{color:var(--ink);background:rgba(0,0,0,.05)}
+
+.oauth-section{margin-top:20px}
+#googleBtnWrapper{display:flex;justify-content:center;min-height:44px}
+.auth-divider{display:flex;align-items:center;text-align:center;margin:18px 0 10px;color:var(--muted);font-size:12px}
+.auth-divider:before,.auth-divider:after{content:'';flex:1;border-bottom:1px solid var(--line)}
+.auth-divider span{padding:0 12px}
 .history-filters{display:grid;grid-template-columns:minmax(180px,2fr) repeat(3,minmax(120px,1fr));gap:10px}
 .history-filters select{width:100%;min-width:0;max-width:none}
 .audio-preview{width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:18px}
@@ -629,3 +664,18 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
 }
 @media(max-width:380px){.settings-page .history-heading{flex-direction:column;gap:16px}}
 
+
+/* Footer legal links and account data controls */
+.footer-links{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:12px}
+.footer-links a{color:var(--muted);text-decoration:none}
+.footer-links a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.auth-legal{margin-top:14px;font-size:12px;line-height:1.55}
+.auth-legal a{color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.auth-legal a:hover{color:var(--ink)}
+.account-data-actions{display:grid;gap:18px}
+.danger-zone{border:1px solid rgba(229,72,77,.28);border-radius:16px;padding:18px;background:rgba(229,72,77,.045)}
+.danger-zone h4{margin:0 0 8px;font-size:14px;letter-spacing:-.2px}
+.danger-zone .settings-form{margin-top:14px}
+.settings-page button.danger{background:#e5484d;border-color:#e5484d;color:#fff}
+.settings-page button.danger:hover{background:#d93a40;border-color:#d93a40}
+.settings-page button.danger:disabled{opacity:.55;cursor:not-allowed}

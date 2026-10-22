@@ -14,9 +14,13 @@ const {chromium}=require('C:/Users/ardak/.cache/codex-runtimes/codex-primary-run
    if(body)posts.push({endpoint,body});
    if(endpoint==='profile'){
     if(body?.action==='name')profile.display_name=body.display_name;
-    if(body?.action==='email')profile.email=body.email;
+    if(body?.action==='email'){
+     if(body.code!=='123456')return route.fulfill({status:400,json:{error:'Doğrulama kodu hatalı.'}});
+     profile.email=body.email;
+    }
     data={profile};
-   }else if(endpoint==='shortcut-key')data=body?{enabled:body.action==='create',token:body.action==='create'?'test-only-token':undefined}:{enabled:true};
+   }else if(endpoint==='auth/send-code'){assert.equal(body.purpose,'change-email');assert.equal(body.email,'new@example.invalid');data={ok:true};}
+   else if(endpoint==='shortcut-key')data=body?{enabled:body.action==='create',token:body.action==='create'?'test-only-token':undefined}:{enabled:true};
    else if(endpoint==='sessions')data={items:[{id:'test-session',current:true,device:'Chrome · Windows',created:1750000000}]};
    return route.fulfill({json:data});
   }
@@ -41,6 +45,13 @@ const {chromium}=require('C:/Users/ardak/.cache/codex-runtimes/codex-primary-run
  await page.locator('#profileForm button[type=submit]').click();await page.waitForFunction(()=>document.querySelector('#profileNotice').textContent.includes('kaydedildi'));
  assert.equal(await page.locator('#profileEmail').inputValue(),'new@example.invalid','Saving name must preserve the email draft');
  assert(await page.locator('#profileForm button[type=submit]').isDisabled());
+ await page.locator('#emailSendCode').click();await page.waitForFunction(()=>document.querySelector('#emailNotice').textContent.includes('gönderildi'));
+ await page.locator('#emailPassword').fill('existing-password');await page.locator('#emailCode').fill('000000');
+ await page.locator('#emailForm button[type=submit]').click();await page.waitForFunction(()=>document.querySelector('#emailNotice').textContent.includes('hatalı'));
+ assert.equal(profile.email,'arda@example.invalid');
+ await page.locator('#emailCode').fill('123456');await page.locator('#emailForm button[type=submit]').click();
+ await page.waitForFunction(()=>document.querySelector('#emailNotice').textContent.includes('güncellendi'));
+ assert.equal(profile.email,'new@example.invalid');assert.equal(await page.locator('#emailCode').inputValue(),'');
  await page.getByRole('link',{name:'Güvenlik Şifre ve oturumlar',exact:true}).click();
  await page.locator('#settingsCurrentPassword').fill('existing-password');await page.locator('#settingsNewPassword').fill('new-password-123');await page.locator('#settingsConfirmPassword').fill('different-password');
  await page.locator('#passwordForm button[type=submit]').click();assert.match(await page.locator('#passwordNotice').innerText(),/eşleşmiyor/);
@@ -56,7 +67,7 @@ const {chromium}=require('C:/Users/ardak/.cache/codex-runtimes/codex-primary-run
  await page.locator('#shortcutCreate').click();await page.locator('#shortcutConfirmAction').click();await page.locator('#shortcutToken').waitFor({state:'visible'});
  assert.equal(posts.filter(p=>p.endpoint==='shortcut-key').length,count+1);
  assert.equal(await page.locator('#shortcutToken').inputValue(),'test-only-token');
- assert.match(await page.locator('.shortcut-install a').getAttribute('href'),/AKIS-v12\.shortcut$/);
+ assert.match(await page.locator('.shortcut-install a').getAttribute('href'),/AKIS-v13\.shortcut$/);
  await page.getByRole('link',{name:'Hesap Ad ve e-posta',exact:true}).click();assert.equal(await page.locator('#profileEmail').inputValue(),'new@example.invalid');
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'artifacts/settings-improved-mobile-account.png',fullPage:true});
  for(const width of [320,390,740,1280]){

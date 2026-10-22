@@ -13,6 +13,7 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.request
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -29,6 +30,9 @@ from instagram_photos import photo_entries, prepare_images
 from shortcut_details import best_source_size, quality_options, resolve_quality, alternatives, stage_details
 from download_errors import DownloadError, TransientError, classify_download_error
 from reuse import reuse_metadata, reuse_output
+from mailer import send_verification_email
+import member_data
+from legal import register_legal
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('DATA_DIR', ROOT / 'data'))
@@ -43,11 +47,13 @@ app.config.update(MAX_CONTENT_LENGTH=4096, SESSION_COOKIE_NAME='video_panel',
                   PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
 MEMBERS_ADMIN_KEY = os.environ.get('MEMBERS_ADMIN_KEY', '')
 accounts = Accounts(DATA / 'members.sqlite3')
+register_legal(app, BASE)
 YTDLP = os.environ.get('YTDLP', '/opt/video-downloader/bin/yt-dlp')
 FFMPEG = os.environ.get('FFMPEG_DIR', '/opt/video-downloader/bin')
 DENO = os.environ.get('DENO', '/opt/video-downloader/bin/deno')
 YOUTUBE_COOKIES = Path(os.environ.get('YOUTUBE_COOKIES_FILE', '/var/lib/video-downloader/youtube-cookies.txt'))
 YOUTUBE_PROXY = os.environ.get('YOUTUBE_PROXY', '').strip()
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '455219079331-pb9upn4nqi3ucbltvecnrrjd9nv6970r.apps.googleusercontent.com').strip()
 NGINX_ACCEL = os.environ.get('NGINX_ACCEL', '0') == '1'
 DOWNLOAD_RATE = os.environ.get('DOWNLOAD_RATE', '64M')
 YTDLP_WORKER_PYTHON = os.environ.get('YTDLP_WORKER_PYTHON', '')
@@ -64,10 +70,27 @@ class Cancelled(Exception):
 
 class SizeLimitError(ValueError):
     pass
+
+class JoinPrompt(ValueError):
+    """A guest reached a membership limit; the UI offers a friendly sign-up shortcut."""
+
+
+class GuestSizeLimit(SizeLimitError, JoinPrompt):
+    """Guest file-size cap: still retryable with a lower quality, but nudges sign-up."""
+
+
+def join_response(error, code=429):
+    return jsonify(error=str(error), upgrade=True), code
+
 MAX_BYTES = 2 * 1024 ** 3
 TTL = 3600
 MEMBER_PENDING = 4
+GUEST_PENDING = 1
+GUEST_IP_PENDING = 2
+GUEST_GLOBAL_PENDING = 4
 MEMBER_DISK_BYTES = 4 * MAX_BYTES
+GUEST_DISK_BYTES = 300 * 1024 * 1024
+GUEST_MAX_DURATION = 900
 MIN_FREE_BYTES = 4 * MAX_BYTES + 1024 ** 3  # Two transfers with merge space and a 1 GiB reserve.
 login_slots = threading.BoundedSemaphore(2)
 DOMAINS = {'youtube.com': 'YouTube', 'youtu.be': 'YouTube', 'x.com': 'X',
@@ -126,6 +149,10 @@ def command(url):
             '--max-filesize', str(MAX_BYTES), '--match-filter', '!is_live & duration <=? 1800',
             '--', url]
     host = (urlsplit(url).hostname or '').lower()
+    # A status can include both its own and a quoted video's media. Keep one
+    # entry even during a fresh download, without breaking card-only videos.
+    if host in ('x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'):
+        args = args[:-2] + ['--playlist-items', '1'] + args[-2:]
     if host == 'youtu.be' or host == 'youtube.com' or host.endswith('.youtube.com'):
         if YOUTUBE_PROXY:
             args = args[:-2] + ['--proxy', YOUTUBE_PROXY] + args[-2:]
@@ -220,7 +247,13 @@ def rotate_youtube_proxy(directory=None, job_id=None):
 
 
 def check_job_access(job):
-    if job.get('cancel_requested') or not accounts.authorized(job['owner'].removeprefix('member:')):
+    owner = job.get('owner', '')
+    if job.get('cancel_requested'):
+        raise Cancelled()
+    if owner.startswith('member:'):
+        if not accounts.authorized(owner.removeprefix('member:')):
+            raise Cancelled()
+    elif not owner.startswith('guest:'):
         raise Cancelled()
 
 
@@ -246,16 +279,46 @@ def owner_bytes(owner):
     return total
 
 
+def guest_network():
+    address = ipaddress.ip_address(request.remote_addr or '127.0.0.1')
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    network = str(ipaddress.ip_network(str(address) + '/64', strict=False)) if address.version == 6 else str(address)
+    return hmac.new(app.secret_key.encode(), network.encode(), 'sha256').hexdigest()
+
+
 def admit_work(owner, amount=1):
     """Caller holds lock; all routes and retries share this reservation check."""
     if work.full() or work.qsize()+amount>work.maxsize:
         raise ValueError('Sıra dolu. Biraz sonra tekrar dene.')
-    if sum(j['owner']==owner and (j['status'] in ACTIVE or j.get('_action') == 'preview') for j in jobs.values())+amount>MEMBER_PENDING:
-        raise ValueError('Aynı anda en fazla 4 işlem ekleyebilirsin. Hazırlanan işlemlerden sonra tekrar dene.')
-    if owner_bytes(owner)>=MEMBER_DISK_BYTES:
-        raise ValueError('Dosya kotan dolu. Dosyaların süresi dolduktan sonra tekrar dene.')
-    if accounts.limited('job-budget',owner,60,3600,amount):
-        raise ValueError('Saatlik işlem sınırına ulaştın. Daha sonra tekrar dene.')
+    is_guest = owner.startswith('guest:')
+    max_pending = GUEST_PENDING if is_guest else MEMBER_PENDING
+    disk_limit = GUEST_DISK_BYTES if is_guest else MEMBER_DISK_BYTES
+    budget_max = 10 if is_guest else 60
+    if sum(j['owner']==owner and (j['status'] in ACTIVE or j.get('_action') == 'preview') for j in jobs.values())+amount>max_pending:
+        if is_guest:
+            raise JoinPrompt('Şu an misafir olarak tek seferde bir işlem hazırlayabilirsin. Ücretsiz kayıt olursan aynı anda 4 indirmeye kadar sıraya ekleyebilirsin.')
+        raise ValueError('Şu an en fazla 4 işlem hazırlanıyor. Hazırlananları indirdikten sonra yeni işlem ekleyebilirsin.')
+    if owner_bytes(owner)>=disk_limit:
+        if is_guest:
+            raise JoinPrompt('Misafir kotan (300 MB) doldu. Ücretsiz kayıt olursan 8 GB kotayla daha fazla dosyayı saklayabilirsin.')
+        raise ValueError('Dosya kotan doldu. Süresi dolan dosyalar temizlendiğinde tekrar deneyebilirsin.')
+    budget_owner = owner
+    if is_guest:
+        network = guest_network()
+        guest_jobs = [j for j in jobs.values() if j['owner'].startswith('guest:')]
+        pending = [j for j in guest_jobs if j['status'] in ACTIVE or j.get('_action') == 'preview']
+        if (len(pending) + amount > GUEST_GLOBAL_PENDING or
+                sum(j.get('_guest_network') == network for j in pending) + amount > GUEST_IP_PENDING):
+            raise JoinPrompt('Misafir işlem sınırına ulaşıldı. Hazırlanan işlemlerin bitmesini bekle veya ücretsiz kayıt ol.')
+        owners = {j['owner'] for j in guest_jobs if j.get('_guest_network') == network}
+        if sum(owner_bytes(item) for item in owners) >= GUEST_DISK_BYTES:
+            raise JoinPrompt('Bu ağın misafir dosya kotası doldu. Dosyaların süresi dolunca tekrar dene veya ücretsiz kayıt ol.')
+        budget_owner = 'guest-network:' + network
+    if accounts.limited('job-budget',budget_owner,budget_max,3600,amount):
+        if is_guest:
+            raise JoinPrompt('Misafir olarak saatte 10 işlem hazırlayabilirsin. Bu sınıra ulaştın; ücretsiz kayıt olursan saatte 60 işleme çıkabilirsin.')
+        raise ValueError('Saatlik işlem sınırına ulaştın. Kısa bir aradan sonra tekrar deneyebilirsin.')
 
 
 def invalidate_member_jobs(member_id, delete=False):
@@ -430,6 +493,13 @@ def process(job_id, action):
             text=run_process([python,str(ROOT/'photo_extract.py'),job['url']],directory,100,job_id)
             gallery_used=True
         info = next((json.loads(line) for line in text.splitlines() if line.startswith('{')), None)
+        # --no-playlist alone does not flatten Twitter multi-video results.
+        # Select only a playable entry; photo playlists retain their own path.
+        if job.get('platform') == 'X' and info and info.get('_type') in ('playlist','multi_video'):
+            entries = info.get('entries') or []
+            first = entries[0] if entries else None
+            if isinstance(first,dict) and any(f.get('vcodec') not in (None,'none') for f in first.get('formats',[])):
+                info = first
         # X can return success with metadata but no playable formats for photos.
         if photo_mode and job['platform'] in ('TikTok','X') and not gallery_used and not any(
                 f.get('vcodec') not in (None,'none') for f in (info or {}).get('formats',[])):
@@ -443,6 +513,8 @@ def process(job_id, action):
                 state.save(job)
             items = prepare_images(images,directory,args,FFMPEG,
                 lambda argv:run_process(argv,directory,180,job_id))
+            if job.get('owner','').startswith('guest:') and sum(i['size'] for i in items)>GUEST_DISK_BYTES:
+                raise JoinPrompt('Bu fotoğraf gönderisi misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 8 GB kotayla tüm fotoğrafları indirebilirsin.')
             if NGINX_ACCEL and items:
                 subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:--x', str(directory)],
                                check=True, timeout=10)
@@ -460,7 +532,11 @@ def process(job_id, action):
             return
         if not info or info.get('_type') in ('playlist', 'multi_video'):
             raise ValueError('Tek bir videonun bağlantısını kullan. Albüm ve oynatma listeleri desteklenmiyor.')
-        if info.get('is_live') or (info.get('duration') or 0) > 1800:
+        is_guest = job.get('owner', '').startswith('guest:')
+        max_dur = GUEST_MAX_DURATION if is_guest else 1800
+        if info.get('is_live') or (info.get('duration') or 0) > max_dur:
+            if is_guest and (info.get('duration') or 0) > GUEST_MAX_DURATION:
+                raise JoinPrompt('Misafir olarak 15 dakikaya kadar videolar hazırlayabilirsin. Ücretsiz kayıt olursan 30 dakikaya kadar videoları indirebilirsin.')
             raise ValueError('En fazla 30 dakikalık, canlı yayın olmayan bir video seç.')
         # Keep extraction results private to this job and reuse the signed media URLs.
         metadata = directory / 'source.info.json'
@@ -554,13 +630,15 @@ def process(job_id, action):
             raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
         if file.stat().st_size > MAX_BYTES:
             raise SizeLimitError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
+        if job.get('owner','').startswith('guest:') and file.stat().st_size > GUEST_DISK_BYTES:
+            raise GuestSizeLimit('Bu video misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 2 GB’a kadar indirebilirsin.')
         if job.get('ios_compatible'):
             with lock:
                 job.update(phase='iphone', progress=98, speed=None, eta=None)
                 state.save(job)
             iphone_started = time.monotonic()
             job['iphone_transcoded'] = prepare_photos(file, FFMPEG,
-                lambda args: run_process(args, directory, 900, job_id))
+                lambda args: run_process(args, directory, 900, job_id), platform=job.get('platform'))
             job['timings']['iphone_prepare'] = round(time.monotonic() - iphone_started, 3)
             if file.stat().st_size > MAX_BYTES:
                 raise SizeLimitError('iPhone için hazırlanan video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
@@ -670,7 +748,8 @@ def worker(inspect_only=False):
                                         else 'İşlem tamamlanamadı. Başka bir bağlantı dene.', updated=time.time(),
                                         error_kind='transient' if isinstance(error,TransientError) else 'size_limit' if isinstance(error,SizeLimitError) else 'permanent',
                                         error_code=getattr(error,'code','size_limit' if isinstance(error,SizeLimitError) else 'processing_failed'),
-                                        retryable=isinstance(error,TransientError))
+                                        retryable=isinstance(error,TransientError),
+                                        upgrade=isinstance(error, JoinPrompt))
                     accounts.finish_job(job_id,'error',jobs[job_id])
             shutil.rmtree(DATA / job_id, ignore_errors=True)
         finally:
@@ -686,14 +765,20 @@ def worker(inspect_only=False):
             work.task_done()
 
 
+last_maintenance = 0
+
+
 def cleaner():
+    global last_maintenance
     while True:
         with lock:
             for job_id, job in list(jobs.items()):
-                member_id=job['owner'].removeprefix('member:')
-                if not accounts.exists(member_id):
-                    invalidate_member_jobs(member_id,True)
-                    continue
+                owner=job.get('owner','')
+                if owner.startswith('member:'):
+                    member_id=owner.removeprefix('member:')
+                    if not accounts.exists(member_id):
+                        invalidate_member_jobs(member_id,True)
+                        continue
                 if job['status'] not in ACTIVE and job_expired(job):
                     shutil.rmtree(DATA / job_id, ignore_errors=True)
                     del jobs[job_id]
@@ -701,6 +786,12 @@ def cleaner():
             for path in DATA.iterdir():
                 if path.is_dir() and path.name not in jobs and time.time() - path.stat().st_mtime > TTL:
                     shutil.rmtree(path, ignore_errors=True)
+        if time.time() - last_maintenance > 6 * 3600:
+            try:
+                accounts.maintenance()
+            except Exception:
+                app.logger.exception('Account maintenance failed')
+            last_maintenance = time.time()
         time.sleep(60)
 
 
@@ -739,14 +830,35 @@ def access():
         else:
             g.video_user = accounts.authenticate(request_cookie_token())
         # Never accept the old shared-password session as membership authorization.
+        if session.get('owner') and not str(session.get('owner')).startswith(('member:', 'guest:')):
+            session.clear()
         session['authenticated'] = bool(g.video_user)
         if g.video_user:
             session['owner'] = 'member:' + g.video_user['id']
-        else:
+        elif request.cookies.get(COOKIE):
+            # A present but invalid/revoked member cookie is treated as unauthenticated member attempt
             session.pop('owner', None)
-    if request.path.startswith(BASE + '/api/') and request.path not in (BASE + '/api/login', BASE + '/api/register', BASE + '/api/logout', BASE + '/api/session'):
+        else:
+            if not session.get('guest_id'):
+                session['guest_id'] = secrets.token_hex(16)
+            session['owner'] = 'guest:' + session['guest_id']
+    if request.path.startswith(BASE + '/api/') and request.path not in (BASE + '/api/login', BASE + '/api/register', BASE + '/api/logout', BASE + '/api/session', BASE + '/api/auth/google', BASE + '/api/auth/send-code', BASE + '/api/auth/reset-password'):
         if not session.get('authenticated'):
-            return jsonify(error='Panele giriş yap.'), 401
+            if not session.get('owner'):
+                return jsonify(error='Oturumun sonlandı veya geçersiz. Tekrar giriş yap.'), 401
+            guest_allowed = (
+                BASE + '/api/inspect',
+                BASE + '/api/jobs',
+                BASE + '/api/batch',
+                BASE + '/api/queue/move',
+                BASE + '/api/queue/cancel',
+                BASE + '/api/queue/clear',
+            )
+            is_job_item = bool(re.match(r'^' + re.escape(BASE) + r'/api/jobs/[a-f0-9]{32}(?:/|$)', request.path))
+            if not (request.path in guest_allowed or is_job_item):
+                return jsonify(error='Bu bölüm üyelere özel. Ücretsiz kayıt olup tüm özellikleri açabilirsin.', upgrade=True), 401
+            if g.shortcut_request:
+                return jsonify(error='Kestirme için bir API anahtarı gerekiyor. Ücretsiz kayıt olup ayarlardan anahtarını alabilirsin.', upgrade=True), 401
 
 
 @app.after_request
@@ -765,8 +877,8 @@ def headers(response):
     response.headers['X-Robots-Tag'] = 'noindex, nofollow'
     response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=()'
     response.headers['Content-Security-Policy'] = (
-        "default-src 'self'; img-src 'self' https:; style-src 'self'; "
-        "script-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+        "default-src 'self'; img-src 'self' https:; style-src 'self' 'unsafe-inline' https://accounts.google.com; "
+        "script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; object-src 'none'; frame-ancestors 'none'; "
         "base-uri 'self'; form-action 'self'"
     )
     return response
@@ -807,7 +919,58 @@ def service_worker():
 @app.get(BASE + '/api/session')
 def session_info():
     user = getattr(g, 'video_user', None)
-    return jsonify(authenticated=bool(user), email=user['email'] if user else None)
+    return jsonify(authenticated=bool(user), email=user['email'] if user else None, google_client_id=GOOGLE_CLIENT_ID)
+
+
+@app.post(BASE + '/api/auth/google')
+def auth_google():
+    payload = request.get_json() or {}
+    credential = payload.get('credential')
+    if not credential or not isinstance(credential, str) or len(credential) > 4096:
+        return jsonify(error='Geçersiz Google kimlik bilgisi.'), 400
+    if accounts.limited('oauth-ip', request.remote_addr or '', 20, 300):
+        return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
+    try:
+        req = urllib.request.Request(
+            'https://oauth2.googleapis.com/tokeninfo?id_token=' + quote(credential),
+            headers={'User-Agent': 'Akis-OAuth/1.0'}
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            info = json.loads(resp.read().decode('utf-8'))
+    except Exception:
+        return jsonify(error='Google kimliği doğrulanamadı. Tekrar dene.'), 400
+
+    aud = info.get('aud')
+    if aud != GOOGLE_CLIENT_ID:
+        return jsonify(error='Google istemci kimliği eşleşmedi.'), 400
+    if str(info.get('email_verified')).lower() != 'true':
+        return jsonify(error='Google e-posta adresi doğrulanmamış.'), 400
+
+    email = info.get('email')
+    subject = info.get('sub')
+    if not isinstance(subject, str) or not subject or len(subject) > 255:
+        return jsonify(error='Geçersiz Google kullanıcı kimliği.'), 400
+    name = info.get('name') or info.get('given_name') or ''
+    try:
+        token = accounts.login_oauth(
+            email=email,
+            subject=subject,
+            display_name=name,
+            remember=True,
+            device=request.user_agent.string,
+            ip=request.remote_addr or ''
+        )
+    except (ValueError, PermissionError) as error:
+        return jsonify(error=str(error)), 400
+
+    session.clear()
+    body = dict(ok=True)
+    if is_extension_request():
+        body['session_token'] = token
+    response = jsonify(**body)
+    response.set_cookie(COOKIE, token, max_age=COOKIE_DAYS * 86400,
+                        secure=True, httponly=True, samesite='Strict', path=BASE)
+    return response
 
 
 @app.post(BASE + '/api/login')
@@ -844,16 +1007,60 @@ def login():
     return response
 
 
+@app.post(BASE + '/api/auth/send-code')
+def send_code():
+    if accounts.limited('send-code-ip', request.remote_addr or '', 15, 3600):
+        return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
+    payload = request.get_json() or {}
+    email = payload.get('email', '')
+    purpose = payload.get('purpose', 'register')
+    member_id = None
+    if purpose == 'change-email':
+        if not g.video_user:
+            return jsonify(error='E-posta değiştirmek için giriş yap.'), 401
+        member_id = g.video_user['id']
+        if accounts.limited('change-email-code', member_id, 5, 3600):
+            return jsonify(error='Çok fazla kod isteği. Bir süre sonra tekrar dene.'), 429
+    try:
+        code = accounts.create_email_code(email, purpose, member_id=member_id)
+        ok, reason = send_verification_email(email, code, purpose)
+        if not ok:
+            return jsonify(error='E-posta gönderilemedi. Lütfen sistem yöneticisi ile iletişime geç.'), 500
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(ok=True, message='Doğrulama kodu e-posta adresine gönderildi.')
+
+
+@app.post(BASE + '/api/auth/reset-password')
+def reset_password():
+    if accounts.limited('reset-password-ip', request.remote_addr or '', 10, 3600):
+        return jsonify(error='Çok fazla deneme yapıldı. Daha sonra tekrar dene.'), 429
+    payload = request.get_json() or {}
+    email = payload.get('email')
+    code = payload.get('code')
+    new_password = payload.get('new_password')
+    if not email or not code or not new_password:
+        return jsonify(error='Tüm alanları doldurmalısın.'), 400
+    try:
+        accounts.reset_password(email, code, new_password)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(ok=True, message='Şifren başarıyla yenilendi. Yeni şifrenle giriş yapabilirsin.')
+
+
 @app.post(BASE + '/api/register')
 def register():
     if accounts.limited('register', request.remote_addr or '', 5, 3600):
         return jsonify(error='Çok fazla kayıt isteği. Daha sonra tekrar dene.'), 429
-    payload = request.get_json()
+    payload = request.get_json() or {}
+    code = payload.get('code')
+    if not code:
+        return jsonify(error='E-posta doğrulama kodu gerekli.'), 400
     try:
-        accounts.create(payload.get('email'), payload.get('password'))
+        accounts.create(payload.get('email'), payload.get('password'), approved=True, ip=request.remote_addr or '', code=code)
     except ValueError as error:
         return jsonify(error=str(error)), 400
-    return jsonify(ok=True, message='Üyeliğin oluşturuldu. Yönetici onayından sonra giriş yapabilirsin.'), 201
+    return jsonify(ok=True, message='Hesabın başarıyla oluşturuldu ve doğrulandı. Şimdi giriş yapabilirsin.'), 201
 
 
 @app.post(BASE + '/api/logout')
@@ -902,6 +1109,37 @@ def revoke_session():
     return response
 
 
+@app.get(BASE + '/api/account/export')
+def account_export():
+    member_id = g.video_user['id']
+    if accounts.limited('account-export', member_id, 10, 3600):
+        return jsonify(error='Çok fazla veri indirme isteği. Bir süre sonra tekrar dene.'), 429
+    payload = member_data.export_json(accounts, member_id)
+    filename = 'akis-verilerim-' + time.strftime('%Y%m%d') + '.json'
+    return Response(payload, mimetype='application/json',
+                    headers={'Content-Disposition': 'attachment; filename="' + filename + '"'})
+
+
+@app.post(BASE + '/api/account/delete')
+def account_delete():
+    member_id = g.video_user['id']
+    if accounts.limited('account-delete', member_id, 5, 3600):
+        return jsonify(error='Çok fazla silme denemesi. Bir süre sonra tekrar dene.'), 429
+    payload = request.get_json() or {}
+    if str(payload.get('confirm', '')).strip().upper() != 'SIL':
+        return jsonify(error='Silmek için onay alanına SIL yazmalısın.'), 400
+    try:
+        accounts.delete_self(member_id, payload.get('password'))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    with lock:
+        invalidate_member_jobs(member_id, True)
+    session.clear()
+    response = jsonify(ok=True)
+    response.delete_cookie(COOKIE, path=BASE, secure=True, httponly=True, samesite='Strict')
+    return response
+
+
 @app.route('/internal/video-members', methods=['GET', 'POST'])
 def manage_members():
     # This path is not published by Nginx. Dashboard additionally authenticates its administrator.
@@ -931,6 +1169,8 @@ def video_key(url, platform):
         identity = parse_qs(u.query).get('v', [''])[0] if path == '/watch' else path.split('/')[-1]
     elif platform == 'X':
         identity = re.search(r'/status/(\d+)', path).group(1)
+        video = re.search(r'/video/(\d+)$', path)
+        identity += ':video:' + str(int(video.group(1)) if video else 1)
     else:
         identity = u.hostname.lower() + path
     return platform + ':' + identity
@@ -1010,6 +1250,7 @@ def enqueue_inspection(body):
         if len(owned) >= 24 or len(jobs) >= 96 or work.full():
             return jsonify(error='İşlem sınırına ulaşıldı. Daha sonra tekrar dene.'), 429
         try:admit_work(session['owner'])
+        except JoinPrompt as error:return join_response(error)
         except ValueError as error:return jsonify(error=str(error)),429
         job_id = secrets.token_hex(16)
         jobs[job_id] = dict(id=job_id, url=url, platform=platform, owner=session['owner'],
@@ -1018,7 +1259,10 @@ def enqueue_inspection(body):
                             timings={}, _started=time.monotonic(), _cache_key=key,mode=mode,
                             ios_compatible=ios_compatible,include_photos=include_photos,
                             select_quality=bool(getattr(g,'shortcut_request',False) and body.get('select_quality') is True),**options)
-        accounts.add_job(job_id,g.video_user['id'],platform)
+        if session['owner'].startswith('guest:'):
+            jobs[job_id]['_guest_network'] = guest_network()
+        if g.video_user:
+            accounts.add_job(job_id,g.video_user['id'],platform)
         work.put_nowait((job_id, 'inspect'))
     return jsonify(id=job_id), 202
 
@@ -1097,6 +1341,7 @@ def retry_job(job_id):
                 return jsonify(error='Önerilen daha düşük bir kalite seç.'),400
         if work.full():return jsonify(error='İndirme sırası dolu. Daha sonra tekrar dene.'),429
         try:admit_work(session['owner'])
+        except JoinPrompt as error:return join_response(error)
         except ValueError as error:return jsonify(error=str(error)),429
         job.update(status='queued',phase='queued',progress=0,error=None,cancel_requested=False,retry_count=0,
                    auto_prepare=selected is not None,requested_quality=selected,timings={},updated=time.time(),error_kind=None,error_code=None,retryable=False)
@@ -1130,6 +1375,7 @@ def audio_preview(job_id):
         if request.method=='POST' and status not in ('queued','preparing','ready'):
             if job.get('_action') or work.full():return jsonify(error='Başka bir işlem sürüyor. Biraz sonra tekrar dene.'),409
             try:admit_work(session['owner'])
+            except JoinPrompt as error:return join_response(error)
             except ValueError as error:return jsonify(error=str(error)),429
             job.update(preview_status='queued',preview_error=None)
             work.put_nowait((job_id,'preview'))
@@ -1163,6 +1409,7 @@ def download(job_id):
         try:options=download_settings(payload, job.get('duration') or 0)
         except ValueError as error:return jsonify(error=str(error)),400
         try:admit_work(session['owner'])
+        except JoinPrompt as error:return join_response(error)
         except ValueError as error:return jsonify(error=str(error)),429
         job.update(status='queued', quality=quality, mode=mode, updated=time.time(),progress=0,phase='queued',**options)
         work.put_nowait((job_id, 'download'))
@@ -1182,13 +1429,17 @@ def batch_inspect():
         if len(owned)+len(validated)>24 or len(jobs)+len(validated)>96 or work.qsize()+len(validated)>work.maxsize:
             return jsonify(error='İşlem sınırı dolu. Devam eden işlemlerden sonra yeniden dene.'),429
         try:admit_work(session['owner'],len(validated))
+        except JoinPrompt as error:return join_response(error)
         except ValueError as error:return jsonify(error=str(error)),429
         result=[]
         for url,platform in validated:
             job_id=secrets.token_hex(16)
             jobs[job_id]=dict(id=job_id,url=url,platform=platform,owner=session['owner'],status='queued',
                 auto_prepare=False,requested_quality=None,timings={},_started=time.monotonic(),_cache_key=video_key(url,platform),updated=time.time(),progress=0)
-            accounts.add_job(job_id,g.video_user['id'],platform)
+            if session['owner'].startswith('guest:'):
+                jobs[job_id]['_guest_network'] = guest_network()
+            if g.video_user:
+                accounts.add_job(job_id,g.video_user['id'],platform)
             work.put_nowait((job_id,'inspect'));result.append(dict(id=job_id,url=url))
     return jsonify(items=result),202
 
@@ -1317,7 +1568,8 @@ def serve_job_file(job_id,inline=False):
         if not (DATA / job_id / ('video.'+ext)).is_file():
             return jsonify(error='Dosyanın süresi doldu. Videoyu yeniden hazırla.'),404
         if request.method=='GET' and not inline:
-            accounts.record_download(g.video_user['id'],job_id,job)
+            if g.video_user:
+                accounts.record_download(g.video_user['id'],job_id,job)
         title = re.sub(r'[^\w .-]', '', job.get('download_name') or job['title'])[:100].strip() or 'video'
         if NGINX_ACCEL:
             filename = title + '.'+ext
@@ -1396,7 +1648,8 @@ def shortcut_image(job_id,index):
         target=DATA/job_id/('photo-'+str(index)+'.jpg')
         if not target.is_file():return jsonify(error='Fotoğrafın süresi doldu.'),404
         inline=request.args.get('inline')=='1'
-        if request.method=='GET' and not inline:accounts.record_download(g.video_user['id'],job_id,job)
+        if request.method=='GET' and not inline and g.video_user:
+            accounts.record_download(g.video_user['id'],job_id,job)
         if request.args.get('encoding')=='base64':
             # Opt-in text transport avoids native Shortcuts HTTP image coercion.
             # Keep the existing authenticated JPEG download unchanged.

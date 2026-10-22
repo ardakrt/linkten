@@ -45,7 +45,7 @@ def image_metadata(messages,url,error=None):
         if extension not in ('jpg','jpeg','png','webp','avif') and meta.get('type')!='image':continue
         if not media.startswith('https://'):continue
         entries.append(dict(id=str(len(entries)),title=meta.get('title') or meta.get('content') or 'Fotoğraflar',
-                            formats=[],thumbnails=[dict(url=media)],http_headers={'Referer':url}))
+                            formats=[],thumbnails=[dict(url=media,**({'ext':extension} if extension in ('jpg','jpeg','png','webp','avif') else {}))],http_headers={'Referer':url}))
     if entries and has_video:raise ValueError('Fotoğraf ve video karışık albümler henüz desteklenmiyor.')
     if not entries:
         if error:raise classify_download_error(type(error).__name__+': '+str(error))

@@ -105,7 +105,8 @@ class ShortcutTests(unittest.TestCase):
         job=dict(id=key,owner='member:'+self.uid,status='complete',updated=time.time(),title='Test',size=10,mode='video')
         self.module.jobs[key]=job
         directory=Path(self.temp.name)/key;directory.mkdir();(directory/'video.mp4').write_bytes(b'0123456789')
-        self.assertEqual(self.get(path+'/watch').status_code,401)
+        # Unauthenticated request from a guest cannot access a member's job (returns 404 not found)
+        self.assertEqual(self.get(path+'/watch').status_code,404)
         self.post('login',dict(email='shortcut@example.invalid',password='original-password'))
         with patch.object(self.module,'NGINX_ACCEL',False),patch.object(self.store,'record_download') as record:
             response=self.get(path+'/watch',headers={'Range':'bytes=2-5'})
@@ -124,7 +125,8 @@ class ShortcutTests(unittest.TestCase):
         job=dict(id=key,owner='member:'+self.uid,status='complete',updated=time.time(),media_type='image',items=[dict(index=0)],title='Photo')
         self.module.jobs[key]=job
         directory=Path(self.temp.name)/key;directory.mkdir();(directory/'photo-0.jpg').write_bytes(b'jpeg')
-        self.assertEqual(self.get(path+'?inline=1').status_code,401)
+        # Unauthenticated request from a guest cannot access a member's photo (returns 404 not found)
+        self.assertEqual(self.get(path+'?inline=1').status_code,404)
         self.post('login',dict(email='shortcut@example.invalid',password='original-password'))
         with patch.object(self.store,'record_download') as record:
             response=self.get(path+'?inline=1');self.assertEqual(response.data,b'jpeg')

@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+REPOSITORY=rclone:gdrive:ServerBackups/akis-restic
+TARGET=/var/tmp/akis-restore
+SNAPSHOT=latest
+APPLY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --apply) APPLY=1; shift ;;
+    --target) TARGET="$2"; shift 2 ;;
+    --snapshot) SNAPSHOT="$2"; shift 2 ;;
+    -h|--help)
+      echo "Kullanım: sudo akis-restore [--apply] [--target /var/tmp/akis-restore] [--snapshot latest]"
+      echo "Varsayılan yalnızca deneme (dry-run) yapar; --apply olmadan dosya yazmaz."
+      exit 0 ;;
+    *) echo "Bilinmeyen argüman: $1" >&2; exit 2 ;;
+  esac
+done
+if [ "$TARGET" = "/" ]; then
+  echo "Hedef / olamaz; önce geçici bir dizine aç, sonra staging içeriğini / üzerine kopyala." >&2
+  exit 2
+fi
+TARGET=$(readlink -f -- "$TARGET")
+case "$TARGET" in
+  /var/tmp/?*|/tmp/?*) ;;
+  *) echo "Hedef /var/tmp veya /tmp altında olmalı: $TARGET" >&2; exit 2 ;;
+esac
+export RESTIC_REPOSITORY="$REPOSITORY"
+export RESTIC_PASSWORD_FILE=/root/.config/restic/akis.password
+export RESTIC_CACHE_DIR=/opt/backups/akis/restic-cache
+export RCLONE_CONFIG=/root/.config/rclone/rclone.conf
+CMD=(/usr/local/bin/restic
+  -o rclone.program=/usr/local/bin/rclone
+  -o "rclone.args=serve restic --stdio --config /root/.config/rclone/rclone.conf --tpslimit 3 --bwlimit 4M --transfers 1 --checkers 2")
+"${CMD[@]}" snapshots --tag akis
+if [ "$APPLY" -eq 0 ]; then
+  "${CMD[@]}" restore "$SNAPSHOT" --target "$TARGET" --dry-run
+  echo "Deneme tamam. Gerçek geri yükleme için --apply ekle."
+  exit 0
+fi
+rm -rf -- "$TARGET"
+mkdir -p "$TARGET"
+"${CMD[@]}" restore "$SNAPSHOT" --target "$TARGET"
+STAGE="$TARGET/opt/backups/akis/staging"
+if [ ! -d "$STAGE" ]; then
+  echo "Beklenen staging dizini bulunamadı: $STAGE" >&2
+  exit 1
+fi
+echo "Dosyalar $STAGE içinden / üzerine kopyalanıyor..."
+cp -a "$STAGE/." /
+echo "Geri yükleme tamam. Servisi yeniden başlatmadan önce sahiplik/izinleri kontrol et."

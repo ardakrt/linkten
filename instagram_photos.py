@@ -24,14 +24,35 @@ def photo_entries(info):
     return images
 
 
-def _verify_photo(tools, target, index):
+def _verify_photo(tools, target, index, run=None):
     result = subprocess.run([str(Path(tools)/'ffprobe'), '-v', 'error', '-show_entries',
         'stream=codec_name,width,height', '-of', 'json', str(target)],
         capture_output=True, text=True, check=True, timeout=15)
     streams = json.loads(result.stdout).get('streams', [])
-    if len(streams) != 1 or streams[0].get('codec_name') != 'mjpeg' or not all(
+    if len(streams) != 1 or not all(
             0 < streams[0].get(k, 0) <= 30000 for k in ('width', 'height')):
         raise ValueError('İndirilen fotoğraf doğrulanamadı.')
+    codec=streams[0].get('codec_name')
+    if codec!='mjpeg':
+        # Extensionless CDN URLs can contain PNG/WebP/AVIF bytes even when
+        # yt-dlp names them .jpg and consequently skips thumbnail conversion.
+        # Trust the probed content, and use the cancellable job runner.
+        if run is None or codec not in ('png','webp','av1'):
+            raise ValueError('İndirilen fotoğraf doğrulanamadı.')
+        normalized=target.with_name(target.stem+'-normalized.jpg')
+        try:
+            run([str(Path(tools)/'ffmpeg'),'-nostdin','-y','-v','error','-i',str(target),
+                 '-map','0:v:0','-frames:v','1','-c:v','mjpeg','-q:v','2',
+                 '-pix_fmt','yuvj444p',str(normalized)])
+            if not normalized.is_file() or not 0<normalized.stat().st_size<=MAX_PHOTO_BYTES:
+                raise ValueError('Fotoğraf indirilemedi veya 20 MB sınırını aşıyor.')
+            result=_verify_photo(tools,normalized,index)
+            if (result['width'],result['height'])!=(streams[0]['width'],streams[0]['height']):
+                raise ValueError('İndirilen fotoğraf doğrulanamadı.')
+            normalized.replace(target)
+            return result
+        finally:
+            normalized.unlink(missing_ok=True)
     return dict(index=index,kind='image',width=streams[0]['width'],height=streams[0]['height'],size=target.stat().st_size)
 
 
@@ -61,8 +82,8 @@ def prepare_images(entries, directory, command, tools, run):
         return target
 
     if len(entries) <= 1:
-        return [_verify_photo(tools, download_one(index, entry), index) for index, entry in enumerate(entries)]
+        return [_verify_photo(tools, download_one(index, entry), index, run) for index, entry in enumerate(entries)]
     with ThreadPoolExecutor(max_workers=min(4, len(entries))) as pool:
-        futures = [pool.submit(_verify_photo, tools, download_one(index, entry), index)
+        futures = [pool.submit(_verify_photo, tools, download_one(index, entry), index, run)
                    for index, entry in enumerate(entries)]
         return [future.result() for future in futures]
