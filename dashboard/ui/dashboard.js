@@ -51,7 +51,7 @@ function render(current){data=current;const m=data.metrics,j=data.jobs,jf=data.j
   const lib=data.library;set('library-updated',lib.available?`Okundu · ${date(lib.at,true)}`:'Veritabanı okunamadı');$('library-rows').innerHTML=lib.available?lib.profiles.map(p=>`<tr><td><strong>${esc(p.name)}</strong><small>Profil klasörü</small></td><td>${count(p.movies)}</td><td>${count(p.shows)}</td><td>${count(p.episodes)}</td><td>${count(p.channels)}</td></tr>`).join(''):'<tr><td colspan="5">Kütüphane sayıları alınamadı. Sonraki yenilemede yeniden denenecek.</td></tr>';
   $('users-list').innerHTML=lib.users.length?lib.users.map(u=>`<div class="row"><div class="row-copy"><strong>${esc(u.name)}</strong><p>Son etkinlik · ${date(u.last_active)}</p></div>${badge(u.name==='arda'?'Yönetici':'Kullanıcı')}</div>`).join(''):'<div class="empty-state">Kullanıcı bilgisi alınamadı.</div>';
   $('activity-list').innerHTML=lib.activities.length?lib.activities.map(a=>`<div class="row"><div class="row-copy"><strong>${esc(a.name)}</strong><p>${esc(a.description)}</p></div><small>${date(a.at)}</small></div>`).join(''):'<div class="empty-state">Görüntülenecek hareket kaydı yok.</div>';
-  renderProtection(j);renderServices();renderChart();set('system-info',`${m.architecture} · Linux ${m.kernel} · HTTPS bağlantısı`);connection();
+  renderProtection(j);renderServices();renderChart();connection();
 }
 function renderProtection(j){
  const p=j.protection||{},t=j.drive.transfer||{},b=p.boot_backup||{},cats=j.tmdb.review?.categories||{};
@@ -93,6 +93,10 @@ $('refresh').addEventListener('click',fetchStatus);$('health-details').addEventL
 $('sync-action').addEventListener('click',()=>action($('sync-action'),'/dashboard/api/sync','sync-result'));$('cache-action').addEventListener('click',()=>action($('cache-action'),'/dashboard/api/clear-cache','cache-result'));
 $('log-source').addEventListener('change',loadLogs);$('refresh-log').addEventListener('click',loadLogs);$('log-search').addEventListener('input',renderLogs);$('log-errors').addEventListener('change',renderLogs);$('copy-log').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('log-output').textContent);toast('Günlük satırları kopyalandı.');}catch(e){toast('Kopyalanamadı. Günlük metnini seçip elle kopyalayabilirsin.');}});
 let theme='dark';try{theme=localStorage.getItem('jellypanel-night-theme')||'dark';}catch(e){}document.documentElement.dataset.theme=theme;$('theme').addEventListener('click',()=>{theme=theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.setItem('jellypanel-night-theme',theme);}catch(e){}});
+// Keep export in overview; the shared page footer no longer occupies space.
+const overviewExport=document.createElement('div');overviewExport.className='overview-actions';
+overviewExport.append($('export'));$('view-overview').append(overviewExport);
+$('export').className='button subtle';
 $('export').addEventListener('click',()=>{if(!data){toast('Önce durum verisinin yüklenmesi gerekiyor.');return;}const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`jellypanel-durum-${new Date(data.at*1000).toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 function tick(){connection();}setInterval(tick,1000);tick();setInterval(fetchStatus,10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchStatus();});fetchStatus();
 // Durable review queue; listing/search never mutate source media.
