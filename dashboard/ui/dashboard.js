@@ -97,13 +97,13 @@ $('export').addEventListener('click',()=>{if(!data){toast('Önce durum verisinin
 function tick(){set('clock',new Intl.DateTimeFormat('tr-TR',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit'}).format(new Date()));connection();}setInterval(tick,1000);tick();setInterval(fetchStatus,10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchStatus();});fetchStatus();
 // Durable review queue; listing/search never mutate source media.
 const reviewState={page:1,pages:1,total:0,items:[],selected:null,candidates:[],chosen:null,busy:false,loading:false};
-const reviewLabels={pending:'İnceleme bekliyor',catalog:'Katalogda',queued:'Sırada',processing:'Uygulanıyor',applied:'Uygulandı',skipped:'Ayrıldı',error:'Yeniden dene'};
+const reviewLabels={pending:'Araştırma bekliyor',catalog:'Katalogda',queued:'Sırada',processing:'Uygulanıyor',applied:'Uygulandı',skipped:'Ayrıldı',error:'Teknik hata'};
 async function reviewRequest(path,options={}){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(15000),...options});if(r.status===401){location.assign('/dashboard/login');throw Error('Yeniden giriş gerekiyor.');}const value=await r.json();if(!r.ok)throw Error(value.error||'İstek tamamlanamadı.');return value;}
 function paintReviewList(){
  $('review-list').innerHTML=reviewState.items.length?reviewState.items.map(item=>`<button class="review-row ${reviewState.selected?.id===item.id?'selected':''}" data-review-id="${esc(item.id)}" aria-pressed="${reviewState.selected?.id===item.id}"><strong>${esc(item.title)}</strong><span>${esc(item.kind==='tv'?'Dizi':'Film')} · ${esc(item.year||'Yıl bilinmiyor')}${badge(reviewLabels[item.status]||'İncele',item.status==='error'?'warning':'')}</span></button>`).join(''):'<div class="empty-state"><strong>Bu listede başlık yok.</strong>Aramayı temizleyebilir veya başka bir liste seçebilirsin.</div>';
  set('review-page',`${reviewState.page} / ${reviewState.pages}`);$('review-prev').disabled=reviewState.page<=1;$('review-next').disabled=reviewState.page>=reviewState.pages;
 }
-async function loadReview(){if(reviewState.loading)return;reviewState.loading=true;$('review-refresh').disabled=true;try{const params=new URLSearchParams({q:$('review-filter').value,scope:$('review-scope').value,page:String(reviewState.page)});const d=await reviewRequest('/dashboard/review?'+params);Object.assign(reviewState,{items:d.items,total:d.total,page:d.page,pages:d.pages});set('review-counts',`${count(d.counts.pending)} inceleme · ${count(d.counts.skipped)} ayrılan · ${count(d.counts.applied)} düzeltilen · ${count(d.counts.queued)} sırada / işleniyor`);paintReviewList();}catch(e){set('review-message',e.message);$('review-list').innerHTML='<div class="empty-state">Liste alınamadı. Yenile ile tekrar deneyebilirsin.</div>';}finally{reviewState.loading=false;$('review-refresh').disabled=false;}}
+async function loadReview(){if(reviewState.loading)return;reviewState.loading=true;$('review-refresh').disabled=true;try{const params=new URLSearchParams({q:$('review-filter').value,scope:$('review-scope').value,page:String(reviewState.page)});const d=await reviewRequest('/dashboard/review?'+params);Object.assign(reviewState,{items:d.items,total:d.total,page:d.page,pages:d.pages});set('review-counts',`${count(d.total)} başlık · ${$('review-scope').selectedOptions[0].textContent}`);if(reviewState.selected&&!d.items.some(x=>x.id===reviewState.selected.id)){reviewState.selected=null;$('review-inspector').innerHTML='<div class="empty-state"><strong>Liste güncellendi.</strong>Başlık sonucu ilgili filtreye taşındı.</div>';}paintReviewList();}catch(e){set('review-message',e.message);$('review-list').innerHTML='<div class="empty-state">Liste alınamadı. Yenile ile tekrar deneyebilirsin.</div>';}finally{reviewState.loading=false;$('review-refresh').disabled=false;}}
 function selectReview(ident){const item=reviewState.items.find(x=>x.id===ident);if(!item)return;reviewState.selected=item;reviewState.candidates=[];reviewState.chosen=null;paintReviewList();const locked=['queued','processing'].includes(item.status);
  $('review-inspector').innerHTML=`<h3>${esc(item.title)}</h3><p class="section-intro">${esc(item.kind==='tv'?'Dizi':'Film')} · ${esc(item.year||'Yıl bilinmiyor')} · ${esc(reviewLabels[item.status]||'Katalogda')}${item.selected_title?`<br>Seçilen: ${esc(item.selected_title)} · TMDB ${count(item.tmdb_id)}`:''}</p>${item.error?`<p class="note">${esc(item.error)}</p>`:''}${item.status==='skipped'?`<p class="note">Ayırma nedeni: ${esc(item.reason||'Belirtilmedi')}</p><button class="button subtle" id="review-reopen">Yeniden incele</button>`:locked?'<p class="note">Seçim işleyicide bekliyor. Aktif oynatma veya bakım varsa uygun zamanı bekler. Durumu görmek için listeyi yenile.</p>':`<form class="review-search" id="review-search-form"><label>TMDB’de ara<input id="review-query" type="search" value="${esc(item.title)}" maxlength="120" required minlength="2" placeholder="Türkçe veya orijinal adı"></label><button class="button subtle" id="review-search-action" type="submit">Sonuçları bul</button></form><div class="review-results" id="review-results" aria-label="TMDB arama sonuçları"><p class="empty-state">Arama ${item.kind==='tv'?'dizi':'film'} kataloğunda yapılır. Sonuçların yılını ve açıklamasını karşılaştır.</p></div><div class="review-confirm" id="review-confirm" hidden></div><details class="review-separate"><summary>Bulunamadı veya türü farklı mı?</summary><label for="review-reason">Ayırma nedeni</label><input id="review-reason" maxlength="300" placeholder="Örn. TMDB’de yok / film olarak listelenmiş"><button class="button subtle" id="review-skip">Ayrı listeye al</button></details>`}`;
  set('review-message','');
@@ -120,13 +120,22 @@ $('jf-backup-action').addEventListener('click',()=>action($('jf-backup-action'),
 // AI research is asynchronous; the existing review action remains the only apply path.
 let aiLastResult='';
 let aiAutoInitialized=false;
+let flowCountsSignature="";
 async function loadAI(){
  if(section!=='jobs')return;
  const ident=reviewState.selected?.id;
  try{
   const d=await reviewRequest('/dashboard/ai-status'+(ident?'?id='+encodeURIComponent(ident):''));
   const labels={idle:'Hazır',queued:'Sırada',running:'Araştırılıyor',paused:'Duraklatıldı',completed:'Tamamlandı'};
-  set('ai-status',`${labels[d.status]||d.status||'Hazır'} · ${d.completed||0}/${d.total||0} incelendi · ${d.suggested||0} öneri · ${d.auto_queued||0} uygulama kuyruğunda${d.current?' · '+d.current:''}${d.error?' · '+d.error:''}${d.automatic?.enabled?' · Otomatik: '+(d.automatic.paused_by_user?'sen durdurdun':d.automatic.threshold+' yeni başlıkta başlar'):''}`);
+  const cts=d.counts||{};
+  const activeNow=['running','queued'].includes(d.status);
+  set('ai-status',activeNow?`${labels[d.status]} · ${count(d.completed||0)} / ${count(d.total||0)} başlık`:d.status==='completed'?'Araştırma tamamlandı':labels[d.status]||'Hazır');
+  const progress=$('flow-progress');progress.max=Math.max(1,d.total||0);progress.value=d.completed||0;progress.hidden=!(d.total>0);
+  set('flow-waiting',count(Math.max(0,(cts.waiting||0)-(cts.ready||0))));
+  set('flow-queued',count((cts.queued||0)+(cts.ready||0)));set('flow-applied',count(cts.applied));set('flow-excluded',count(cts.excluded));set('flow-errors',count(cts.error));
+  set('flow-detail',d.error?`Teknik sorun nedeniyle durakladı: ${d.error}`:d.current?`Şimdi: ${d.current}`:(cts.queued||cts.ready)?'Araştırma sonucu kaydedildi. Uygulama işleyicisi oynatma, tarama ve bakım korumalarına göre ilerler.':d.automatic?.paused_by_user?'Sen duraklattın. Başlatınca kaldığı yerden devam eder.':'Yeni başlıklar 5 dakikada bir kontrol edilir. Ayrılan başlıklar tekrar araştırılmaz. Sayaçlar kütüphanenin güncel durumudur.');
+  const signatureCounts=JSON.stringify(cts);
+  if(signatureCounts!==flowCountsSignature){flowCountsSignature=signatureCounts;void loadReview();}
   const active=['running','queued'].includes(d.status);
   if(active || !aiAutoInitialized){$("ai-auto").checked=Boolean(d.auto_apply);aiAutoInitialized=true;} $("ai-auto").disabled=active;
   ['ai-single','ai-sample','ai-all','ai-resume'].forEach(id=>$(id).disabled=active);
@@ -145,12 +154,12 @@ async function loadAI(){
 }
 async function startAI(mode){
  if(mode==='single'&&!reviewState.selected){set('ai-status','Önce soldan bir başlık seç.');return;}
- try{const d=await reviewRequest('/dashboard/api/ai-start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,id:reviewState.selected?.id,auto_apply:$('ai-auto').checked})});set('ai-status',d.message);await loadAI();}catch(e){set('ai-status',e.message);}
+ try{const d=await reviewRequest('/dashboard/api/ai-start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,id:reviewState.selected?.id,auto_apply:true})});set('ai-status',d.message);await loadAI();}catch(e){set('ai-status',e.message);}
 }
 $('ai-single').onclick=()=>startAI('single');$('ai-sample').onclick=()=>startAI('sample');$('ai-all').onclick=()=>startAI('all');$('ai-resume').onclick=()=>startAI('resume');
 $('ai-stop').onclick=async()=>{try{const d=await reviewRequest('/dashboard/api/ai-stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});set('ai-status',d.message);}catch(e){set('ai-status',e.message);}};
 setInterval(loadAI,5000);
-document.addEventListener('click',e=>{if(e.target.closest('[data-review-id]')){aiLastResult='';void loadAI();}});
+document.addEventListener('click',e=>{const scope=e.target.closest('[data-review-scope]');if(scope){$('review-scope').value=scope.dataset.reviewScope;reviewState.page=1;void loadReview();}if(e.target.closest('[data-review-id]')){aiLastResult='';void loadAI();}});
 
 
 (() => {

@@ -24,3 +24,5 @@ Asistanın aynı sohbeti küçük pencerede veya sidebar'daki geniş çalışma 
 Mevcut Türkçe, siyah-beyaz, sistem yazı tipli ölçülü cam arayüzü genişletilir. Mevcut açık/koyu tema ve SVG simgeleri korunur. Operate modu; önce gerçek durum, sonra ilgili ayrıntılar.
 
 Genel arama salt okunur ve kaynak bazında sınırlıdır. Servis haritası gerçek düğüm durumu ile tanımlı akışları ayırır. Disk tahmini yeterli güncel geçmiş oluşmadan süre vermez. Kişisel ana sayfa tercihleri yalnız tarayıcıda saklanır; sağlık uyarıları gizlenemez. Sidebar dört ana giriş ve üç kapatılabilir gruptan oluşur.
+
+AI eşleştirme ekranında tek ana akış araştırır, uygun olanı uygulama kuyruğuna gönderir ve uygun olmayanı kalıcı ayırır. Eski teknik metadata ayrıntıları kapalı bir açıklama bölümündedir. Ayrılanların kararı yeniden oluşan kaynak kimliklerinde korunur; bağlantı hataları uygun olmayan içerik sayılmaz. İlerleme araştırma grubuna, sonuç sayaçları güncel katalog kararlarına aittir.
