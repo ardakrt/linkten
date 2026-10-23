@@ -1,0 +1,12 @@
+[Unit]
+Description=Poll for new and updated Xtream series every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:0/15
+AccuracySec=30s
+Persistent=true
+Unit=xtream-incremental.service
+
+[Install]
+WantedBy=timers.target

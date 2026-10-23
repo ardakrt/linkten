@@ -49,6 +49,16 @@ Missing season posters and episode stills are downloaded through Jellyfin's imag
 
 6 tests passed on Windows and Oracle Linux (`test_episode_artwork.py`). The live Çekiç ve Gül season-four case verified its season poster and six episode stills; all six image requests returned HTTP 200 JPEGs. TMDB had no stills for episodes two and three; these were recorded as unavailable at the source, not successful downloads.
 
+## Incremental source polling
+
+`xtream-incremental.timer` compares only the Xtream series list every 15 minutes. New IDs or changed `last_modified` values trigger episode-detail requests for those series, using the existing importer to add missing STRM/NFO files. An unchanged catalog causes no episode-detail fetch, image download or Jellyfin scan request. Source discovery and the two-minute Jellyfin index verifier are separate jobs.
+
+At most four series details are processed per poll; remaining changes remain eligible on later polls. Failed detail requests back off for 30 minutes without acknowledging the update. A provider that fails to update its timestamps cannot offer instant discovery guarantees; when no changes are found, at most one old entry is audited every six hours. This audit does not enumerate every episode in the archive.
+
+The existing six-hour movie/series maintenance job remains. Both jobs and the poster completion bridge share `xtream-sync.lock`. Each completed series is checkpointed and queued before HTTP notification. The new service is capped at 20% CPU, 256 MiB memory and eight minutes. It does not restart Jellyfin, Minecraft or Akış.
+
+`install_xtream_incremental.py --expected-sync-sha256 HASH` installs without changing the existing importer. Status: `/opt/jellyfin/xtream-incremental-status.json`; logs: `journalctl -u xtream-incremental.service`. Rollback: stop/disable the new timer; the six-hour job remains. 8 tests passed on Windows and Oracle Linux (`test_xtream_incremental.py`).
+
 ## Verification and rollback
 
 ```sh
