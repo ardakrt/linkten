@@ -68,3 +68,9 @@ python -m unittest discover -s tests -p test_ops_alerts.py
 Testler olay değişimleri, teslim hatası, süreç kesintisi, eski kayıt ve yetkisiz komutları kapsar. Canlı sunucuda gerçek durum raporunun Telegram tarafından kabul edilmesi ve poller ilerlemesi ayrıca doğrulanır; kullanıcıdan gerçek bir `/durum` mesajı gelmeden bu kullanıcı etkileşimi test edilmiş sayılmaz.
 
 23 Ekim 2026 dağıtım yedekleri `/home/opc/akis-notifications-20261023/before-retry1` altındadır. Geri dönüşte komut servisini durdurup devre dışı bırakın; kontrol zamanlayıcılarını kısa süre durdurup yedekteki izleyici/sağlık dosyalarını geri koyun, ardından zamanlayıcıları eski durumlarına getirin. Yeni olay kayıtlarını silmek gerekmez; eski sürüm onları kullanmaz. Jellyfin, Minecraft ve Akış servisleri yeniden başlatılmaz.
+
+## Paralel TMDB araştırması
+
+`ai_tmdb.py`, Oracle araştırma çalışanının kaynak kopyasıdır. Tek koordinatör en fazla iki başlığı paralel araştırır, sonuçları başlık kimliğiyle kaydeder ve mevcut metadata uygulama kuyruğuna sırayla kabul eder. Başlık tamamlanmadan kalıcı kuyruktan çıkarılmaz; kesinti veya uygulama hatasından sonra kaydedilen sonuç yeniden kullanılır. Süreç kilidi ikinci bir koordinatörü engeller. Durdurma, yeni iş almadan devam eden sonuçları kaydeder; başarısız başlıklar devam ettirilebilir. Mevcut sağlayıcı hız/kota sınırları, sıkı ad/yıl/tür eşleşmesi, yedekleme ve 8 GiB boş alan koruması korunur. Başlık başına sabit sekiz saniye bekleme kaldırılmıştır. Jellyfin metadata yazımları paralelleştirilmez; ortak API sınırları altında sabit hızlanma garantisi yoktur.
+
+Yalıtılmış testler: `python -m unittest discover -s tests -p test_tmdb_parallel.py`. Üretim bağımlılıkları (`tmdb_review`, `ai_provider`) ve kimlik bilgileri sunucuda kalır; bu modülle dağıtılmaz.

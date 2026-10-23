@@ -68,3 +68,9 @@ python -m unittest discover -s tests -p test_ops_alerts.py
 Tests cover incident transitions, failed delivery, interruption, stale snapshots and unauthorized commands. Live checks separately verify accepted Telegram status delivery and polling progress. A real user sending `/durum` remains a distinct interaction check.
 
 Deployment backups dated October 23, 2026: `/home/opc/akis-notifications-20261023/before-retry1`. To roll back, stop/disable the command service, briefly stop monitoring timers, restore the backed-up monitor/health scripts, then restore timer states. New incident state can remain; the old scripts ignore it. Do not restart Jellyfin, Minecraft or Akış.
+
+## Parallel TMDB research
+
+`ai_tmdb.py` mirrors the Oracle research worker. A single coordinator admits at most two title-research tasks, commits results by ID and serializes admission to the existing metadata application queue. Queue IDs remain durable until completion, and saved results are reused after interruption or application failure. A process lock prevents a second coordinator. Stop drains active tasks without admitting new work; failed IDs remain resumable. The existing provider pacing, quotas, strict title/year/type match, backup guard and 8 GiB disk guard remain in effect. The former fixed eight-second per-title delay is removed. This does not parallelize Jellyfin metadata writes or guarantee a fixed speedup under shared API limits.
+
+Isolated tests: `python -m unittest discover -s tests -p test_tmdb_parallel.py`. Production imports (`tmdb_review`, `ai_provider`) and credentials remain server-side; they are not distributed by this module.
