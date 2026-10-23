@@ -1,0 +1,11 @@
+[Unit]
+Description=Verify pending Jellyfin imports and recover stalled scans
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+AccuracySec=15s
+Unit=media-index-repair.service
+
+[Install]
+WantedBy=timers.target

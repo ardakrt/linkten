@@ -29,6 +29,16 @@ Mevcut webhook varsa değiştirilmez. Başka bir long-poll tüketicisi varsa HTT
 
 Kayıtlar: `/var/lib/jellypanel-monitor/alerts-v2.json`, `/var/lib/akis-ops/alerts-v2.json`, `/var/lib/akis-telegram/state.json`. Dosyalar 0600 izinlidir. Eski kontrol ve yedek kayıtları korunur.
 
+## Jellyfin yeni sezon doğrulaması
+
+`jellyfin_index.py`, Xtream'ın oluşturduğu STRM yollarını Jellyfin veritabanında salt okunur olarak doğrular. HTTP 204 yalnızca isteğin kabulüdür. Yeni sezon henüz tanınmıyorsa mevcut dizi; sezon tanınıyorsa ilgili sezon, resimleri veya elle girilen bilgileri değiştirmeden hedefli yenilenir. Kayıtlar oluşmadan bekleyen liste silinmez.
+
+`media-index-repair.timer` iki dakikada bir kontrol eder. Hedefli yenilemeden sonra hâlâ eksik varsa genel tarama güvenlik adımı vardır: mevcut taramayı çoğaltmaz, bir saatlik bekleme uygular, etkin oynatmada veya 5 GiB altında boş alanda erteler. Jellyfin'i otomatik yeniden başlatmaz. Takılmış bir Jellyfin kuyruğu için gönderilen yeni bir HTTP isteği de sonuç garantisi değildir; durum dosyası doğrulanmamış işleri tamamlandı göstermez.
+
+`install_index_guard.py --expected-sha256 HASH` mevcut köprüyü hash denetimi ve `/opt/jellyfin/maintenance-backups/index-guard-*` yedeğiyle günceller. Yapımcı bekleyen yolları ağ çağrılarından önce diske yazar; yapımcı ve doğrulayıcı aynı kilidi kullanır. Oracle SELinux dosya etiketleri korunur. Geri dönüş: yeni timer'ı durdurup devre dışı bırakın, yedekteki `xtream-sync.py` ve `resume_after_scan.py` dosyalarını geri koyun; Jellyfin veritabanına yazılmaz.
+
+11 test Windows ve Oracle Linux üzerinde geçti (`test_jellyfin_index.py`). 23 Ekim canlı örneğinde Çekiç ve Gül 4. sezonun 8 bölümü ana kullanıcı API'sinde doğrulandı; alternatif kaynakta da 8 bölüm veritabanına işlendi. Önceden kalan diğer eksik işler bekleyen listede tutulur. Olay sırasında iptalde takılan Jellyfin kuyruğu, etkin oynatma yokken bir kez yeniden başlatıldı; Minecraft ve Akış yeniden başlatılmadı.
+
 ## Doğrulama ve geri dönüş
 
 ```sh
