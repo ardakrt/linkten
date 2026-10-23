@@ -24,6 +24,24 @@ Birden fazla başlık varsa seçenekler belirtilir; bulunamadı ile veri okunama
 
 9 test Windows ve Oracle Linux üzerinde geçti (`test_library_catalog.py`). Canlı kimlik doğrulamalı sohbet uçlarında mevcut 4. sezon ve olmayan başlık, `library_search` kullanılarak HTTP 200 ile yanıtlandı; değişiklik/onay işlemi oluşmadı.
 
+## Asistanın sohbet bağlamı ve doğrulama
+
+`panel_chat.py`, her soruya büyük bir sunucu özeti eklemek yerine son sekiz tam soru-cevap çiftini tutar. Araç dökümleri geçmişe taşınmaz; dizi başlığı/yıl referansları kısa tutulur. “Peki 5. sezonu?” ve “ikincisinin 4. sezonu?” gibi devam soruları önceki konuyla ilişkilendirilir; birden fazla aday arasında seçim belirsizse kullanıcıya sorulur. Konu değişince eski dizi yeni soruya taşınmaz.
+
+Katalog, yedek, disk ve sağlık soruları ilgili güncel okuma aracıyla doğrulanır. Okuma hatası “içerik yok” sayılmaz. Model gerekli kontrolü yapamazsa kesin bilgi vermek yerine doğrulamanın tamamlanamadığı belirtilir. Genel selamlaşmalar sunucu durumu iddiası üretmez. Bu kontroller modelin bütün serbest metin ifadelerinin doğru olacağını garanti etmez.
+
+Aynı mesajdaki aynı araç/parametre yalnız bir kez çalışır. Eski konuşmadaki komutlar yeni değişiklik izni değildir; salt bilgi sorusunda modelin önerdiği değişiklikler başlatılmaz. Mevcut kritik işlem onayları korunur. Arka plan işinin kabul edilmesi tamamlanma olarak bildirilmez.
+
+Bağlam giriş oturumuna bağlı sunucu belleğindedir: en fazla sekiz çift, toplam 22.000 karakter bütçesi ve iki saat hareketsizlik sınırı. Süreç yeniden başlatıldığında kaybolur; kalıcı veya cihazlar arası sohbet hafızası değildir. Mevcut istek aralığı, kullanım sınırı ve aynı oturumda eşzamanlı istek koruması sürer.
+
+```sh
+python -m unittest discover -s tests -p test_assistant_dialogue.py
+```
+
+14 yalıtılmış test Windows ve Oracle Linux üzerinde geçti. Kimlik doğrulamalı canlı API sohbetinde aynı oturumda selamlaşma, dizi sorgusu, 5./4. sezon devam soruları, iki adaydan ikinciyi seçme ve yedek konusuna geçiş kontrol edildi. Açıkça yazılan başlık ve sezon numarası modelin tahmininden önceliklidir. Bu, tarayıcı arayüzü testi değildir.
+
+`install_assistant_dialogue.py --expected-sha256 HASH`, kaynakları doğrular ve mevcut asistanı/yüklenmiş bağlam yardımcısını `/opt/jellyfin/maintenance-backups/assistant-dialogue-*` altına yedekler. Yalnız dashboard/yönetim aracı yeniden yüklenir; giriş ucunun hazır olması beklenir. Başlatma veya hazırlık kontrolü başarısızsa önceki kaynaklar geri yüklenir. Kaynak dosyaları anahtar içermez ve her iki süreç tarafından okunabilmesi için 0644'tür.
+
 ## Çalışan yapı
 
 `gateway_core.py` mevcut yetkisiz HTTP geçidini genişletir. `dashboard_admin.py` mevcut UID denetimli aracıya yalnızca `control.query`, `control.mutate`, `control.audit` işlemlerini ekler. Dinamik komut, yol veya servis adı kabul edilmez.
