@@ -16,4 +16,3 @@ TimeoutStartSec=8min
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
-

@@ -70,8 +70,11 @@ class IncrementalTests(unittest.TestCase):
         with self.assertRaises(ValueError):poll.run(self.sync,10000)
         self.assertEqual(self.state['series']['1']['last_modified'],'100')
 
-    def test_missing_episode_cache_is_not_baselined_without_details(self):
+    def test_legacy_cache_without_episode_ids_does_not_force_archive_fetch(self):
         self.state['series']['1'].pop('episodes')
+        selected,_=poll.select_changes(self.rows,self.state['series'],{},10000)
+        self.assertEqual(selected,[])
+        self.rows[0]['last_modified']='200'
         selected,_=poll.select_changes(self.rows,self.state['series'],{},10000)
         self.assertEqual(len(selected),1)
 
