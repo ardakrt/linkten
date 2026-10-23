@@ -39,6 +39,16 @@ Kayıtlar: `/var/lib/jellypanel-monitor/alerts-v2.json`, `/var/lib/akis-ops/aler
 
 11 test Windows ve Oracle Linux üzerinde geçti (`test_jellyfin_index.py`). 23 Ekim canlı örneğinde Çekiç ve Gül 4. sezonun 8 bölümü ana kullanıcı API'sinde doğrulandı; alternatif kaynakta da 8 bölüm veritabanına işlendi. Önceden kalan diğer eksik işler bekleyen listede tutulur. Olay sırasında iptalde takılan Jellyfin kuyruğu, etkin oynatma yokken bir kez yeniden başlatıldı; Minecraft ve Akış yeniden başlatılmadı.
 
+## Yeni bölümlerin TMDB görselleri
+
+`tmdb_episode_refresh.py`, eşleşmesi tamamlanmış dizilerin bölüm envanterini izler. Yeni sezon veya bölüm, dizinin eski `done` kaydına takılmaz. Değişmemiş eski diziler yeniden indirilmez; değişen sezonlar ve bekleyen eksikler işlenir. Yeni eşleşen diziler için de aynı iş akışı çalışır.
+
+Eksik sezon afişleri ve bölüm kareleri Jellyfin'in görsel API'siyle yüklenir, ardından kayıtları doğrulanır. Mevcut görseller, başlıklar ve açıklamalar korunur; yalnızca eksik NFO alanları doldurulur. İndirici yalnızca HTTPS `image.tmdb.org` adreslerini kabul eder; dizi başına bir geçişte en fazla 16 eksik görsel indirilir. Eksik indeks/indirme işleri sonraki geçişlerde, TMDB'de bulunmayan kareler günlük yeniden kontrol edilir. İşçi mevcut yük/disk korumalarını kullanır ve tek metadata durum yazıcısı olmaya devam eder.
+
+`install_episode_artwork.py --expected-sha256 HASH` mevcut işçiyi yedekleyip dar kapsamlı günceller; yalnızca TMDB işçisi yeniden başlar. Geri dönüş için işçiyi durdurun, `/opt/jellyfin/maintenance-backups/episode-artwork-*` altındaki `tmdb-metadata.py` dosyasını geri koyup yeniden başlatın. Yardımcı dosya kullanılmadan kalabilir; kullanıcı hesapları değiştirilmez ve medya veritabanı dosyasına doğrudan yazılmaz.
+
+6 test Windows ve Oracle Linux üzerinde geçti (`test_episode_artwork.py`). Canlı Çekiç ve Gül 4. sezon örneğinde sezon afişi ile 6 bölüm karesi doğrulandı; altı görsel HTTP 200 ve JPEG döndürdü. TMDB'de 2. ve 3. bölüm için kare bulunmadığından bunlar kaynak eksiği olarak kaydedildi, başarılı indirme sayılmadı.
+
 ## Doğrulama ve geri dönüş
 
 ```sh
