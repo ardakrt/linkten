@@ -1,0 +1,119 @@
+"""Per-check Telegram incidents. No network or service mutation on import."""
+import copy
+import datetime as dt
+import json
+import re
+import time
+from pathlib import Path
+
+TURKEY = dt.timezone(dt.timedelta(hours=3))
+NAMES = {'jellyfin':'Jellyfin', 'disk':'Disk alanı', 'backup':'Minecraft yedeği',
+         'jellyfin_backup':'Jellyfin yedeği', 'drive':'Google Drive', 'service':'Akış servisi',
+         'local_http':'Akış yerel API', 'public_https':'Akış genel HTTPS',
+         'tls':'HTTPS sertifikası', 'akis_backup':'Akış yedeği'}
+LEVELS = {'ok':'Sağlıklı', 'warning':'Uyarı', 'error':'Hata', 'critical':'Kritik'}
+
+
+def safe_text(value):
+    text = str(value)
+    text = re.sub(r'\b\d{6,}:[A-Za-z0-9_-]{20,}\b', '[gizlendi]', text)
+    text = re.sub(r'(?i)(bearer\s+|(?:token|password|secret|authorization)[=:]\s*)\S+', r'\1[gizlendi]', text)
+    return text[:350]
+
+
+def stamp(value):
+    return dt.datetime.fromtimestamp(value,TURKEY).strftime('%d.%m.%Y %H:%M:%S TSİ') if value is not None else 'Henüz kaydedilmedi'
+
+
+def duration(value):
+    seconds=max(0,int(value));minutes,seconds=divmod(seconds,60);hours,minutes=divmod(minutes,60)
+    return (f'{hours} sa ' if hours else '') + f'{minutes} dk {seconds} sn'
+
+
+def load(path, default=None):
+    try:
+        result=json.loads(Path(path).read_text(encoding='utf-8'))
+        return result if isinstance(result,dict) else (default or {})
+    except (OSError,ValueError):return default or {}
+
+
+def atomic(path, value):
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    temporary=path.with_suffix(path.suffix+'.tmp')
+    temporary.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')
+    temporary.chmod(0o600);temporary.replace(path)
+
+
+def update(source, checks, previous, send, now=None, throttle=21600, persist=None):
+    """Advance observations; acknowledge incidents only after confirmed delivery.
+
+    checks: key -> (level, detail, consecutive threshold). Reminders have a
+    per-check clock; failed delivery is retried on the next scheduled run.
+    """
+    now=time.time() if now is None else now
+    state=copy.deepcopy(previous);records=state.setdefault('checks',{})
+    state.update(schema=2,source=source,checked=now)
+    pending=[];messages=[]
+    for key,(level,detail,threshold) in checks.items():
+        if level not in LEVELS:raise ValueError('Unknown alert severity')
+        item=records.setdefault(key,{'level':'ok','notified':'ok','count':0})
+        old=item.get('level','ok');item['count']=item.get('count',0)+1 if old==level else 1
+        item.update(level=level,detail=safe_text(detail),checked=now)
+        if level!='ok':
+            if old=='ok':item.update(started=now,recovered_at=None)
+            item.setdefault('started',now)
+        else:
+            item['last_ok']=now
+            if old!='ok':item['recovered_at']=now
+        notified=item.get('notified','ok')
+        due=level!='ok' and (item.get('last_sent') is None or now-item['last_sent']>=throttle)
+        if item['count']<threshold or (level==notified and not due):continue
+        title=NAMES.get(key,key)
+        if level=='ok':
+            if notified=='ok':continue
+            end=item.get('recovered_at') or now
+            text=f'🟢 Düzeldi · {title}\nÖnceki önem: {LEVELS.get(notified,notified)}\nBaşlangıç: {stamp(item.get("started"))}\nDüzelme: {stamp(end)}\nKesinti: {duration(end-item["started"]) if item.get("started") is not None else "Önceki sürümde kaydedilmedi"}\nSonuç: {safe_text(detail)}'
+        else:
+            marker='🟠' if level=='warning' else '🔴'
+            kind='Hatırlatma' if level==notified else 'Yeni sorun' if notified=='ok' else 'Önem değişti'
+            text=f'{marker} {kind} · {title}\nÖnem: {LEVELS[level]}\nBaşlangıç: {stamp(item.get("started"))}\nGeçen süre: {duration(now-item["started"])}\nArt arda kontrol: {item["count"]}\nSon sağlıklı kontrol: {stamp(item.get("last_ok"))}\nBulgu: {safe_text(detail)}'
+        messages.append(text);pending.append((key,level))
+    # A bounded independent message for each incident prevents truncating other
+    # checks; successful deliveries survive a later failure in the same batch.
+    for (key,level),text in zip(pending,messages):
+        try:delivered=send(f'{source}\n{stamp(now)}\n\n{text}\n\nhttps://dashboard.ardakaratas.com.tr/')
+        except Exception as error:
+            print('Bildirim gönderilemedi: '+type(error).__name__,flush=True);delivered=False
+        if delivered:
+            records[key].update(notified=level,last_sent=now)
+        if persist:persist(state)
+    return state
+
+
+def publish(source, checks, state_path, send, now=None, throttle=21600):
+    state=update(source,checks,load(state_path),send,now,throttle,
+                 persist=lambda value:atomic(state_path,value))
+    atomic(state_path,state)
+    return state
+
+
+def status_text(paths, metrics='', now=None):
+    now=time.time() if now is None else now
+    lines=['🖥 Sunucu durumu',stamp(now)]
+    if metrics:lines.extend(['',metrics])
+    for label,path in paths:
+        data=load(path);checked=data.get('checked')
+        lines.extend(['',label])
+        if not checked:
+            lines.append('⚪ Henüz kontrol kaydı yok');continue
+        stale=now-checked>900
+        lines.append(('⚠ Eski kayıt · ' if stale else 'Son kontrol: ')+stamp(checked))
+        for key,item in data.get('checks',{}).items():
+            level=item.get('level','unknown')
+            mark='✅' if level=='ok' and not stale else '⚪' if level=='ok' else '🟠' if level=='warning' else '🔴'
+            lines.append(f'{mark} {NAMES.get(key,key)}: {safe_text(item.get("detail","bilgi yok"))}')
+            if level!='ok' and item.get('started') is not None:
+                lines.append(f'   İlk tespit: {stamp(item["started"])} · Süre: {duration(now-item["started"])}')
+    lines.extend(['','Kontroller zamanlanmış ölçümlerdir; /durum servisleri yeniden başlatmaz.',
+                  'https://dashboard.ardakaratas.com.tr/'])
+    return '\n'.join(lines)[:3900]
