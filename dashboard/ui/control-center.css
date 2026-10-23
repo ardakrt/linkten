@@ -114,3 +114,9 @@ html[data-theme=light] .cc-field input,html[data-theme=light] .cc-field select{c
 .flow-technical{margin:20px 0 28px}.flow-technical>summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px;align-content:center}.flow-technical[open]>summary{margin-bottom:16px}.review-workbench:has(.review-list>.empty-state) .review-list{height:auto;min-height:120px;max-height:none}.review-workbench:has(.review-list>.empty-state) .review-inspector{border:0}.review-workbench:has(.review-list>.empty-state) .review-layout{align-items:start}
 /* Keep the toolbar focused on search, appearance and refresh. */
 .toolbar>#clock{display:none}
+
+/* Let the conversation use the workspace instead of a capped popup-sized column. */
+.workspace footer{display:none}.overview-actions{order:5;display:flex;justify-content:flex-end;padding:12px 0 24px}
+#view-conversation{max-width:none;height:calc(100dvh - 230px);min-height:420px}
+.chat-docked .chat-footnote{display:none}.chat-docked .chat-message.assistant{max-width:min(90%,110ch)}
+@media(max-width:650px){#view-conversation{height:calc(100dvh - 290px);min-height:380px}.chat-docked .chat-message.assistant{max-width:100%}}
