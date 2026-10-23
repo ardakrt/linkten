@@ -3,7 +3,7 @@ import json
 import re
 import unicodedata
 
-READ_TOOLS=frozenset(('history','backup_status','library_status','library_search','disk_usage','schedule_status','status','logs','review_list','tmdb_search'))
+READ_TOOLS=frozenset(('history','backup_status','library_status','library_search','disk_usage','schedule_status','status','logs','review_list','tmdb_search','diagnose','changes','library_recent','library_details','tracked_jobs'))
 
 
 def norm(value):
@@ -17,8 +17,19 @@ def greeting(message):
     return None
 
 
+def feature_read(message):
+    value=norm(message)
+    if re.search(r'dunden|ne degisti|son 24 saat',value):return 'changes'
+    if re.search(r'son eklenen|yeni eklenen',value):return 'library_recent'
+    if re.search(r'\b(eksik|son bolum|son bolumu|son sezon)\b',value):return 'library_details'
+    if re.search(r'\b(yavas|gecik|uzun sur|neden yavas)',value):return 'diagnose'
+    if re.search(r'\b(baslattigin|baslattigim|takip edilen|takip ettigin)\b',value):return 'tracked_jobs'
+    return None
+
+
 def explicit_change(message):
     value=norm(message)
+    if feature_read(message):return False
     if re.search(r'\b(baslatma|durdurma|degistirme|kapatma|yapma)\b',value):return False
     if re.search(r'\b(var mi|mevcut mu|bulunuyor mu|kac sezon|kac bolum)\b',value):return False
     if re.search(r'\b(baslat|durdur|uygula|esitle|tarat|yedek al|kapat|ac) (demiyorum|demedim|istemedim)\b',value):return False
@@ -27,6 +38,8 @@ def explicit_change(message):
 
 def required_read(message,state):
     if explicit_change(message):return None
+    feature=feature_read(message)
+    if feature:return feature
     value=norm(message)
     catalog=state.get('catalog',{})
     other_domain=bool(re.search(r'\b(yedek|yedekler|disk|sunucu|minecraft|drive|servis|servisler)\b',value))
@@ -77,7 +90,7 @@ def remember(state,message,answer,evidence):
         name=item['tool']
         try:value=json.loads(item['result'])
         except (TypeError,ValueError):value={}
-        if name=='library_search' and isinstance(value,dict) and 'error' not in value:
+        if name in ('library_search','library_details') and isinstance(value,dict) and 'error' not in value:
             state['catalog']={'query':value.get('query'),'matches':[{k:row.get(k) for k in ('title','year','kind')} for row in value.get('matches',[])[:5]]}
         if name not in READ_TOOLS:
             receipts.append({'tool':name,'result':item['result'][:1800]})

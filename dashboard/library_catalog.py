@@ -73,7 +73,7 @@ def search(args):
                                     match=re.search(r'(?i)\bS(\d{1,3})E(\d{1,4})\b',PurePosixPath(episode['Path'] or '').name)
                                     if match and int(match[1])==number:index=int(match[2])
                                 if index is not None:numbers.add(index)
-                    group['seasons']=[{'season':n,'episodes':len(numbers)} for n,numbers in sorted(seasons.items())]
+                    group['seasons']=[{'season':n,'episodes':len(numbers),'episode_numbers':sorted(numbers)} for n,numbers in sorted(seasons.items())]
                     group['episode_count']=sum(s['episodes'] for s in group['seasons'])
                     if season is not None:
                         found=next((s for s in group['seasons'] if s['season']==season),None)

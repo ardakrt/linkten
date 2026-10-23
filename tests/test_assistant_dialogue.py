@@ -9,7 +9,8 @@ context=importlib.util.module_from_spec(spec);spec.loader.exec_module(context)
 
 class DialogueTests(unittest.TestCase):
     def setUp(self):
-        dependencies={name:Mock() for name in ('ai_tmdb','ai_provider','tmdb_review','panel_insights','library_catalog')}
+        dependencies={name:Mock() for name in ('ai_tmdb','ai_provider','tmdb_review','panel_insights','library_catalog','assistant_features')}
+        dependencies['assistant_features'].decorate.return_value={}
         dependencies['assistant_context']=context
         spec=importlib.util.spec_from_file_location('chat_test',ROOT/'dashboard/panel_chat.py')
         self.chat=importlib.util.module_from_spec(spec)
@@ -54,6 +55,17 @@ class DialogueTests(unittest.TestCase):
         self.chat.model.side_effect=[self.plan('library_search',{'q':'Çekiç ve Gül'}),self.plan('library_search',{'q':'Çekiç ve Gül'}),self.plan(message='Kütüphanede var.')]
         reply=self.ask('Çekiç ve Gül dizisi var mı?')
         self.assertEqual(self.chat.execute.call_count,1);self.assertEqual(len(reply['evidence']),1)
+
+    def test_episode_detail_question_promotes_basic_catalog_call(self):
+        self.chat.model.return_value=self.plan('library_search',{'q':'Çekiç ve Gül','season':4})
+        self.ask('Çekiç ve Gül 4. sezonun son bölümü gelmiş mi?')
+        self.assertEqual(self.chat.execute.call_args.args[0],'library_details')
+
+    def test_new_read_features_cannot_trigger_a_model_mutation(self):
+        self.chat.model.return_value=self.plan('backup')
+        self.ask('Instagram neden yavaş?')
+        self.chat.model.assert_not_called()
+        self.assertEqual(self.chat.execute.call_args.args[0],'diagnose')
 
     def test_explicit_title_and_season_override_model_guess(self):
         state={'catalog':{'matches':[{'title':'Old','kind':'series'},{'title':'Second','kind':'series'}]}}
@@ -115,6 +127,9 @@ class DialogueTests(unittest.TestCase):
         self.chat.execute.assert_not_called()
 
     def test_negated_command_and_read_question_cannot_change_services(self):
+        for question,tool in [('Dünden beri ne değişti?','changes'),('Son eklenen diziler neler?','library_recent'),('Çekiç ve Gül 4. sezonun son bölümü gelmiş mi?','library_details'),('Instagram neden yavaş?','diagnose'),('Başlattığın işler ne durumda?','tracked_jobs')]:
+            self.assertIs(self.chat.context.explicit_change(question),False)
+            self.assertEqual(context.required_read(question,{}),tool)
         self.assertFalse(context.explicit_change('Yedeklemeyi başlatma, sadece durumunu söyle.'))
         self.assertFalse(context.explicit_change('Yedekleme nasıl başlatılır?'))
         self.assertFalse(context.explicit_change('Devam Et filmi var mı?'))

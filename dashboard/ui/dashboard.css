@@ -230,3 +230,17 @@ html[data-theme=light] .initial-skeleton::after{background:linear-gradient(100de
 .sidebar nav::-webkit-scrollbar{width:4px}.sidebar nav::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px}
 .panel-chat form:focus-within{outline:2px solid var(--muted);outline-offset:2px;box-shadow:none}
 .chat-footnote{font-size:11px}.initial-skeleton#sessions-list{min-height:90px}
+
+.assistant-options{flex-shrink:0;border-top:1px solid var(--line);padding:10px 22px;max-height:40%;overflow:auto;font-size:12px;color:var(--text)}
+.assistant-options summary{cursor:pointer;min-height:28px;align-content:center;color:var(--muted)}
+.assistant-options form{display:grid!important;gap:9px;padding:10px 0!important;margin:0!important;background:none!important;border:0!important;box-shadow:none!important}
+.assistant-options label{font-size:12px;font-weight:600}.assistant-options label span,.assistant-options p{color:var(--muted);font-weight:400;line-height:1.6;margin:0}
+.assistant-options input,.assistant-options select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--surface);color:var(--text);font:inherit}
+.assistant-options button,.assistant-links button,.assistant-links a{min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--control);color:var(--text);font:inherit;text-decoration:none;cursor:pointer}
+.assistant-options form>div,.assistant-links{display:flex;flex-wrap:wrap;gap:8px}.assistant-links{font-size:12px;max-width:100%}.assistant-links a{display:inline-flex;align-items:center;overflow-wrap:anywhere}
+.assistant-sources{font-size:11px;line-height:1.7;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere;margin:-5px 0 0}
+.assistant-watch{padding:12px 0}.assistant-watch+.assistant-watch{border-top:1px solid var(--line)}.assistant-watch strong{font-size:12px}.assistant-watch p{margin-top:5px}
+.assistant-options :focus-visible,.assistant-links :focus-visible{outline:2px solid var(--text);outline-offset:3px}
+@media(max-width:650px){.assistant-options{padding:8px 16px}.assistant-options input,.assistant-options select{font-size:16px}.assistant-options form>div{display:grid;grid-template-columns:1fr 1fr}.assistant-links button,.assistant-links a{min-height:44px}}
+.chat-prompts[hidden]{display:none}.chat-messages>*{flex-shrink:0}.chat-evidence{padding:5px 10px}.chat-evidence summary{min-height:30px}
+@media(max-width:650px){.panel-chat{left:12px;right:12px;width:auto;max-width:none}}

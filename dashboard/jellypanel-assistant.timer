@@ -1,0 +1,11 @@
+[Unit]
+Description=Check assistant job completion every minute
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=60s
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
