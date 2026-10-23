@@ -210,6 +210,7 @@ details.append(summary,pre);if(outcome.textContent!=='Güncel bilgiler alındı.
  render=function(current){previousRender(current);initialNodes.forEach(node=>node.classList.remove('initial-skeleton'));};
  document.querySelectorAll('#view-protection>.two-column,#view-library>.two-column').forEach(group=>group.classList.add('unified-surface'));
  const nav=document.querySelector('.sidebar nav');
+ if(nav.classList.contains('grouped-nav'))return;
  const glider=document.createElement('span');glider.className='nav-glider';glider.setAttribute('aria-hidden','true');
  nav.prepend(glider);nav.classList.add('has-nav-glider');
  let frame=0,ready=false;

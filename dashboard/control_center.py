@@ -279,6 +279,9 @@ def akis_data():
 def query(view,params=None):
     params=params or {};now=time.time()
     if not isinstance(params,dict):raise ValueError('Geçersiz sorgu.')
+    if view in ('search','service-map','disk-forecast'):
+        import dashboard_discovery
+        return dashboard_discovery.query(view,params)
     if view=='akis':return akis_data()
     if view=='maintenance':return {'items':maintenance_list(),'scopes':SCOPES,'at':now}
     with connection() as con:

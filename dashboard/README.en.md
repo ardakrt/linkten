@@ -106,3 +106,15 @@ The October 23, 2026 release used hash guards and backups under `/home/opc/dashb
 Live checks covered authentication on all seven JSON endpoints, invalid inputs, cross-origin rejection, scoped maintenance/start/end, session-derived actors and auditing a rejected membership request. Test maintenance was ended and real members were not modified. The intentionally rejected membership validation remains an actual failed audit event. Desktop and 390px mobile UI were inspected in dark/light themes.
 
 Local evidence: `artifacts/dashboard-live-proof.json`, `artifacts/dashboard-visual-proof.json` and `.impeccable/review/dashboard/`. These contain no passwords/sessions and are excluded from Git.
+
+## Search, service map and personal home
+
+Global search (`Ctrl/⌘ K`) reads the title catalog, members, download jobs, services and incident records. Queries contain 2–120 characters; source/result limits are shown in the UI. Unavailable sources are distinguished from empty matches. Passwords, sessions and source video URLs are never projected into results. `/dashboard/control/{search,service-map,disk-forecast}` requires the existing administrator session and adds no action permissions.
+
+The service map combines real states for eight fixed services with declared application data flows. It is not network discovery or a complete systemd dependency graph. Selecting a node explains possible impact without assuming cascading failures. Minecraft is shown independently of the web flow.
+
+Disk forecasting aggregates the existing sampler's last eight days into hourly points without adding a collector. It requires at least 24 hours, 24 points and 70% coverage. A latest point older than 90 minutes, a capacity change above 2%, or inconsistent growth prevents an estimate. Linear regression provides conditional times to 90%/full only with sufficient growth and R² ≥ 0.5. Future downloads and cleanups are unknown. Production history was too short to calculate an ETA during initial verification.
+
+Home sections can be hidden/reordered and fixed destinations pinned. Health warnings remain visible. Preferences live only in this browser under `jellypanel.home.v1`, with a reset action. The sidebar has four main destinations and Media / Server / Records groups; mobile retains four destinations plus More.
+
+October 24 validation: eight discovery tests and 12 control-center tests passed on Windows and Oracle Linux. Live API checks covered anonymous rejection, invalid parameters, safe projections and actual service states. Desktop and 390px browser checks covered navigation, dark/light appearance and preference persistence after reload; no physical iPhone test was performed. Deployment reloaded only the dashboard and privileged broker. The new server module is `/opt/jellypanel-web/dashboard_discovery.py`.
