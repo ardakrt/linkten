@@ -24,6 +24,24 @@ Ambiguous titles produce alternatives. No match differs from a catalog-read fail
 
 9 tests passed on Windows and Oracle Linux (`test_library_catalog.py`). Authenticated live chat requests verified an existing fourth season and a missing title through `library_search`, both HTTP 200, with no mutation/confirmation actions.
 
+## Assistant conversation context and verification
+
+`panel_chat.py` keeps the last eight complete question/answer pairs instead of injecting a large server snapshot on every request. Tool dumps are excluded from conversation history; title/year references stay compact. Follow-ups such as “What about season 5?” or “How many episodes in the second one's fourth season?” reuse the previous subject. Unresolved alternatives require clarification, and changing topics does not carry the old title into a new question.
+
+Catalog, backup, disk and health questions require the relevant fresh read tool. Read failures do not mean missing content. If the model cannot complete the required check, the response states that verification was incomplete. Plain greetings make no server-health claim. These guards do not guarantee the correctness of every free-form model statement.
+
+Identical tool/argument calls execute once per message. Old commands are not new authorization; model-proposed mutations are blocked on information-only questions. Existing critical-action confirmations remain. An accepted background request is not reported as completed.
+
+Context lives in server memory, keyed to the login session: up to eight pairs, a 22,000-character history budget and a two-hour idle limit. Process restarts clear it; this is not persistent or cross-device chat memory. Existing request spacing, usage limits and per-session concurrency protection remain.
+
+```sh
+python -m unittest discover -s tests -p test_assistant_dialogue.py
+```
+
+14 isolated tests passed on Windows and Oracle Linux. Authenticated live API conversations covered a greeting, a title query, fifth/fourth-season follow-ups, choosing the second of two titles and switching to backup status in one session. Explicit titles and season numbers take precedence over the model's guess. This is API validation, not browser UI testing.
+
+`install_assistant_dialogue.py --expected-sha256 HASH` validates source and backs up the existing assistant/context helper under `/opt/jellyfin/maintenance-backups/assistant-dialogue-*`. Only dashboard/broker processes reload; deployment waits for the login endpoint. Failed startup/readiness restores previous sources. Source modules contain no credentials and use mode 0644 so both processes can import them.
+
 ## Architecture
 
 `gateway_core.py` extends the existing unprivileged HTTP gateway. `dashboard_admin.py` adds only fixed `control.query`, `control.mutate`, `control.audit` operations to its UID-checked local broker. Arbitrary commands, paths or service names are never accepted.
