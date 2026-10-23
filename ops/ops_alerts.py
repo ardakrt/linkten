@@ -1,8 +1,10 @@
 """Per-check Telegram incidents. No network or service mutation on import."""
 import copy
+from contextlib import closing
 import datetime as dt
 import json
 import re
+import sqlite3
 import time
 from pathlib import Path
 
@@ -12,6 +14,31 @@ NAMES = {'jellyfin':'Jellyfin', 'disk':'Disk alanı', 'backup':'Minecraft yedeğ
          'local_http':'Akış yerel API', 'public_https':'Akış genel HTTPS',
          'tls':'HTTPS sertifikası', 'akis_backup':'Akış yedeği'}
 LEVELS = {'ok':'Sağlıklı', 'warning':'Uyarı', 'error':'Hata', 'critical':'Kritik'}
+MAINTENANCE_DB=Path('/var/lib/jellypanel-control/control.sqlite3')
+
+
+def maintenance_windows(now):
+    try:
+        if not MAINTENANCE_DB.is_file():return []
+        with closing(sqlite3.connect('file:'+str(MAINTENANCE_DB)+'?mode=ro',uri=True,timeout=1)) as con:
+            con.row_factory=sqlite3.Row
+            return [dict(row) for row in con.execute('SELECT scope,expires FROM maintenance WHERE cancelled IS NULL AND expires>?',(now,))]
+    except (OSError,sqlite3.Error):return []
+
+
+def muted_checks(source,checks,now):
+    """Expiry is evaluated by every publisher, even if the UI/sampler stops."""
+    windows=maintenance_windows(now)
+    muted=set()
+    for item in windows:
+        if not isinstance(item,dict) or not isinstance(item.get('expires'),(int,float)) or item['expires']<=now:continue
+        scope=item.get('scope')
+        for key in checks:
+            if (scope=='all' or scope=='akis' and source=='Akış' or scope=='jellyfin' and source=='Sunucu' and key in ('jellyfin','jellyfin_backup')
+                or scope=='minecraft' and source=='Sunucu' and key=='backup' or scope=='drive' and source=='Sunucu' and key=='drive'
+                or scope=='disk' and key=='disk'):
+                muted.add(key)
+    return muted
 
 
 def safe_text(value):
@@ -44,7 +71,7 @@ def atomic(path, value):
     temporary.chmod(0o600);temporary.replace(path)
 
 
-def update(source, checks, previous, send, now=None, throttle=21600, persist=None):
+def update(source, checks, previous, send, now=None, throttle=21600, persist=None, muted=None):
     """Advance observations; acknowledge incidents only after confirmed delivery.
 
     checks: key -> (level, detail, consecutive threshold). Reminders have a
@@ -66,7 +93,9 @@ def update(source, checks, previous, send, now=None, throttle=21600, persist=Non
             item['last_ok']=now
             if old!='ok':item['recovered_at']=now
         notified=item.get('notified','ok')
-        due=level!='ok' and (item.get('last_sent') is None or now-item['last_sent']>=throttle)
+        was_muted=item.get('muted',False);item['muted']=key in (muted or set())
+        if item['muted']:continue
+        due=level!='ok' and (was_muted or item.get('last_sent') is None or now-item['last_sent']>=throttle)
         if item['count']<threshold or (level==notified and not due):continue
         title=NAMES.get(key,key)
         if level=='ok':
@@ -91,8 +120,9 @@ def update(source, checks, previous, send, now=None, throttle=21600, persist=Non
 
 
 def publish(source, checks, state_path, send, now=None, throttle=21600):
+    now=time.time() if now is None else now
     state=update(source,checks,load(state_path),send,now,throttle,
-                 persist=lambda value:atomic(state_path,value))
+                 persist=lambda value:atomic(state_path,value),muted=muted_checks(source,checks,now))
     atomic(state_path,state)
     return state
 
@@ -100,6 +130,9 @@ def publish(source, checks, state_path, send, now=None, throttle=21600):
 def status_text(paths, metrics='', now=None):
     now=time.time() if now is None else now
     lines=['🖥 Sunucu durumu',stamp(now)]
+    for item in maintenance_windows(now):
+        if isinstance(item,dict) and isinstance(item.get('expires'),(int,float)) and item['expires']>now:
+            lines.append(f'Bakım: {safe_text(item.get("scope"))} · {stamp(item["expires"])} tarihine kadar bildirimler sessiz')
     if metrics:lines.extend(['',metrics])
     for label,path in paths:
         data=load(path);checked=data.get('checked')

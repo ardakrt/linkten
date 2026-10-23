@@ -1,0 +1,36 @@
+/* Extend JellyPanel's existing monochrome controls and surfaces. */
+.cc-enhanced #view-overview>.overview-grid,.cc-enhanced #view-overview>.lower-grid,.cc-enhanced #view-overview>.protection-strip{display:none}
+.cc-home{margin:24px 0 32px;padding:24px 0;border-block:1px solid var(--line)}
+.cc-home-heading,.cc-toolbar,.cc-row-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.cc-home h2,.cc-surface h2{font-size:19px;letter-spacing:-.02em;margin:0}
+.cc-home p,.cc-intro,.cc-stamp{color:var(--muted);font-size:13px;line-height:1.7}
+.cc-home-grid{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:28px;margin-top:24px}
+.cc-home-grid h3{font-size:14px;margin:0 0 9px}.cc-home-grid p{margin:0 0 12px}
+.cc-home-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.cc-surface{background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:28px;margin-bottom:24px}
+.cc-toolbar{margin-bottom:20px;flex-wrap:wrap}.cc-toolbar h2{margin-right:auto}
+.cc-controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:20px 0}
+.cc-field{display:grid;gap:8px;font-size:12px;font-weight:600}.cc-field.grow{flex:1;min-width:180px}
+.cc-field input,.cc-field select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);padding:10px 12px;font:inherit;font-size:14px;max-width:100%;color-scheme:dark}
+html[data-theme=light] .cc-field input,html[data-theme=light] .cc-field select{color-scheme:light}
+.cc-field input::placeholder{color:var(--muted);opacity:1}.cc-field input:focus-visible,.cc-field select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.cc-message{padding:12px 16px;border:1px solid var(--line);border-radius:10px;margin:0 0 20px;font-size:13px;line-height:1.7}
+.cc-empty{padding:36px 0;color:var(--muted);font-size:14px;line-height:1.8;max-width:65ch}
+.cc-row{padding:23px 0;border-bottom:1px solid var(--line)}.cc-row:last-child{border:0;padding-bottom:0}
+.cc-row:first-child{padding-top:0}.cc-row h3{font-size:15px;margin:0}.cc-row p{font-size:13px;line-height:1.8;overflow-wrap:anywhere;margin:12px 0;color:var(--muted)}
+.cc-row .cc-detail{color:var(--text)}.cc-facts{display:flex;flex-wrap:wrap;gap:8px 24px;margin:16px 0;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cc-inline-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.cc-label{font-size:12px;color:var(--muted)}
+.cc-table-wrap{overflow-x:auto;max-width:100%}.cc-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;text-align:left}
+.cc-table caption{text-align:left;font-size:12px;color:var(--muted);padding:0 0 16px}.cc-table th{font-size:11px;color:var(--muted);font-weight:600}.cc-table td,.cc-table th{padding:14px 12px;border-bottom:1px solid var(--line);vertical-align:top}.cc-table td:first-child,.cc-table th:first-child{padding-left:0}.cc-table small{display:block;color:var(--muted);margin-top:7px}.cc-table tr:last-child td{border-bottom:0}
+.cc-table .cc-timing{white-space:nowrap;font-variant-numeric:tabular-nums}.cc-badge{display:inline-block;padding:5px 8px;border:1px solid var(--line);border-radius:7px;font-size:11px;font-weight:600;white-space:nowrap}
+.cc-badge.bad{color:var(--red)}.cc-badge.warn{color:var(--amber)}.cc-badge.good{color:var(--text)}
+.cc-graph{margin:28px 0 12px;min-height:250px}.cc-graph svg{display:block;width:100%;height:260px;overflow:visible}.cc-graph line{stroke:var(--line);stroke-width:1}.cc-graph path{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}.cc-graph .cc-secondary{stroke:var(--muted);stroke-dasharray:5 5}.cc-graph text{fill:var(--muted);stroke:none;font:12px system-ui}
+.cc-chart-note{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px;line-height:1.7}.cc-surface details{margin-top:28px}.cc-surface summary{cursor:pointer;min-height:44px;line-height:44px;font-size:13px}
+.cc-platforms{display:flex;flex-wrap:wrap;gap:12px 28px;padding:16px 0;margin-bottom:24px;border-bottom:1px solid var(--line)}.cc-platforms p{margin:0;font-size:13px;line-height:1.8}.cc-platforms small{display:block;color:var(--muted)}
+.cc-maintenance-form{display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:740px}.cc-maintenance-form .cc-wide{grid-column:1/-1}.cc-maintenance-form .button{justify-self:start;min-height:44px}.cc-form-result{font-size:13px;line-height:1.7;margin:0;min-height:24px}
+.cc-pagination{display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:24px}.cc-muted{color:var(--muted)}.cc-surface button{min-height:42px}.cc-table progress{width:90px;max-width:100%;accent-color:var(--accent)}
+.cc-table-hint{display:none}
+@media(max-width:650px){.cc-enhanced #view-overview:not([hidden]){display:flex;flex-direction:column}.cc-enhanced #view-overview>.health-strip{order:0}.cc-enhanced #view-overview>.cc-home{order:1}.cc-enhanced #view-overview>.metrics-strip{order:2}.cc-table-hint{display:block;font-size:12px;line-height:1.7;color:var(--muted)}}
+@media(max-width:900px){.cc-home-grid{grid-template-columns:1fr;gap:20px}.cc-surface{padding:23px}.cc-home-grid>div+div{padding-top:20px;border-top:1px solid var(--line)}}
+@media(max-width:650px){.sidebar .nav-item[data-section=notifications],.sidebar .nav-item[data-section=resources],.sidebar .nav-item[data-section=akis],.sidebar .nav-item[data-section=activity],.sidebar .nav-item[data-section=maintenance]{display:none}.cc-surface{padding:20px 16px;border-radius:16px}.cc-home-heading,.cc-row-heading{align-items:flex-start}.cc-row-heading{flex-wrap:wrap}.cc-controls{align-items:stretch;gap:16px}.cc-field{flex:1;min-width:130px}.cc-field input,.cc-field select{font-size:16px}.cc-maintenance-form{grid-template-columns:1fr}.cc-maintenance-form .cc-wide{grid-column:auto}.cc-maintenance-form .button{width:100%}.cc-home-links .button{flex:1;white-space:nowrap}.cc-table{min-width:560px}.cc-graph svg{height:230px}.cc-facts{gap:10px 16px}.cc-pagination{justify-content:space-between}.cc-stamp{font-size:12px}.cc-toolbar{gap:14px}.cc-toolbar h2{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.cc-surface *{animation:none!important;transition:none!important}}

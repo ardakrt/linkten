@@ -9,9 +9,23 @@ from unittest.mock import Mock,patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ops'))
 from ops_alerts import atomic,load,publish,safe_text,status_text,update
 from telegram_ops import handle,Telegram
+import ops_alerts
 
 
 class AlertsTests(unittest.TestCase):
+    def setUp(self):
+        folder=tempfile.TemporaryDirectory();self.addCleanup(folder.cleanup)
+        context=patch.object(ops_alerts,'MAINTENANCE_DB',Path(folder.name)/'missing.sqlite3')
+        context.start();self.addCleanup(context.stop)
+
+    def test_unreadable_maintenance_does_not_stop_notifications(self):
+        with patch.object(Path,'is_file',side_effect=PermissionError('denied')):
+            self.assertEqual(ops_alerts.maintenance_windows(1000),[])
+            send=Mock(return_value=True)
+            with tempfile.TemporaryDirectory() as folder:
+                publish('Test',{'disk':('critical','low',1)},Path(folder)/'state.json',send,1000)
+            send.assert_called_once()
+
     def advance(self,checks,state=None,now=1000,send=None):
         send=send or Mock(return_value=True)
         return update('Test',checks,state or {},send,now,throttle=100),send
@@ -94,6 +108,31 @@ class AlertsTests(unittest.TestCase):
     def test_credential_redaction_and_missing_status(self):
         self.assertNotIn('abc123',safe_text('password=abc123 Bearer abc123'))
         self.assertIn('Henüz kontrol kaydı yok',status_text([('test','/missing/none')]))
+
+    def test_maintenance_suppresses_only_scoped_checks_and_expires(self):
+        with patch.object(ops_alerts,'maintenance_windows',return_value=[{'scope':'akis','expires':1100}]):
+            muted=ops_alerts.muted_checks('Akış',{'service':None},1000)
+            self.assertEqual(muted,{'service'})
+            self.assertEqual(ops_alerts.muted_checks('Sunucu',{'drive':None},1000),set())
+            self.assertEqual(ops_alerts.muted_checks('Akış',{'service':None},1101),set())
+        state,_=self.advance({'service':('error','down',1)})
+        send=Mock(return_value=True)
+        state=update('Akış',{'service':('error','down',1)},state,send,1010,muted={'service'})
+        send.assert_not_called()
+        state=update('Akış',{'service':('error','down',1)},state,send,1020)
+        send.assert_called_once()
+
+    def test_real_maintenance_db_is_read_only_and_expiry_filtered(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'control.sqlite3'
+            with sqlite3.connect(path) as con:
+                con.execute('CREATE TABLE maintenance(scope TEXT,expires REAL,cancelled REAL)')
+                con.executemany('INSERT INTO maintenance VALUES(?,?,?)',[('akis',2000,None),('all',900,None),('disk',3000,500)])
+            con.close()
+            with patch.object(ops_alerts,'MAINTENANCE_DB',path):
+                rows=ops_alerts.maintenance_windows(1000)
+            self.assertEqual([r['scope'] for r in rows],['akis'])
 
 
 class BotTests(unittest.TestCase):
