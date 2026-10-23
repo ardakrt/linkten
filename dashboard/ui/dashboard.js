@@ -191,7 +191,7 @@ details.append(summary,pre);if(outcome.textContent!=='Güncel bilgiler alındı.
 (() => {
  const panel=document.getElementById('panel-chat');
  const greeting=panel.querySelector('.chat-message.assistant');
- if(greeting)greeting.textContent='Selam Arda. Sunucuda ne olup bittiğine birlikte bakalım. Bir şey sorabilir veya doğrudan ne yapmamı istediğini yazabilirsin.';
+ if(greeting){const title=document.createElement('strong');title.className='chat-welcome-title';title.textContent='Selam Arda.';const copy=document.createElement('p');copy.className='chat-welcome-copy';copy.textContent='Sunucunda ne olup bittiğine birlikte bakalım. Bir soru sor veya yapmak istediğin işlemi yaz.';greeting.replaceChildren(title,copy);}
  const subtitle=panel.querySelector('.chat-header span');
  if(subtitle)subtitle.textContent='Sor, birlikte bakalım. İstersen işleri de yönetirim.';
  const prompts=panel.querySelector('.chat-prompts');
