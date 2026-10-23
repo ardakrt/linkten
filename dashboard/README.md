@@ -14,6 +14,16 @@ Mevcut `dashboard.ardakaratas.com.tr` yönetim paneline eklenen yedi işlev. Bu 
 - **Yönetim geçmişi:** Oturumdaki yöneticinin adı, zaman, işlem, sonuç ve sınırlı hedef bilgisi. Üyelik, bakım, inceleme ve mevcut yönetim POST'ları izlenir. Şifreler, anahtarlar ve sohbet içeriği yazılmaz. Eski asistan geçmişi korunur.
 - **Bakım:** Kapsam, açıklama ve 15–240 dakika süre. Kontroller ve servisler çalışır; yalnızca eşleşen Telegram gönderimleri susturulur. Her gönderici süreyi kendisi denetler; arayüz kapansa veya örnekleyici dursa da süresi dolan kayıt susturmaz. Erken bitirilebilir; bakım sonrası süren hata tekrar bildirilebilir.
 
+## Asistanla katalog arama
+
+`library_search`, “Çekiç ve Gül var mı?” veya “4. sezonu var mı?” sorularını Jellyfin'in gerçek yerel indeksinden yanıtlar. Türkçe karakterler ve ASCII karşılıkları eşleşir. Ana dizi/film kütüphaneleri aranır; alternatif kaynaklar ve sanal kayıtlar kapsam dışıdır. Aynı başlığın kalite kopyaları birleştirilir, bölüm numaraları tekrar sayılmaz. Metadata numarası henüz boşsa yalnızca Jellyfin'de zaten indekslenmiş dosya adındaki SxxExx kullanılır.
+
+Birden fazla başlık varsa seçenekler belirtilir; bulunamadı ile veri okunamadı ayrıdır. Soru sormak senkronizasyon, metadata işi veya tarama başlatmaz. Araç salt okunur bağlantı, parametreli SQL, iki saniyelik SQLite işlem sınırı ve en fazla beş sonuç kullanır. Sonuç, oynatma bağlantısının çalıştığını kanıtlamaz.
+
+`install_catalog_assistant.py --expected-sha256 HASH` mevcut asistanı yedekleyip araç ve yönergeleri ekler. Yardımcı kaynak modülü web geçidi ve aracı tarafından içe aktarıldığından 0644'tür; veri/anahtar içermez ve veritabanı izinlerini değiştirmez. Yalnız dashboard/yönetim aracı yeniden yüklenir. Geri dönüş: `/opt/jellyfin/maintenance-backups/catalog-assistant-*` altındaki `panel_chat.py` dosyasını geri koyup yönetim aracını yeniden başlatın.
+
+9 test Windows ve Oracle Linux üzerinde geçti (`test_library_catalog.py`). Canlı kimlik doğrulamalı sohbet uçlarında mevcut 4. sezon ve olmayan başlık, `library_search` kullanılarak HTTP 200 ile yanıtlandı; değişiklik/onay işlemi oluşmadı.
+
 ## Çalışan yapı
 
 `gateway_core.py` mevcut yetkisiz HTTP geçidini genişletir. `dashboard_admin.py` mevcut UID denetimli aracıya yalnızca `control.query`, `control.mutate`, `control.audit` işlemlerini ekler. Dinamik komut, yol veya servis adı kabul edilmez.

@@ -14,6 +14,16 @@ Seven extensions to the existing `dashboard.ardakaratas.com.tr` admin panel. Thi
 - **Management audit:** Authenticated actor, timestamp, action, outcome and limited target fields for membership, maintenance, review and existing management POSTs. Passwords, tokens and chat contents are excluded. Legacy assistant history remains available.
 - **Maintenance:** Scope, reason and a 15–240 minute duration. Checks and services continue; only matching Telegram deliveries are muted. Every publisher enforces expiry itself, independent of the UI/sampler. Maintenance can end early; continuing incidents can notify again after maintenance.
 
+## Assistant catalog search
+
+`library_search` answers title/season availability questions from Jellyfin's actual local index. Turkish characters and ASCII equivalents match. It searches primary movie/series libraries, excluding alternative-source roots and virtual items. Quality copies are grouped and episode numbers deduplicated. If a metadata episode number is still blank, only the filename of an already-indexed row is used.
+
+Ambiguous titles produce alternatives. No match differs from a catalog-read failure. Asking a question never starts sync, metadata processing or scanning. Queries use read-only connections, SQL parameters, a two-second SQLite work limit and at most five results. Catalog presence does not prove playback availability.
+
+`install_catalog_assistant.py --expected-sha256 HASH` backs up and patches the existing assistant. The helper source is 0644 because both gateway and broker import it; it contains no credentials/data and does not change database permissions. Only dashboard/broker processes reload. Rollback: restore `panel_chat.py` from `/opt/jellyfin/maintenance-backups/catalog-assistant-*` and restart the broker.
+
+9 tests passed on Windows and Oracle Linux (`test_library_catalog.py`). Authenticated live chat requests verified an existing fourth season and a missing title through `library_search`, both HTTP 200, with no mutation/confirmation actions.
+
 ## Architecture
 
 `gateway_core.py` extends the existing unprivileged HTTP gateway. `dashboard_admin.py` adds only fixed `control.query`, `control.mutate`, `control.audit` operations to its UID-checked local broker. Arbitrary commands, paths or service names are never accepted.
