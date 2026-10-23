@@ -49,6 +49,16 @@ Eksik sezon afişleri ve bölüm kareleri Jellyfin'in görsel API'siyle yükleni
 
 6 test Windows ve Oracle Linux üzerinde geçti (`test_episode_artwork.py`). Canlı Çekiç ve Gül 4. sezon örneğinde sezon afişi ile 6 bölüm karesi doğrulandı; altı görsel HTTP 200 ve JPEG döndürdü. TMDB'de 2. ve 3. bölüm için kare bulunmadığından bunlar kaynak eksiği olarak kaydedildi, başarılı indirme sayılmadı.
 
+## Artımlı kaynak kontrolü
+
+`xtream-incremental.timer` 15 dakikada bir yalnızca Xtream dizi listesini karşılaştırır. Yeni kimlik veya değişen `last_modified` varsa ilgili dizinin bölüm listesini alıp mevcut içe aktarıcıyla eksik STRM/NFO dosyalarını ekler. Değişmeyen katalog için bölüm ayrıntısı, görsel indirmesi veya Jellyfin taraması istenmez. Kaynak kontrolü ile Jellyfin'in iki dakikalık indeks doğrulaması farklı işlerdir.
+
+Her tur en fazla dört dizi ayrıntısı işler; kalan değişiklikler sonraki turlarda yeniden seçilir. Sonuç vermeyen ayrıntılar 30 dakika ertelenir, önceki kayıtlar korunur. Kaynak zaman damgasını doğru güncellemiyorsa anlık tespit garantisi yoktur; değişiklik yokken en fazla altı saatte bir tek eski kayıt ayrıca denetlenir. Bu denetim tüm arşivi dolaşan bir bölüm taraması değildir.
+
+Mevcut altı saatlik film/dizi bakım işi korunur. Eski iş, yeni kontrol ve görsel tamamlama köprüsü aynı `xtream-sync.lock` kilidini kullanır. Her biten dizi, ağ bildiriminden önce diske ve indeks kuyruğuna yazılır. Yeni servis CPU %20, RAM 256 MiB ve sekiz dakika çalışma sınırıyla kısıtlıdır. Oturumları veya Jellyfin/Minecraft/Akış servislerini yeniden başlatmaz.
+
+`install_xtream_incremental.py --expected-sync-sha256 HASH` mevcut içe aktarıcıyı değiştirmeden kurar. Durum: `/opt/jellyfin/xtream-incremental-status.json`; kayıtlar: `journalctl -u xtream-incremental.service`. Geri dönüş: yeni timer'ı durdurup devre dışı bırakın; altı saatlik iş çalışmaya devam eder. 8 test Windows ve Oracle Linux üzerinde geçti (`test_xtream_incremental.py`).
+
 ## Doğrulama ve geri dönüş
 
 ```sh
