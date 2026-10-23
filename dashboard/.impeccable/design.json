@@ -1,0 +1,583 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-23T19:55:28.835Z",
+  "title": "Design System: JellyPanel",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "neutral",
+        "displayName": "bg",
+        "canonical": "#080808",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "surface",
+        "canonical": "#191919",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "text",
+        "canonical": "#f5f5f5",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "muted",
+        "canonical": "#ababab",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "line",
+        "canonical": "rgb(255 255 255 / .13)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "accent",
+        "canonical": "#f0f0f0",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "selected-text": {
+        "role": "neutral",
+        "displayName": "selected text",
+        "canonical": "#151515",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "glass": {
+        "role": "neutral",
+        "displayName": "glass",
+        "canonical": "rgb(24 24 24 / .56)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "control": {
+        "role": "neutral",
+        "displayName": "control",
+        "canonical": "rgb(255 255 255 / .065)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "surface-2": {
+        "role": "neutral",
+        "displayName": "surface 2",
+        "canonical": "rgb(255 255 255 / .075)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "accent-bg": {
+        "role": "neutral",
+        "displayName": "accent bg",
+        "canonical": "rgb(255 255 255 / .08)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "edge",
+        "canonical": "rgb(255 255 255 / .075)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "reflection": {
+        "role": "neutral",
+        "displayName": "reflection",
+        "canonical": "rgb(255 255 255 / .07)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-bg": {
+        "role": "neutral",
+        "displayName": "light bg",
+        "canonical": "#e9e9e9",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-surface": {
+        "role": "neutral",
+        "displayName": "light surface",
+        "canonical": "#f7f7f7",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-text": {
+        "role": "neutral",
+        "displayName": "light text",
+        "canonical": "#151515",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-muted": {
+        "role": "neutral",
+        "displayName": "light muted",
+        "canonical": "#5c5c5c",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-line": {
+        "role": "neutral",
+        "displayName": "light line",
+        "canonical": "rgb(0 0 0 / .12)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-accent": {
+        "role": "primary",
+        "displayName": "light accent",
+        "canonical": "#202020",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-selected-text": {
+        "role": "neutral",
+        "displayName": "light selected text",
+        "canonical": "#fff",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-glass": {
+        "role": "neutral",
+        "displayName": "light glass",
+        "canonical": "rgb(255 255 255 / .64)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-control": {
+        "role": "neutral",
+        "displayName": "light control",
+        "canonical": "rgb(255 255 255 / .42)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-surface-2": {
+        "role": "neutral",
+        "displayName": "light surface 2",
+        "canonical": "rgb(0 0 0 / .045)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-accent-bg": {
+        "role": "neutral",
+        "displayName": "light accent bg",
+        "canonical": "rgb(0 0 0 / .055)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-edge": {
+        "role": "neutral",
+        "displayName": "light edge",
+        "canonical": "rgb(255 255 255 / .85)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "light-reflection": {
+        "role": "neutral",
+        "displayName": "light reflection",
+        "canonical": "rgb(255 255 255 / .65)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Page heading",
+        "purpose": "Responsive page titles in the incumbent system stack."
+      },
+      "title": {
+        "displayName": "Panel title",
+        "purpose": "Existing panel headings; control-center extension uses an adjacent 19px role."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Operational interface copy."
+      },
+      "label": {
+        "displayName": "Metadata",
+        "purpose": "Field labels and supporting facts."
+      },
+      "metric": {
+        "displayName": "Resource metric",
+        "purpose": "Prominent tabular resource values."
+      }
+    },
+    "shadows": [
+      {
+        "name": "panel-edge",
+        "value": "inset 0 1px 0 color-mix(in srgb,var(--edge),transparent 40%)",
+        "purpose": "Restrained inset panel highlight."
+      },
+      {
+        "name": "floating-chat",
+        "value": "0 18px 64px rgb(0 0 0 / .28),inset 0 1px var(--edge)",
+        "purpose": "Floating conversation surface above the dashboard."
+      }
+    ],
+    "motion": [
+      {
+        "name": "polish-ease",
+        "value": "cubic-bezier(.2,.7,.2,1)",
+        "purpose": "Incumbent navigation selection easing."
+      },
+      {
+        "name": "nav-glider",
+        "value": "transform 300ms var(--polish-ease),opacity 150ms ease",
+        "purpose": "Translate selection among visible destinations; disabled for reduced motion."
+      },
+      {
+        "name": "control-state",
+        "value": "background-color 180ms ease,color 180ms ease,border-color 180ms ease,box-shadow 200ms ease,scale 160ms var(--motion-ease)",
+        "purpose": "Shared control states; disabled for reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1550px"
+      },
+      {
+        "name": "compact-sidebar",
+        "value": "1100px"
+      },
+      {
+        "name": "stack-summary",
+        "value": "900px"
+      },
+      {
+        "name": "icon-rail",
+        "value": "850px"
+      },
+      {
+        "name": "mobile",
+        "value": "650px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Incumbent primary operational action.",
+      "html": "<button class=\"ds-button\">Süreli bakım başlat</button>",
+      "css": ".ds-button{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 15px;border-radius:12px;font-size:12px;font-weight:550;cursor:pointer;transition:background-color 180ms ease,color 180ms ease,border-color 180ms ease;background:var(--accent, #f0f0f0);color:var(--selected-text, #151515);border:0}.ds-button:hover{background:var(--accent, #f0f0f0);filter:brightness(.9)}.ds-button:active{filter:brightness(.92)}.ds-button:focus-visible{outline:2px solid var(--text, #f5f5f5);outline-offset:3px}.ds-button:disabled{opacity:.55;cursor:wait}@media(prefers-reduced-motion:reduce){.ds-button{transition:none}}"
+    },
+    {
+      "name": "Subtle button",
+      "kind": "button",
+      "refersTo": "button-subtle",
+      "description": "Incumbent subtle operational action.",
+      "html": "<button class=\"ds-button\">Yenile</button>",
+      "css": ".ds-button{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 15px;border-radius:12px;font-size:12px;font-weight:550;cursor:pointer;transition:background-color 180ms ease,color 180ms ease,border-color 180ms ease;background:var(--control, rgb(255 255 255 / .065));color:var(--text, #f5f5f5);border:1px solid var(--line, rgb(255 255 255 / .13))}.ds-button:hover{background-color:var(--accent-bg, rgb(255 255 255 / .08))}.ds-button:active{filter:brightness(.92)}.ds-button:focus-visible{outline:2px solid var(--text, #f5f5f5);outline-offset:3px}.ds-button:disabled{opacity:.55;cursor:wait}@media(prefers-reduced-motion:reduce){.ds-button{transition:none}}"
+    },
+    {
+      "name": "Danger button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Incumbent danger operational action.",
+      "html": "<button class=\"ds-button\">İşlemi durdur</button>",
+      "css": ".ds-button{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 15px;border-radius:12px;font-size:12px;font-weight:550;cursor:pointer;transition:background-color 180ms ease,color 180ms ease,border-color 180ms ease;background:var(--red-bg, rgb(255 255 255 / .13));color:var(--red, #fff);border:0}.ds-button:hover{background-color:var(--accent-bg, rgb(255 255 255 / .08))}.ds-button:active{filter:brightness(.92)}.ds-button:focus-visible{outline:2px solid var(--text, #f5f5f5);outline-offset:3px}.ds-button:disabled{opacity:.55;cursor:wait}@media(prefers-reduced-motion:reduce){.ds-button{transition:none}}"
+    },
+    {
+      "name": "Native field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Labelled native search field shared with operational filters.",
+      "html": "<label class=\"ds-field\">Olaylarda ara<input placeholder=\"Servis veya hata ayrıntısı\" type=\"search\"></label>",
+      "css": ".ds-field{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:grid;gap:8px;font-size:12px;font-weight:600;color:var(--text, #f5f5f5)}.ds-field input{font:inherit;font-size:14px;min-height:44px;border:1px solid var(--line, rgb(255 255 255 / .13));border-radius:10px;background:var(--surface, #191919);color:var(--text, #f5f5f5);padding:10px 12px}.ds-field input::placeholder{color:var(--muted, #ababab);opacity:1}.ds-field input:focus-visible{outline:2px solid var(--accent, #f0f0f0);outline-offset:3px}@media(max-width:650px){.ds-field input{font-size:16px}}"
+    },
+    {
+      "name": "Navigation item",
+      "kind": "nav",
+      "description": "Neutral gradient selection on a named destination; static preview of the glider's selected geometry.",
+      "html": "<nav aria-label=\"Panel bölümleri\"><button class=\"ds-nav\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z\"/></svg>Genel bakış</button></nav>",
+      "css": ".ds-nav{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:flex;align-items:center;gap:12px;min-height:46px;padding:13px 14px;border:0;border-radius:12px;background:linear-gradient(160deg,#fff,#dfdfdf);color:#151515;font-size:13px;font-weight:600;cursor:pointer;box-shadow:inset 0 1px #fff}.ds-nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.ds-nav:focus-visible{outline:2px solid var(--text, #f5f5f5);outline-offset:3px}"
+    },
+    {
+      "name": "Selected filter chip",
+      "kind": "chip",
+      "refersTo": "chip-active",
+      "description": "Selected compact filter with inverse neutral contrast.",
+      "html": "<button class=\"ds-chip\" aria-pressed=\"true\">Tümü</button>",
+      "css": ".ds-chip{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;min-height:32px;padding:7px 12px;border:0;border-radius:12px;background:var(--accent, #f0f0f0);color:var(--selected-text, #151515);font-size:11px;cursor:pointer}.ds-chip:hover{filter:brightness(.92)}.ds-chip:focus-visible{outline:2px solid var(--text, #f5f5f5);outline-offset:3px}"
+    },
+    {
+      "name": "Status badge",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Written operational state in a compact outlined badge.",
+      "html": "<span class=\"ds-badge\">Doğrulandı</span>",
+      "css": ".ds-badge{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;display:inline-block;padding:5px 8px;border:1px solid var(--line, rgb(255 255 255 / .13));border-radius:7px;color:var(--text, #f5f5f5);font-size:11px;font-weight:600;white-space:nowrap}"
+    },
+    {
+      "name": "Operational surface",
+      "kind": "card",
+      "refersTo": "control-surface",
+      "description": "A shared surface with line-separated operational records.",
+      "html": "<section class=\"ds-surface\"><h2>Olaylar</h2><article><h3>Kontrol kaydı</h3><p>Son kontrol zamanı ve ilgili ayrıntılar burada gösterilir.</p></article><article><h3>Diğer kayıt</h3><p>Eksik ölçümler açıkça belirtilir.</p></article></section>",
+      "css": ".ds-surface{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;background:var(--glass, rgb(24 24 24 / .56));border:1px solid var(--line, rgb(255 255 255 / .13));border-radius:16px;padding:28px;color:var(--text, #f5f5f5)}.ds-surface h2{font-size:19px;letter-spacing:-.02em;margin:0 0 20px}.ds-surface article{padding:23px 0;border-bottom:1px solid var(--line, rgb(255 255 255 / .13))}.ds-surface article:last-child{border:0;padding-bottom:0}.ds-surface h3{font-size:15px;margin:0}.ds-surface p{font-size:13px;line-height:1.8;margin:12px 0;color:var(--muted, #ababab)}@media(max-width:650px){.ds-surface{padding:20px 16px}}@media(prefers-reduced-transparency:reduce){.ds-surface{background:var(--surface, #191919)}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "JellyPanel control center",
+    "overview": "This is the descriptive record of the existing dashboard, not a new visual identity. The incumbent interface uses neutral black and white, system typography, restrained translucent surfaces, and native operational controls. It supports Turkish administration on desktop and phone.\n\nDense information is organized with headings, quiet metadata, separators, and explicit state labels. Its light appearance reverses the neutral hierarchy while retaining the same component geometry. This document applies to dashboard/ only; the root Akış application has a separate design system.",
+    "keyCharacteristics": [
+      "Monochrome dark and light appearances.",
+      "System typography with tabular operational numbers.",
+      "Rounded containers and line-separated records.",
+      "Explicit timestamps, evidence, and missing-data states.",
+      "Desktop sidebar and mobile bottom navigation."
+    ],
+    "rules": [
+      {
+        "name": "The Monochrome Status Rule",
+        "body": "Communicate status with explicit words and supporting symbols; the incumbent success, warning, and danger variables are neutral shades, not green, amber, and red hues.",
+        "section": "colors"
+      },
+      {
+        "name": "The Stable Numbers Rule",
+        "body": "Use tabular numbers for metrics, timestamps, durations, tables, and evidence facts, as the shipped dashboard does.",
+        "section": "typography"
+      },
+      {
+        "name": "The Quiet Surface Rule",
+        "body": "Use borders and tonal fills for normal operational grouping; retain the stronger ambient shadow for floating chat.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Evidence State Rule",
+        "body": "Preserve explicit unknown, unmeasured, delayed, and error states. Failed refreshes warn that retained data may be stale; missing timing and backup evidence do not become successful or zero values.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do retain neutral theme pairs and explicit status labels.",
+      "Do group related records with separators inside a shared surface.",
+      "Do keep native form semantics, visible field labels, SVG symbols, and focus outlines.",
+      "Do preserve table columns with local scrolling on narrow screens.",
+      "Do retain missing-data and stale-data wording alongside timestamps."
+    ],
+    "donts": [
+      "Don't introduce chromatic success/warning/error styling into this incumbent monochrome panel.",
+      "Don't infer successful verification from a missing measurement.",
+      "Don't replace operational record lists with nested decorative cards.",
+      "Don't treat screenshot data, incidental audit identifiers, or transient button states as reusable design tokens."
+    ]
+  }
+}

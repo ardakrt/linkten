@@ -1,0 +1,18 @@
+[Unit]
+Description=Collect durable server control center observations
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/jellypanel-web/control_center.py --sample
+User=root
+Nice=19
+CPUQuota=10%
+MemoryMax=96M
+TimeoutStartSec=45
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/jellypanel-control
