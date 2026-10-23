@@ -44,6 +44,24 @@ python -m unittest discover -s tests -p test_assistant_dialogue.py
 
 ## Architecture
 
+### Additional assistant tools
+
+- **Diagnosis:** `diagnose` reads measured preparation stages from up to 12 recent platform jobs and monitoring incidents. Only completed jobs contribute timing averages. Missing stages stay unknown; different videos/qualities are not a controlled benchmark. Existing `logs` can inspect bounded log sources separately. Missing measurements never imply no bottleneck.
+- **Catalog details:** `library_recent` uses primary-library index creation order. `library_details` reports the latest indexed episode and gaps between existing season/episode numbers. It does not verify the complete published episode list or playback.
+- **Changes:** `changes` compares recorded incidents and newly observed titles over 24 hours. The initial catalog snapshot is a baseline, not new content; quality copies are not new titles. Catalog observation runs every five minutes. Earlier history is not invented.
+- **Relevant destinations:** Responses expose allowlisted dashboard sections and Jellyfin links built from validated item IDs on a fixed host. The model cannot provide arbitrary action URLs.
+- **Job tracking:** Accepted backup, sync, metadata/monitor jobs and confirmed library scans get durable observers. Minute checks require new execution/completion evidence; previous success is not reused. Success, failure and unknown completion remain separate. Unverified jobs time out after six hours. Observation continues with the browser closed; results appear when reopened. Open chat polls every 15 seconds and shows a local completion notification. This does not create Telegram or browser-push subscriptions.
+- **Preferences:** A chat disclosure lets the admin view, save or delete short/detailed response style and an optional default title. Only explicit selections persist, keyed to the authenticated admin. Chat text is not stored as a preference and preferences never authorize actions. Evidence-formatted operational summaries retain their fixed concise format.
+- **Evidence/time:** Tool responses show check time, source and unavailable status in Turkey time. Checking historical evidence today does not imply the event occurred today.
+
+Operational summaries are formatted from structured evidence rather than free-form model claims. Existing catalog/conversation guards remain. Preference/tracking modes use the existing authenticated, same-origin `POST /dashboard/api/chat`. The gateway overwrites `_actor` using the authenticated session; RPC permissions are unchanged.
+
+State lives in `/var/lib/jellypanel-assistant/assistant.sqlite3` (directory 0700, database 0600). Completed tracking records expire after 30 days; preferences persist until deleted. Off-server backup inclusion is not assumed. `jellypanel-assistant.timer` runs a read-only observer every minute; it never starts media/backup jobs. CPU quota is 10%, memory limit 128 MiB.
+
+`install_assistant_features.py` requires an adjacent `expected.json` mapping each destination to its expected SHA-256, or null for a new file. It validates sources, refuses changed targets, and backs up under `/opt/jellyfin/maintenance-backups/assistant-suite-*`. Dashboard/broker reload; failed readiness or observer startup rolls sources back. Minecraft/Jellyfin/Akış do not restart. Durable new state is retained on rollback.
+
+Validation: 34 tests across `test_assistant_dialogue.py`, `test_assistant_features.py`, `test_library_catalog.py` on Windows and Oracle Linux. Authenticated live tests covered five new read tools, saving/deleting preferences, invalid input/cross-origin rejection and actual monitor-job completion. Preferences and source/destination rendering were checked on desktop and a 390px browser viewport. No sustained load test was performed.
+
 `gateway_core.py` extends the existing unprivileged HTTP gateway. `dashboard_admin.py` adds only fixed `control.query`, `control.mutate`, `control.audit` operations to its UID-checked local broker. Arbitrary commands, paths or service names are never accepted.
 
 `control_center.py` runs in that broker. A separate minute timer reads local `/proc` metrics, monitoring snapshots, job databases and existing backup manifests. It never starts backup/media jobs. Existing panel status responses also populate incident history without introducing another background probe.

@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#171717"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JellyPanel"><link rel="manifest" href="/dashboard/manifest.webmanifest"><link rel="apple-touch-icon" href="/dashboard/assets/panel-icon.png">
 <title>JellyPanel · Sunucu kontrolü</title>
-<link rel="stylesheet" href="/dashboard/assets/dashboard.css?v=insights-20261007">
-<script src="/dashboard/assets/dashboard.js?v=insights-20261007" defer></script>
+<link rel="stylesheet" href="/dashboard/assets/dashboard.css?v=assistant-20261024">
+<script src="/dashboard/assets/dashboard.js?v=assistant-20261024" defer></script>
 <link rel="stylesheet" href="/dashboard/assets/control-center.css?v=20261023">
 </head>
 <body>
@@ -135,6 +135,8 @@
 <header class="chat-header"><div><h2 id="chat-title">Panel asistanı</h2><span>Sunucun hakkında sor, işlemleri yönet.</span></div><button id="chat-close" aria-label="Sohbeti kapat">×</button></header>
 <div id="chat-messages" class="chat-messages" tabindex="0" aria-label="Sohbet geçmişi"><div class="chat-message assistant">Merhaba Arda. Sunucu, TMDB araştırması ve Drive durumunu inceleyebilirim. Yedek ve eşitleme de başlatabilirim.</div></div>
 <div id="chat-status" class="chat-status" role="status" aria-live="polite"></div>
+<details id="chat-preferences" class="assistant-options"><summary>Asistan tercihleri</summary><form id="assistant-preferences-form"><label for="assistant-style">Yanıt uzunluğu</label><select id="assistant-style"><option value="short">Kısa ve öz</option><option value="detailed">Ayrıntılı</option></select><label for="assistant-title">Varsayılan dizi <span>(isteğe bağlı)</span></label><input id="assistant-title" maxlength="160" placeholder="Örn. Çekiç ve Gül" autocomplete="off"><p>Yalnız bu tercihler hesabına kaydedilir. Sohbet hafızası geçicidir.</p><div><button type="submit">Tercihleri kaydet</button><button id="assistant-preferences-clear" type="button">Kayıtlı tercihleri sil</button></div><p id="assistant-preferences-status" role="status" aria-live="polite"></p></form></details>
+<details id="chat-tracking" class="assistant-options" hidden><summary id="chat-tracking-title">Takip edilen işler</summary><div id="chat-tracking-items" aria-live="polite"></div></details>
 <div class="chat-prompts"><button type="button">Sunucu ne durumda?</button><button type="button">TMDB araştırması nasıl gidiyor?</button></div>
 <form id="chat-form"><label class="sr-only" for="chat-input">Asistana mesaj</label><textarea id="chat-input" rows="2" maxlength="3000" placeholder="Bir soru sor veya komut yaz…"></textarea><button id="chat-send" type="submit" aria-label="Mesajı gönder">↑</button></form>
 <p class="chat-footnote">AI havuzu · İşlem sonuçları gösterilir · Enter gönderir, Shift+Enter yeni satır</p>

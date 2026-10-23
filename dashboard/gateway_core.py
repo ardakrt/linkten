@@ -499,6 +499,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.loads(body or b'{}')
                 if not isinstance(payload, dict): raise ValueError('Geçersiz istek.')
                 session = cookie_token(self.headers.get('Cookie', ''))
+                payload['_actor']=_sessions.get(session,{}).get('user','yönetici')
                 fn = panel_chat.confirm if path.endswith('chat-confirm') else panel_chat.respond
                 result = fn(session, payload, sys.modules[__name__])
                 self.send_body(200, json.dumps(result, ensure_ascii=False).encode(), 'application/json')

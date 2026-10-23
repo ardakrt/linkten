@@ -1,0 +1,21 @@
+[Unit]
+Description=Observe assistant-started jobs and local catalog changes
+After=jellypanel-admin.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/jellyfin/assistant_features.py
+Environment=PYTHONPATH=/opt/jellypanel-web:/opt/jellyfin
+UMask=0077
+Nice=15
+CPUQuota=10%
+MemoryMax=128M
+TimeoutStartSec=50
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/jellypanel-assistant
+
+[Install]
+WantedBy=multi-user.target
