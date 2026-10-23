@@ -47,3 +47,25 @@ html[data-theme=light] .cc-field input,html[data-theme=light] .cc-field select{c
 /* Center the capped workspace within the area beside the desktop sidebar. */
 @media(min-width:1101px){.workspace{width:calc(100% - 260px);max-width:1800px;margin-left:max(260px,calc(260px + (100% - 2060px)/2));margin-right:auto;padding-inline:32px}}
 .grouped-nav .nav-group,.mobile-more-links .nav-group{border-top:0;margin-top:4px;padding-top:0}
+
+/* Shared navigation rhythm: direct destinations and disclosure groups. */
+.sidebar .grouped-nav{gap:6px}
+.sidebar .grouped-nav>.nav-item,.sidebar .nav-group>summary{min-height:46px;padding:12px 13px;border-radius:12px;font-size:13px;font-weight:500;line-height:1.5;gap:12px}
+.sidebar .nav-group>summary{display:flex;align-items:center;list-style:none;transition:background .18s ease,color .18s ease}
+.sidebar .nav-group>summary::-webkit-details-marker{display:none}
+.sidebar .nav-group>summary::before{content:"";width:19px;height:19px;flex-shrink:0;background:currentColor;mask:center/contain no-repeat var(--nav-group-icon)}
+.sidebar .nav-group:nth-of-type(1){--nav-group-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='3'/%3E%3Cpath d='M8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5'/%3E%3C/svg%3E")}
+.sidebar .nav-group:nth-of-type(2){--nav-group-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='7' rx='2'/%3E%3Crect x='3' y='14' width='18' height='7' rx='2'/%3E%3Cpath d='M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6'/%3E%3C/svg%3E")}
+.sidebar .nav-group:nth-of-type(3){--nav-group-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='18' rx='2'/%3E%3Cpath d='M8 8h8M8 12h8M8 16h5'/%3E%3C/svg%3E")}
+.sidebar .nav-group>summary::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin-left:auto;margin-right:3px;transition:transform .18s ease}
+.sidebar .nav-group[open]>summary::after{transform:rotate(45deg)}
+.sidebar .grouped-nav>.nav-item:not(.selected):hover,.sidebar .nav-group>summary:hover{background:var(--control);color:var(--text)}
+.sidebar .nav-group[open]>summary{background:var(--control);color:var(--text)}
+.sidebar .grouped-nav>.nav-item.selected{font-weight:600}
+.sidebar .nav-group-items{padding:5px 0 6px 16px;gap:3px}
+.sidebar .nav-group-items .nav-item{font-size:12px;min-height:40px;gap:10px;padding:10px 12px}
+.sidebar .nav-group-items .nav-item svg{width:17px;height:17px}
+.sidebar .grouped-nav :focus-visible{outline:2px solid var(--text);outline-offset:-3px}
+@media(min-width:651px) and (max-width:850px){.sidebar .nav-group>summary{font-size:0;padding:12px;justify-content:center;gap:0}.sidebar .nav-group>summary::after{display:none}.sidebar .nav-group-items{padding-left:0}.sidebar .nav-group-items .nav-item{justify-content:center;padding-inline:0}}
+@media(max-width:650px){.sidebar .grouped-nav{gap:1px}.sidebar .grouped-nav>.nav-item{min-height:54px;padding:8px 1px;gap:5px;font-size:inherit}}
+@media(prefers-reduced-motion:reduce){.sidebar .nav-group>summary,.sidebar .nav-group>summary::after{transition:none}}
