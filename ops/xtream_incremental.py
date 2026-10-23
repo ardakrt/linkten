@@ -17,7 +17,9 @@ def select_changes(rows,known,meta,now,limit=MAX_DETAILS):
     changed=[];unchanged=[]
     for ident,row in valid.items():
         old=known.get(ident,{})
-        different=(not old or 'episodes' not in old or str(row.get('last_modified') or '')!=str(old.get('last_modified') or ''))
+        # Legacy imports intentionally cached only name/update stamp. Missing
+        # episode IDs alone must not turn the entire old catalog into changes.
+        different=(not old or str(row.get('last_modified') or '')!=str(old.get('last_modified') or ''))
         if retries.get(ident,0)>now:continue
         (changed if different else unchanged).append(row)
     def modified(row):
