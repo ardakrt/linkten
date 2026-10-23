@@ -44,6 +44,14 @@ python -m unittest discover -s tests -p test_assistant_dialogue.py
 
 ## Çalışan yapı
 
+### Asistan görünümü ve düğme konumu
+
+Sidebar'daki **Asistan** (mobilde **Diğer → Asistan**) aynı sohbeti geniş çalışma alanında açar. **Genişlet/Küçült** geçişi mevcut mesajları, tercihleri, onay kartlarını ve devam eden isteği korur; ikinci sohbet paneli veya istek oluşturmaz. **Asistan işlemleri** eski işlem geçmişi ekranıdır ve ayrı kalır.
+
+Yüzen düğme fare/dokunmatik pointer olaylarıyla sürüklenebilir. Altı piksellik hareket eşiği tıklama ile taşımayı ayırır; sürüklemeyi bırakmak sohbeti açmaz. Konum `localStorage` içinde bu tarayıcıya özgü, ekran boyutuna oranlı saklanır; pencere/klavye boyutu değişince görünür alana sınırlandırılır. Klavyede düğmeye odaklanıp **Alt + oklar** ile taşıyabilir, **Alt + Home** ile varsayılan konuma dönebilirsin. Açılan küçük pencere düğmeye yakın, ekran içinde yerleşir. Düğmenin konumunu kaydetmek sohbet metnini kalıcılaştırmaz.
+
+Canlı tarayıcı doğrulaması: sürüklemede yanlış tıklama olmaması, yenilemede konumun korunması, 390px görünümde sınırlar, klavye sıfırlama, sidebar/mobil menü, aynı konuşmayla genişletme/küçültme, yanıt devam ederken geçiş ve açık/koyu tema. Tek `panel-chat` öğesi ve tek kullanıcı isteği kaldığı denetlendi; JavaScript sözdizimi ve tarayıcı hata kayıtları kontrol edildi. Bu kontroller fiziksel iPhone dokunma testi değildir.
+
 ### Asistanın ek araçları
 
 - **Teşhis:** `diagnose`, platformun son 12 örneğindeki tamamlanmış işlerin toplam/aşama sürelerini ve son izleme olaylarını okur. Eksik süre tahmin edilmez; farklı video/kaliteler karşılaştırmalı performans testi sayılmaz. Gerekirse mevcut `logs` aracıyla günlükler ayrıca okunur. Yetersiz ölçümden “tıkanıklık yok” sonucu çıkarılmaz.

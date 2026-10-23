@@ -155,7 +155,8 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-review-id]')){a
 
 (() => {
   const open=document.getElementById('chat-open'), panel=document.getElementById('panel-chat'), close=document.getElementById('chat-close'), form=document.getElementById('chat-form'), input=document.getElementById('chat-input'), messages=document.getElementById('chat-messages'), status=document.getElementById('chat-status'), send=document.getElementById('chat-send');
-  let busy=false, hideTimer=null, chatShown=false;
+  let busy=false, hideTimer=null, chatShown=false, workspace=null;
+  sections.conversation=['Asistan.','Sunucunu sor, birlikte inceleyelim.'];
   function toggle(show){
     clearTimeout(hideTimer);chatShown=show;
     open.setAttribute('aria-expanded',String(show));
@@ -164,7 +165,9 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-review-id]')){a
       panel.hidden=false;
       void panel.offsetWidth;
       panel.classList.add('chat-visible');
-      input.focus();
+      workspace?.positionPanel();
+      input.focus({preventScroll:true});
+      requestAnimationFrame(()=>{const turns=messages.querySelectorAll('.chat-message');turns[turns.length-1]?.scrollIntoView({block:'start',behavior:'instant'});});
     }else{
       panel.classList.remove('chat-visible');open.focus();
       if(matchMedia('(prefers-reduced-motion: reduce)').matches)panel.hidden=true;
@@ -172,7 +175,8 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-review-id]')){a
     }
   }
   open.addEventListener('click',()=>toggle(!chatShown));close.addEventListener('click',()=>toggle(false));
-  panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();toggle(false);}});
+  panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(workspace.docked)workspace.shrink();else toggle(false);}});
+  workspace=setupAssistantWorkspace({open,panel,close,input,show:toggle,isShown:()=>chatShown});
   function bubble(text,role='assistant'){const el=document.createElement('div');el.className=`chat-message ${role}`;el.textContent=text;messages.append(el);messages.scrollTop=messages.scrollHeight;return el;}
   async function request(path,body){const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});if(response.status===401){location.assign('/dashboard/login');throw Error('Oturum sona erdi.');}const data=await response.json();if(!response.ok)throw Error(data.error||'Yanıt alınamadı.');return data;}
   function results(data){const responseBubble=bubble(data.message);panel.querySelector('.chat-prompts').hidden=true;assistantExtras(data);for(const item of data.evidence||[]){const details=document.createElement('details');details.className='chat-evidence';const summary=document.createElement('summary');summary.textContent=`${{diagnose:'Hazırlama analizi',changes:'Son değişiklikler',library_recent:'Yeni başlıklar',library_details:'Bölüm ve sezonlar',tracked_jobs:'İş takibi',library_search:'Katalog araması',status:'Sunucu durumu',logs:'Günlükler',library_status:'Kütüphane',library_scan:'Kütüphane taraması',disk_usage:'Disk kullanımı',schedule_status:'Zamanlanmış işler',sync_schedule:'Otomatik eşitleme',monitor_check:'Hata kontrolü',minecraft_backup:'Minecraft yedeği',backup:'Jellyfin yedeği',sync:'IPTV eşitleme',review_list:'Başlık listesi',tmdb_search:'TMDB arama',review_reopen:'Yeniden inceleme',review_skip:'Ayrı liste',match:'TMDB eşleşmesi',research_start:'AI araştırması',research_stop:'Araştırmayı durdurma',metadata_start:'Metadata işleyicisi',nginx_reload:'Web bağlantısı',restart_drive:'Drive bağlantısı',restart_jellyfin:'Jellyfin',backup_status:'Yedek güveni',history:'İşlem geçmişi'}[item.tool]||item.tool} · Ayrıntılar`;const pre=document.createElement('pre');try{pre.textContent=JSON.stringify(JSON.parse(item.result),null,2);}catch{pre.textContent=item.result;}const outcome=document.createElement('p');outcome.className='chat-tool-summary';
@@ -239,3 +243,32 @@ details.append(summary,pre);if(outcome.textContent!=='Güncel bilgiler alındı.
  document.getElementById('chat-open').addEventListener('click',refresh);
  setInterval(()=>{if(!document.getElementById('panel-chat').hidden)refresh();},15000);
 })();
+
+function setupAssistantWorkspace({open,panel,close,input,show,isShown}){
+ const host=document.getElementById('chat-workspace'), home=panel.parentNode, mode=document.getElementById('chat-mode');
+ const options=document.createElement('div');options.className='chat-option-toolbar';const prefs=document.getElementById('chat-preferences');panel.insertBefore(options,prefs);options.append(prefs,document.getElementById('chat-tracking'));
+ const storageKey='jellypanel.chat-launch-position.v1';
+ const api={docked:false,previous:'overview',positionPanel,shrink};
+ let saved=null, drag=null, suppressClick=false;
+ try{const value=JSON.parse(localStorage.getItem(storageKey));if(value&&Number.isFinite(value.x)&&Number.isFinite(value.y)&&value.x>=0&&value.x<=1&&value.y>=0&&value.y<=1)saved=value;}catch{}
+ const clamp=(value,min,max)=>Math.max(min,Math.min(Math.max(min,max),value));
+ function bounds(){const v=window.visualViewport;return {left:(v?.offsetLeft||0)+12,top:(v?.offsetTop||0)+12,width:Math.min(document.documentElement.clientWidth,v?.width||innerWidth),height:v?.height||innerHeight};}
+ function place(x,y){const b=bounds();x=clamp(x,b.left,b.left+b.width-24-open.offsetWidth);y=clamp(y,b.top,b.top+b.height-24-open.offsetHeight);Object.assign(open.style,{left:x+'px',top:y+'px',right:'auto',bottom:'auto'});return {x,y};}
+ function restore(){if(!saved)return;const b=bounds();place(b.left+saved.x*Math.max(0,b.width-24-open.offsetWidth),b.top+saved.y*Math.max(0,b.height-24-open.offsetHeight));}
+ function persist(){const b=bounds(),r=open.getBoundingClientRect();saved={x:clamp((r.left-b.left)/Math.max(1,b.width-24-open.offsetWidth),0,1),y:clamp((r.top-b.top)/Math.max(1,b.height-24-open.offsetHeight),0,1)};try{localStorage.setItem(storageKey,JSON.stringify(saved));}catch{}document.getElementById('chat-position-status').textContent='Asistan düğmesinin konumu kaydedildi.';}
+ function positionPanel(){if(api.docked||panel.hidden)return;const b=bounds(),r=open.getBoundingClientRect(),width=Math.min(440,b.width-24),height=panel.getBoundingClientRect().height;const x=r.left+b.width/2> b.left+b.width? r.right-width:r.left;const above=r.top-height-10,below=r.bottom+10;const y=above>=b.top?above:below+height<=b.top+b.height-12?below:b.top;Object.assign(panel.style,{left:clamp(x,b.left,b.left+b.width-width-24)+'px',top:clamp(y,b.top,b.top+b.height-height-24)+'px',right:'auto',bottom:'auto',width:width+'px'});}
+ function dock(value){api.docked=value;if(value){host.append(panel);panel.classList.add('chat-docked');for(const key of ['left','right','top','bottom','width'])panel.style.removeProperty(key);panel.setAttribute('role','region');close.hidden=true;open.hidden=true;mode.setAttribute('aria-label','Küçük pencereye geç');mode.querySelector('span').textContent='Küçült';show(true);}else{home.append(panel);panel.classList.remove('chat-docked');panel.setAttribute('role','dialog');close.hidden=false;open.hidden=false;mode.setAttribute('aria-label','Geniş görünümde aç');mode.querySelector('span').textContent='Genişlet';restore();}}
+ const inherited=navigate;
+ navigate=function(next){if(!sections[next])return;if(next==='conversation'){if(section!=='conversation')api.previous=section;inherited(next);dock(true);}else{if(api.docked){dock(false);show(false);}inherited(next);}};
+ function shrink(){navigate(api.previous==='conversation'?'overview':api.previous);show(true);}
+ mode.addEventListener('click',()=>api.docked?shrink():navigate('conversation'));
+ open.addEventListener('click',event=>{if(suppressClick){event.preventDefault();event.stopImmediatePropagation();suppressClick=false;}},true);
+ open.addEventListener('pointerdown',event=>{if(event.button!==0)return;const r=open.getBoundingClientRect();drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:r.left,top:r.top,moved:false};open.setPointerCapture(event.pointerId);});
+ open.addEventListener('pointermove',event=>{if(!drag||drag.id!==event.pointerId)return;const dx=event.clientX-drag.x,dy=event.clientY-drag.y;if(!drag.moved&&Math.hypot(dx,dy)<6)return;drag.moved=true;open.classList.add('is-dragging');event.preventDefault();place(drag.left+dx,drag.top+dy);if(isShown())positionPanel();});
+ function finish(event,cancelled){if(!drag||event.pointerId!==drag.id)return;const moved=drag.moved,id=drag.id;drag=null;open.classList.remove('is-dragging');if(open.hasPointerCapture(id))open.releasePointerCapture(id);if(moved){suppressClick=true;setTimeout(()=>{suppressClick=false;},250);if(cancelled){if(saved)restore();else for(const key of ['left','right','top','bottom'])open.style.removeProperty(key);}else persist();if(isShown())positionPanel();}}
+ open.addEventListener('pointerup',event=>finish(event,false));open.addEventListener('pointercancel',event=>finish(event,true));open.addEventListener('lostpointercapture',event=>finish(event,true));
+ open.addEventListener('keydown',event=>{if(!event.altKey)return;if(event.key==='Home'){event.preventDefault();saved=null;try{localStorage.removeItem(storageKey);}catch{}for(const key of ['left','right','top','bottom'])open.style.removeProperty(key);document.getElementById('chat-position-status').textContent='Asistan düğmesi ilk konumuna döndü.';positionPanel();return;}const delta={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]}[event.key];if(!delta)return;event.preventDefault();const r=open.getBoundingClientRect();place(r.left+delta[0],r.top+delta[1]);persist();positionPanel();});
+ function resized(){if(drag)return;if(!open.hidden)restore();if(isShown())positionPanel();}
+ window.addEventListener('resize',resized);window.visualViewport?.addEventListener('resize',resized);window.visualViewport?.addEventListener('scroll',resized);
+ restore();return api;
+}

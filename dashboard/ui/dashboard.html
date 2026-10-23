@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#171717"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JellyPanel"><link rel="manifest" href="/dashboard/manifest.webmanifest"><link rel="apple-touch-icon" href="/dashboard/assets/panel-icon.png">
 <title>JellyPanel · Sunucu kontrolü</title>
-<link rel="stylesheet" href="/dashboard/assets/dashboard.css?v=assistant-20261024">
-<script src="/dashboard/assets/dashboard.js?v=assistant-20261024" defer></script>
+<link rel="stylesheet" href="/dashboard/assets/dashboard.css?v=assistant-workspace-20261024">
+<script src="/dashboard/assets/dashboard.js?v=assistant-workspace-20261024" defer></script>
 <link rel="stylesheet" href="/dashboard/assets/control-center.css?v=20261023">
 </head>
 <body>
@@ -31,6 +31,7 @@
   <a href="/dashboard" class="brand"><span class="brand-mark"><svg><use href="#i-stack"/></svg></span><span>JellyPanel<span class="brand-sub">Kişisel sunucun</span></span></a>
   <nav aria-label="Panel bölümleri">
     <button class="nav-item selected" data-section="overview" aria-current="page"><svg><use href="#i-grid"/></svg><span>Genel bakış</span></button>
+    <button class="nav-item" data-section="conversation"><svg><use href="#i-terminal"/></svg><span>Asistan</span></button>
 <button class="nav-item" data-section="notifications"><svg><use href="#i-alert"/></svg><span>Bildirim merkezi</span></button>
 <button class="nav-item" data-section="resources"><svg><use href="#i-flow"/></svg><span>Kaynak geçmişi</span></button>
 <button class="nav-item" data-section="akis"><svg><use href="#i-download"/></svg><span>Akış yönetimi</span></button>
@@ -118,6 +119,7 @@
  <p class="insight-note">Başlangıç ve düzelme saatleri gözlemin zamanıdır. Panel kapalıyken de dakikada bir kontrol edilir; son 1.000 olay saklanır.</p>
  </section>
 </section>
+<section id="view-conversation" class="view" aria-label="Asistan sohbeti" hidden><div id="chat-workspace"></div></section>
 <section id="view-assistant" class="view" hidden>
  <section class="panel"><div class="panel-heading"><h2>Asistanın yaptığı işlemler</h2><button class="button subtle" id="assistant-refresh">Yenile</button></div>
  <p class="section-intro">İstek, sonuç ve onay birbirinden ayrıdır. Kuyruğa alınan iş henüz tamamlanmış sayılmaz.</p>
@@ -130,9 +132,10 @@
     <footer><span id="system-info">Sistem bilgileri bekleniyor</span><button class="text-button" id="export"><svg><use href="#i-download"/></svg>Durum özeti indir</button></footer>
   </main>
 </div><div class="toast glass" role="status" id="toast" hidden></div>
-<button id="chat-open" class="chat-launch" aria-label="Panel asistanını aç" aria-expanded="false" aria-controls="panel-chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 3V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h6"/></svg><span>Asistan</span></button>
+<button id="chat-open" class="chat-launch" aria-label="Panel asistanını aç" aria-describedby="chat-launch-help" title="Asistanı aç · Sürükleyerek taşı" aria-expanded="false" aria-controls="panel-chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 3V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h6"/></svg><span>Asistan</span></button>
+<span id="chat-launch-help" class="sr-only">Sürükleyerek taşıyabilirsin. Klavyeyle taşımak için Alt ve ok tuşlarını, ilk konuma dönmek için Alt ve Home tuşlarını kullan.</span><span id="chat-position-status" class="sr-only" role="status" aria-live="polite"></span>
 <section id="panel-chat" class="panel-chat" role="dialog" aria-labelledby="chat-title" hidden>
-<header class="chat-header"><div><h2 id="chat-title">Panel asistanı</h2><span>Sunucun hakkında sor, işlemleri yönet.</span></div><button id="chat-close" aria-label="Sohbeti kapat">×</button></header>
+<header class="chat-header"><div><h2 id="chat-title">Panel asistanı</h2><span>Sunucun hakkında sor, işlemleri yönet.</span></div><div class="chat-header-actions"><button id="chat-mode" type="button" aria-label="Geniş görünümde aç"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg><span>Genişlet</span></button><button id="chat-close" aria-label="Sohbeti kapat">×</button></div></header>
 <div id="chat-messages" class="chat-messages" tabindex="0" aria-label="Sohbet geçmişi"><div class="chat-message assistant">Merhaba Arda. Sunucu, TMDB araştırması ve Drive durumunu inceleyebilirim. Yedek ve eşitleme de başlatabilirim.</div></div>
 <div id="chat-status" class="chat-status" role="status" aria-live="polite"></div>
 <details id="chat-preferences" class="assistant-options"><summary>Asistan tercihleri</summary><form id="assistant-preferences-form"><label for="assistant-style">Yanıt uzunluğu</label><select id="assistant-style"><option value="short">Kısa ve öz</option><option value="detailed">Ayrıntılı</option></select><label for="assistant-title">Varsayılan dizi <span>(isteğe bağlı)</span></label><input id="assistant-title" maxlength="160" placeholder="Örn. Çekiç ve Gül" autocomplete="off"><p>Yalnız bu tercihler hesabına kaydedilir. Sohbet hafızası geçicidir.</p><div><button type="submit">Tercihleri kaydet</button><button id="assistant-preferences-clear" type="button">Kayıtlı tercihleri sil</button></div><p id="assistant-preferences-status" role="status" aria-live="polite"></p></form></details>
@@ -141,11 +144,11 @@
 <form id="chat-form"><label class="sr-only" for="chat-input">Asistana mesaj</label><textarea id="chat-input" rows="2" maxlength="3000" placeholder="Bir soru sor veya komut yaz…"></textarea><button id="chat-send" type="submit" aria-label="Mesajı gönder">↑</button></form>
 <p class="chat-footnote">AI havuzu · İşlem sonuçları gösterilir · Enter gönderir, Shift+Enter yeni satır</p>
 </section>
-<section id="mobile-more" class="mobile-more glass" aria-labelledby="mobile-more-title" hidden><div class="panel-heading"><h2 id="mobile-more-title">Diğer bölümler</h2><button id="mobile-more-close" class="icon-button" aria-label="Menüyü kapat">×</button></div><div class="mobile-more-links"><button class="nav-item" data-section="notifications"><svg><use href="#i-alert"/></svg><span>Bildirim merkezi</span></button>
+<section id="mobile-more" class="mobile-more glass" aria-labelledby="mobile-more-title" hidden><div class="panel-heading"><h2 id="mobile-more-title">Diğer bölümler</h2><button id="mobile-more-close" class="icon-button" aria-label="Menüyü kapat">×</button></div><div class="mobile-more-links"><button class="nav-item" data-section="conversation"><svg><use href="#i-terminal"/></svg><span>Asistan</span></button><button class="nav-item" data-section="notifications"><svg><use href="#i-alert"/></svg><span>Bildirim merkezi</span></button>
 <button class="nav-item" data-section="resources"><svg><use href="#i-flow"/></svg><span>Kaynak geçmişi</span></button>
 <button class="nav-item" data-section="akis"><svg><use href="#i-download"/></svg><span>Akış yönetimi</span></button>
 <button class="nav-item" data-section="activity"><svg><use href="#i-terminal"/></svg><span>Yönetim geçmişi</span></button>
 <button class="nav-item" data-section="maintenance"><svg><use href="#i-server"/></svg><span>Bakım modu</span></button><a class="nav-item" href="/dashboard/video-members"><svg><use href="#i-film"/></svg><span>Video üyelikleri</span></a><button class="nav-item" data-section="library"><svg><use href="#i-film"/></svg><span>Kütüphane</span></button><button class="nav-item" data-section="services"><svg><use href="#i-server"/></svg><span>Servisler</span></button><button class="nav-item" data-section="logs"><svg><use href="#i-terminal"/></svg><span>Günlükler</span></button><button class="nav-item" data-section="assistant"><svg><use href="#i-terminal"/></svg><span>Asistan işlemleri</span></button></div><button id="pwa-install" class="button subtle" hidden>Ana ekrana ekle</button><p id="pwa-help" class="insight-note">iPhone: Safari → Paylaş → Ana Ekrana Ekle. Android: tarayıcı menüsü → Uygulamayı yükle / Ana ekrana ekle.</p></section>
-<script src="/dashboard/assets/dashboard-insights.js?v=insights-20261007" defer></script>
+<script src="/dashboard/assets/dashboard-insights.js?v=assistant-workspace-20261024" defer></script>
 <script src="/dashboard/assets/control-center.js?v=20261023" defer></script>
 </body></html>

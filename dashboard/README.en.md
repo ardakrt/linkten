@@ -44,6 +44,14 @@ python -m unittest discover -s tests -p test_assistant_dialogue.py
 
 ## Architecture
 
+### Assistant workspace and launcher position
+
+The sidebar **Asistan** entry (mobile: **Diğer → Asistan**) opens the same conversation in a wide workspace. Expand/shrink preserves messages, preferences, confirmation cards and an in-flight request without creating a second panel or request. The existing **Asistan işlemleri** audit view stays separate.
+
+The floating launcher supports mouse/touch pointer dragging. A six-pixel movement threshold distinguishes dragging from clicking; releasing a drag does not open chat. A normalized position is saved in this browser's `localStorage`, then clamped to the visible viewport when the window or on-screen keyboard changes size. With the launcher focused, **Alt + arrows** moves it and **Alt + Home** resets its position. The small panel opens nearby within screen bounds. Saving the launcher position does not persist chat text.
+
+Live browser validation covered drag/click separation, persistence after reload, 390px viewport bounds, keyboard reset, sidebar/mobile navigation, shared conversation across modes, switching during a response, and dark/light themes. Checks confirmed one `panel-chat` element and one user request; JavaScript syntax and browser error logs were checked. This is not a physical iPhone touch test.
+
 ### Additional assistant tools
 
 - **Diagnosis:** `diagnose` reads measured preparation stages from up to 12 recent platform jobs and monitoring incidents. Only completed jobs contribute timing averages. Missing stages stay unknown; different videos/qualities are not a controlled benchmark. Existing `logs` can inspect bounded log sources separately. Missing measurements never imply no bottleneck.
