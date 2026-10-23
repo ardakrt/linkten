@@ -19,4 +19,6 @@ admin.example.com. Web süreci yetkisizdir; ayrı yetkili süreç yalnızca sabi
 Bildirim/olay merkezi, sade genel bakış, kalıcı kaynak geçmişi, Akış aşama süreleri, yedek takvimi, yönetim kaydı ve bakım modu. Bakım servisleri durdurmaz; yalnızca Telegram gönderimlerini kapsam ve süreyle susturur. Eski/eksik ölçümler sağlıklı veya doğrulanmış gibi sunulmaz. Mevcut oynatma, medya inceleme, üyelik ve asistan araçları korunur.
 
 ## Visual Commitment
+
+Asistanın aynı sohbeti küçük pencerede veya sidebar'daki geniş çalışma alanında kullanılabilir. Yüzen düğmenin sürüklenmiş konumu bu tarayıcıda hatırlanır; ekran dışına taşmaz. Asistan işlem geçmişi ayrı bir bölümdür.
 Mevcut Türkçe, siyah-beyaz, sistem yazı tipli ölçülü cam arayüzü genişletilir. Mevcut açık/koyu tema ve SVG simgeleri korunur. Operate modu; önce gerçek durum, sonra ilgili ayrıntılar.

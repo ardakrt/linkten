@@ -46,7 +46,7 @@ ${esc(row.result||'Sonuç kaydı henüz yok.')}</pre></details>${row.can_undo?`<
   const loadBackups=()=>read('backups','/dashboard/backups',backupView,'backups-error');
   function active(){if(section==='playback')loadPlayback();else if(section==='incidents'||section==='assistant')loadHistory();else if(section==='protection')loadBackups();}
   const baseNavigate=navigate;
-  navigate=function(next){const wasMoreOpen=!more.hidden;baseNavigate(next);active();moreButton.classList.toggle('selected',['library','services','logs','incidents','assistant'].includes(section));if(next&&next!=='more')closeMore(false);if(wasMoreOpen)$('main').focus({preventScroll:true});};
+  navigate=function(next){const wasMoreOpen=!more.hidden;baseNavigate(next);active();moreButton.classList.toggle('selected',['library','services','logs','incidents','assistant','conversation'].includes(section));if(next&&next!=='more')closeMore(false);if(wasMoreOpen)$('main').focus({preventScroll:true});};
   $('playback-refresh').addEventListener('click',loadPlayback);$('incidents-refresh').addEventListener('click',loadHistory);$('assistant-refresh').addEventListener('click',loadHistory);$('backups-refresh').addEventListener('click',loadBackups);
   $('incident-state').addEventListener('change',incidentView);$('incident-search').addEventListener('input',incidentView);$('audit-show-reads').addEventListener('change',()=>{auditPage=1;loadHistory();});
   $('audit-prev').addEventListener('click',()=>{if(auditPage>1){auditPage--;loadHistory();}});$('audit-next').addEventListener('click',()=>{auditPage++;loadHistory();});
