@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from ops_alerts import publish
 
 STATE_DIR = Path(os.environ.get('AKIS_OPS_STATE_DIR', '/var/lib/akis-ops'))
 STATE = STATE_DIR / 'health-state.json'
@@ -115,11 +116,12 @@ def check_service():
 
 
 def check_url(url, timeout):
+    started=time.monotonic()
     request = urllib.request.Request(url, headers={'User-Agent': 'Akis-Healthcheck/1.0'})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         if response.status != 200:
             return False, f'HTTP {response.status}'
-    return True, 'HTTP 200'
+    return True, f'HTTP 200 · {round((time.monotonic()-started)*1000)} ms'
 
 
 def check_certificate():
@@ -135,10 +137,10 @@ def check_certificate():
 
 
 def check_disk():
-    free = shutil.disk_usage('/').free
+    disk=shutil.disk_usage('/');free=disk.free
     if free < MIN_FREE_BYTES:
         return False, f'boş alan {free / 1024 ** 3:.1f} GiB'
-    return True, f'boş alan {free / 1024 ** 3:.1f} GiB'
+    return True, f'boş alan {free / 1024 ** 3:.1f} / {disk.total / 1024 ** 3:.1f} GiB'
 
 
 def check_backup():
@@ -169,7 +171,7 @@ def check_backup():
         return False, f'son yedek {age_hours:.1f} saat önce'
     if not data.get('sample_restore_verified'):
         return False, 'son yedekte örnek geri yükleme doğrulanmadı'
-    return True, f'son yedek {age_hours:.1f} saat önce'
+    return True, f'son yedek {age_hours:.1f} saat önce · örnek geri yükleme doğrulandı'
 
 
 def collect():
@@ -243,27 +245,16 @@ def main():
         return 1 if (args.strict and failed) else 0
 
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    previous = load_json(STATE, {})
     now = utc_now()
-    last_alert = parse_time(previous.get('last_alert_utc'))
-    was_failing = bool(previous.get('failing'))
-    alert_sent = False
-
-    if failed:
-        due = not last_alert or (now - last_alert).total_seconds() >= THROTTLE_SECONDS
-        if due or not was_failing:
-            body = compose(checks, failed)
-            if send_alert('[Akış] Sağlık uyarısı: ' + ', '.join(failed), body):
-                last_alert = now
-                alert_sent = True
-        ping('/fail')
-    elif was_failing:
-        body = compose(checks, [])
-        if send_alert('[Akış] Sağlık kontrolü düzeldi', body):
-            alert_sent = True
-        ping()
-    else:
-        ping()
+    observed={('akis_backup' if key=='backup' else key):
+              ('ok' if item['ok'] else 'critical' if key=='disk' else 'error',item['detail'],1)
+              for key,item in checks.items() if key!='disk'}
+    incidents=publish('Akış',observed,STATE_DIR/'alerts-v2.json',notify,
+                      now.timestamp(),THROTTLE_SECONDS)
+    sent=[i.get('last_sent') for i in incidents['checks'].values() if i.get('last_sent')]
+    last_alert=dt.datetime.fromtimestamp(max(sent),dt.timezone.utc) if sent else None
+    alert_sent=any(i.get('last_sent')==now.timestamp() for i in incidents['checks'].values())
+    ping('/fail' if failed else '')
 
     atomic(STATE, {
         'failing': bool(failed),
