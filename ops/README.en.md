@@ -29,6 +29,16 @@ Existing webhooks are never removed. A competing long-poll consumer causes HTTP 
 
 State files (0600): `/var/lib/jellypanel-monitor/alerts-v2.json`, `/var/lib/akis-ops/alerts-v2.json`, `/var/lib/akis-telegram/state.json`. Legacy monitoring/backup state remains intact.
 
+## Jellyfin new-season verification
+
+`jellyfin_index.py` checks imported STRM paths against Jellyfin's database in read-only mode. HTTP 204 means accepted, not indexed. It refreshes the nearest known season or series without replacing images or manual metadata. Pending paths remain until database verification succeeds.
+
+`media-index-repair.timer` retries every two minutes. If targeted refresh cannot complete, a guarded library scan may run: existing scans are never duplicated, a one-hour cooldown applies, and active playback or less than 5 GiB free space defers it. The guard never automatically restarts Jellyfin. A stuck Jellyfin queue can also accept requests without making progress; the status file does not mark these imports completed.
+
+`install_index_guard.py --expected-sha256 HASH` patches the existing bridge only after a hash check and a backup under `/opt/jellyfin/maintenance-backups/index-guard-*`. The producer persists paths before network operations; producer and verifier share a lock. Oracle SELinux labels are restored. Rollback: disable the new timer and restore the backed-up `xtream-sync.py` and `resume_after_scan.py`. No direct Jellyfin database writes are performed.
+
+11 tests passed on Windows and Oracle Linux (`test_jellyfin_index.py`). The October 23 live case verified eight season-four episodes through the primary user's API and eight database records for the alternative source. Other previously missing imports remain queued. Jellyfin's stuck cancellation queue required one restart with no active playback; Minecraft and Akış were not restarted.
+
 ## Verification and rollback
 
 ```sh
