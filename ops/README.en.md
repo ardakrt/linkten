@@ -39,6 +39,16 @@ State files (0600): `/var/lib/jellypanel-monitor/alerts-v2.json`, `/var/lib/akis
 
 11 tests passed on Windows and Oracle Linux (`test_jellyfin_index.py`). The October 23 live case verified eight season-four episodes through the primary user's API and eight database records for the alternative source. Other previously missing imports remain queued. Jellyfin's stuck cancellation queue required one restart with no active playback; Minecraft and Akış were not restarted.
 
+## TMDB artwork for new episodes
+
+`tmdb_episode_refresh.py` tracks the episode inventory of already-matched shows. New seasons and episodes bypass the old show-level `done` shortcut. Unchanged completed shows are seeded without downloading the archive again; changed seasons and pending items are processed. Newly matched shows use the same flow.
+
+Missing season posters and episode stills are downloaded through Jellyfin's image API and verified afterward. Existing images, titles and descriptions are preserved; only missing NFO fields are filled. Only HTTPS `image.tmdb.org` URLs are accepted, with at most 16 missing-image downloads per show per pass. Index/download gaps retry on later worker passes; stills absent from TMDB retry daily. Existing load/disk gates and sole-writer metadata ownership remain in place.
+
+`install_episode_artwork.py --expected-sha256 HASH` backs up and narrowly patches the existing worker, restarting only the TMDB worker. Rollback: stop it, restore `tmdb-metadata.py` from `/opt/jellyfin/maintenance-backups/episode-artwork-*`, and restart it. The unused helper may remain; user accounts and the media database are not replaced.
+
+6 tests passed on Windows and Oracle Linux (`test_episode_artwork.py`). The live Çekiç ve Gül season-four case verified its season poster and six episode stills; all six image requests returned HTTP 200 JPEGs. TMDB had no stills for episodes two and three; these were recorded as unavailable at the source, not successful downloads.
+
 ## Verification and rollback
 
 ```sh
