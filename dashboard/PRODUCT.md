@@ -22,3 +22,5 @@ Bildirim/olay merkezi, sade genel bakış, kalıcı kaynak geçmişi, Akış aş
 
 Asistanın aynı sohbeti küçük pencerede veya sidebar'daki geniş çalışma alanında kullanılabilir. Yüzen düğmenin sürüklenmiş konumu bu tarayıcıda hatırlanır; ekran dışına taşmaz. Asistan işlem geçmişi ayrı bir bölümdür.
 Mevcut Türkçe, siyah-beyaz, sistem yazı tipli ölçülü cam arayüzü genişletilir. Mevcut açık/koyu tema ve SVG simgeleri korunur. Operate modu; önce gerçek durum, sonra ilgili ayrıntılar.
+
+Genel arama salt okunur ve kaynak bazında sınırlıdır. Servis haritası gerçek düğüm durumu ile tanımlı akışları ayırır. Disk tahmini yeterli güncel geçmiş oluşmadan süre vermez. Kişisel ana sayfa tercihleri yalnız tarayıcıda saklanır; sağlık uyarıları gizlenemez. Sidebar dört ana giriş ve üç kapatılabilir gruptan oluşur.

@@ -106,3 +106,15 @@ node --check dashboard/ui/control-center.js
 Canlı doğrulama; yedi JSON ucunun oturum kontrolünü, hatalı parametreleri, çapraz kaynak reddini, bakım kapsamını/bitirmeyi, oturumdan alınan aktörü ve mevcut üyelik uçlarında başarısız işlemin kaydını kapsadı. Doğrulama amaçlı kısa bakım başlatılıp bitirildi; gerçek üyeler değiştirilmedi. Kontrol amacıyla reddedilen üyelik isteği yönetim geçmişinde gerçek bir başarısız doğrulama kaydı olarak kalır. Arayüz masaüstü ve 390 px mobilde, açık/koyu temada incelendi.
 
 Kanıtlar yerel geliştirme dizinindeki `artifacts/dashboard-live-proof.json`, `artifacts/dashboard-visual-proof.json` ve `.impeccable/review/dashboard/` içindedir; oturum veya parola içermez ve depoya eklenmez.
+
+## Arama, servis haritası ve kişisel ana sayfa
+
+Genel arama (`Ctrl/⌘ K`), dizi/film kataloğu, üyeler, indirme işleri, servisler ve olay kayıtlarını salt okunur sorgular. Sorgu 2–120 karakterdir; kapsam ve sonuç sınırları arayüzde açıklanır. Okunamayan kaynak, eşleşme bulunamadı olarak gösterilmez. Üye parolaları, oturumlar ve kaynak video adresleri sonuçlara alınmaz. Yeni uçlar `/dashboard/control/{search,service-map,disk-forecast}` mevcut yönetici oturumunu gerektirir; yeni yönetim yetkisi eklenmez.
+
+Servis haritası sekiz sabit servisin gerçek durumunu, tanımlı uygulama veri akışıyla birlikte gösterir. Canlı ağ keşfi veya tüm systemd bağımlılıklarının gösterimi değildir. Düğüm seçimi olası etkiyi açıklar; bir servisin bozuk olması bağlı servislerin bozuk olduğunu kanıtlamaz. Minecraft bu web akışından bağımsız gösterilir.
+
+Disk tahmini mevcut örnekleyicinin son sekiz günlük kayıtlarını saatlik toplar; yeni arka plan taraması oluşturmaz. En az 24 saatlik, 24 noktalı ve %70 kapsamlı güncel geçmiş gerekir. 90 dakikadan eski son ölçüm, %2 kapasite değişimi veya tutarsız büyümede tarih verilmez. Doğrusal eğilim yalnızca yeterli büyüme ve R² ≥ 0,5 durumunda %90/tam doluluk için koşullu süre üretir. Gelecekteki indirmeler ve temizlikler bilinmez. Mevcut üretim geçmişi henüz kısa olduğundan ilk doğrulamada tarih hesaplanmadı.
+
+Ana sayfa bölümleri gizlenebilir, yukarı/aşağı taşınabilir ve sabit hedeflerden kısayollar seçilebilir. Sağlık uyarıları her zaman görünür. Tercihler `jellypanel.home.v1` anahtarıyla yalnız bu tarayıcıda saklanır; varsayılan düzene dönülebilir. Sidebar dört ana giriş ve Medya / Sunucu / Kayıtlar gruplarına ayrılmıştır. Mobilde dört hedef ve Diğer menüsü korunur.
+
+24 Ekim doğrulaması: sekiz keşif testi ve 12 kontrol merkezi testi Windows/Oracle Linux üzerinde geçti. Kimliksiz erişim reddi, geçersiz arama parametreleri, güvenli sonuç alanları ve gerçek servis durumları canlı API üzerinden kontrol edildi. Masaüstü ve 390 px tarayıcı görünümünde menü, açık/koyu tema ve yenileme sonrası ana sayfa tercihlerinin korunması incelendi; fiziksel iPhone testi yapılmadı. Dağıtım yalnız dashboard ve yetkili aracıyı yeniden yükledi. Yeni modül sunucuda `/opt/jellypanel-web/dashboard_discovery.py` konumundadır.
