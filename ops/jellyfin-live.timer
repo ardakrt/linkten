@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep Jellyfin live programme guide current
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=30min
+RandomizedDelaySec=3min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
