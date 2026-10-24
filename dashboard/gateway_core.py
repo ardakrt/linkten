@@ -46,6 +46,11 @@ PORT = 8080
 CACHE_SEC = 2
 SESSION_SEC = 7 * 24 * 3600
 
+
+def session_cookie(token, max_age):
+    # The dashboard is served through HTTPS; proxy headers must not downgrade it.
+    return f"dash_token={token}; Path=/; Max-Age={max_age}; Secure; HttpOnly; SameSite=Lax"
+
 _lock = threading.Lock()
 _cache = {"at": 0.0, "data": None}
 _sessions: dict[str, dict] = {}
@@ -314,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
                     _sessions.pop(token, None)
             self.send_body(
                 302, b"", "text/plain",
-                [("Location", "/dashboard/login"), ("Set-Cookie", "dash_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")]
+                [("Location", "/dashboard/login"), ("Set-Cookie", session_cookie('', 0))]
             )
             return
 
@@ -428,9 +433,7 @@ class Handler(BaseHTTPRequestHandler):
                 tok = secrets.token_hex(24)
                 with _lock:
                     _sessions[tok] = {"user": u, "exp": time.time() + SESSION_SEC}
-                cookie = f"dash_token={tok}; Path=/; Max-Age={SESSION_SEC}; HttpOnly; SameSite=Lax"
-                if self.client_address[0] in ("127.0.0.1", "::1") and self.headers.get("X-Forwarded-Proto") == "https":
-                    cookie += "; Secure"
+                cookie = session_cookie(tok, SESSION_SEC)
                 self.send_body(302, b"", "text/plain", [("Location", "/dashboard"), ("Set-Cookie", cookie)])
                 return
 
