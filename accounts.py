@@ -13,6 +13,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 COOKIE = 'video_auth'
 COOKIE_DAYS = 400
+SESSION_ACTIVITY_INTERVAL = 300
 _CODE_SECRET = (os.environ.get('SESSION_SECRET') or '').encode() or secrets.token_bytes(32)
 
 
@@ -496,9 +497,13 @@ class Accounts:
             if cached is not None and cached[0] <= now < cached[0] + 5.0 and (cached[1] is None or cached[1] > now):
                 return dict(cached[2])
             with self.db() as db:
-                row = db.execute('''SELECT m.id,m.email,m.display_name,s.remember,s.expires FROM browser_sessions s
+                row = db.execute('''SELECT m.id,m.email,m.display_name,s.remember,s.expires,s.last_seen FROM browser_sessions s
                     JOIN members m ON m.id=s.member_id WHERE s.token_hash=? AND m.approved=1 AND m.video_access=1
                     AND (s.expires IS NULL OR s.expires>?)''', (token_hash, now)).fetchone()
+                # Track activity without writing SQLite on every polling request.
+                # Only an authenticated, enabled account may touch its session.
+                if row and (row['last_seen'] is None or row['last_seen'] <= now - SESSION_ACTIVITY_INTERVAL):
+                    db.execute('UPDATE browser_sessions SET last_seen=? WHERE token_hash=?', (now, token_hash))
             if not row:
                 self._auth_cache.pop(token_hash, None)
                 return None
