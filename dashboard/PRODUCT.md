@@ -26,3 +26,5 @@ Mevcut Türkçe, siyah-beyaz, sistem yazı tipli ölçülü cam arayüzü geniş
 Genel arama salt okunur ve kaynak bazında sınırlıdır. Servis haritası gerçek düğüm durumu ile tanımlı akışları ayırır. Disk tahmini yeterli güncel geçmiş oluşmadan süre vermez. Kişisel ana sayfa tercihleri yalnız tarayıcıda saklanır; sağlık uyarıları gizlenemez. Sidebar dört ana giriş ve üç kapatılabilir gruptan oluşur.
 
 AI eşleştirme ekranında tek ana akış araştırır, uygun olanı uygulama kuyruğuna gönderir ve uygun olmayanı kalıcı ayırır. Eski teknik metadata ayrıntıları kapalı bir açıklama bölümündedir. Ayrılanların kararı yeniden oluşan kaynak kimliklerinde korunur; bağlantı hataları uygun olmayan içerik sayılmaz. İlerleme araştırma grubuna, sonuç sayaçları güncel katalog kararlarına aittir.
+
+Kütüphane'de talep üzerine tek dizi için kaynak–indeks ve metadata bütünlüğü kontrolü ile sınırlı afiş önbelleği ölçümü bulunur. Oynatma'da içerik ve zamanla ilişkilendirilmiş, anahtarları ayıklanmış sorun raporları kaydedilir. Eksik ölçüm, eksik içerik veya kanıtlanmış oynatma hatası gibi sunulmaz. Asistan raporları salt okunur görür.

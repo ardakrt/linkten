@@ -209,6 +209,11 @@ def maintenance_list():
 def mutate(action,payload,actor):
     if not isinstance(payload,dict) or not isinstance(actor,str) or not actor:raise ValueError('Geçersiz istek.')
     actor=actor[:60];now=time.time()
+    if action in ('media-report','media-report-resolve'):
+        import media_care
+        result=media_care.mutate(action,payload,actor)
+        audit(actor,action,'completed',{'id':result.get('id',payload.get('id',0))})
+        return result
     if action not in ('ack','maintenance-start','maintenance-end'):raise ValueError('Geçersiz işlem.')
     with connection() as con:
         con.execute('BEGIN IMMEDIATE')
@@ -279,6 +284,9 @@ def akis_data():
 def query(view,params=None):
     params=params or {};now=time.time()
     if not isinstance(params,dict):raise ValueError('Geçersiz sorgu.')
+    if view in ('library-health','image-cache','media-reports'):
+        import media_care
+        return media_care.query(view,params)
     if view in ('search','service-map','disk-forecast'):
         import dashboard_discovery
         return dashboard_discovery.query(view,params)
