@@ -29,6 +29,7 @@ import ai_tmdb
 import panel_chat
 import panel_insights as insights
 import video_members
+import panel_security
 from dashboard_rpc import call
 
 TZ = ZoneInfo("Europe/Istanbul")
@@ -49,14 +50,24 @@ SESSION_SEC = 7 * 24 * 3600
 
 def session_cookie(token, max_age):
     # The dashboard is served through HTTPS; proxy headers must not downgrade it.
-    return f"dash_token={token}; Path=/; Max-Age={max_age}; Secure; HttpOnly; SameSite=Lax"
+    return f"dash_token={token}; Path=/dashboard; Max-Age={max_age}; Secure; HttpOnly; SameSite=Lax"
+
+
+def legacy_cookie_clear():
+    return 'dash_token=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax'
+
+
+_security = None
+def security():
+    global _security
+    with _lock:
+        if _security is None:
+            _security=panel_security.Security('/var/lib/jellypanel-web/security.sqlite3',ADMIN_PASS_FILE.read_text().strip())
+        return _security
 
 _lock = threading.Lock()
 _cache = {"at": 0.0, "data": None}
-_sessions: dict[str, dict] = {}
 _jf_token = {"token": None, "exp": 0.0}
-_login_failures: dict[str, list[float]] = {}
-_ip_lockouts: dict[str, float] = {}
 
 def get_client_ip(headers, client_address) -> str:
     if client_address[0] not in ("127.0.0.1", "::1"):
@@ -218,13 +229,7 @@ def check_login(headers) -> bool:
     token = cookie_token(headers.get("Cookie"))
     if not token:
         return False
-    with _lock:
-        s = _sessions.get(token)
-        if s and time.time() < s["exp"]:
-            return True
-        if s:
-            _sessions.pop(token, None)
-    return False
+    return bool(security().authenticate(token))
 
 # ================= APPLE SWIFT / iOS DESIGN TEMPLATE (HIGH DENSITY) =================
 HTML_PAGE = Path('/opt/jellyfin/ui/dashboard.html').read_text(encoding='utf-8')
@@ -313,14 +318,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/dashboard/logout":
-            token = cookie_token(self.headers.get("Cookie"))
-            if token:
-                with _lock:
-                    _sessions.pop(token, None)
-            self.send_body(
-                302, b"", "text/plain",
-                [("Location", "/dashboard/login"), ("Set-Cookie", session_cookie('', 0))]
-            )
+            self.send_body(405,b'POST required','text/plain',[("Allow","POST")])
             return
 
         if path == "/dashboard/login":
@@ -335,10 +333,20 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path in ("/dashboard/assets/dashboard.css", "/dashboard/assets/dashboard.js", "/dashboard/assets/dashboard-insights.js", "/dashboard/assets/control-center.css", "/dashboard/assets/control-center.js"):
+            # Shared base CSS also styles the public login page; executable admin
+            # assets and admin-only styles require an authenticated session.
+            if not path.endswith('/dashboard.css') and not check_login(self.headers):
+                self.send_body(401,b'Unauthorized','text/plain');return
             name = path.rsplit("/", 1)[-1]
             ctype = "text/css; charset=utf-8" if name.endswith(".css") else "application/javascript; charset=utf-8"
             self.send_body(200, Path("/opt/jellyfin/ui", name).read_bytes(), ctype)
             return
+
+        if path == '/dashboard/security':
+            if not check_login(self.headers):
+                self.send_body(401,b'{"error":"unauthorized"}','application/json');return
+            data=security().view(cookie_token(self.headers.get('Cookie')))
+            self.send_body(200,json.dumps(data,ensure_ascii=False).encode(),'application/json');return
 
         if path == "/dashboard/logs":
             if not check_login(self.headers):
@@ -397,23 +405,34 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(413, b"Request too large", "text/plain")
             return
         origin = self.headers.get("Origin")
-        if origin and urllib.parse.urlparse(origin).netloc != self.headers.get("Host"):
+        if (origin and urllib.parse.urlparse(origin).netloc != self.headers.get("Host")) or self.headers.get('Sec-Fetch-Site')=='cross-site':
             self.send_body(403, b"Cross-origin request denied", "text/plain")
             return
         body = self.rfile.read(length) if length > 0 else b""
 
+        if path in ('/dashboard/logout','/dashboard/security/revoke'):
+            if not origin or origin != 'https://'+self.headers.get('Host',''):
+                self.send_body(403,b'Origin required','text/plain');return
+            token=cookie_token(self.headers.get('Cookie'))
+            if path=='/dashboard/logout':
+                security().logout(token)
+                self.send_body(303,b'','text/plain',[("Location","/dashboard/login"),("Set-Cookie",session_cookie('',0)),("Set-Cookie",legacy_cookie_clear())]);return
+            if not check_login(self.headers):
+                self.send_body(401,b'{"error":"unauthorized"}','application/json');return
+            if self.headers.get('Content-Type','').split(';')[0]!='application/json':
+                self.send_body(415,b'JSON required','text/plain');return
+            try:
+                data=json.loads(body)
+                if not isinstance(data,dict):raise ValueError('Geçersiz istek.')
+                result=security().revoke(token,data.get('mode'),data.get('id'))
+                clear=[('Set-Cookie',session_cookie('',0)),('Set-Cookie',legacy_cookie_clear())] if result['signed_out'] else None
+                self.send_body(200,json.dumps(result).encode(),'application/json',clear)
+            except (ValueError,TypeError):self.send_body(400,b'{"error":"invalid request"}','application/json')
+            except PermissionError:self.send_body(401,b'{"error":"unauthorized"}','application/json')
+            return
+
         if path == "/dashboard/login":
             ip = get_client_ip(self.headers, self.client_address)
-            now = time.time()
-
-            with _lock:
-                lock_until = _ip_lockouts.get(ip, 0.0)
-                if now < lock_until:
-                    rem_min = int((lock_until - now) // 60) + 1
-                    err_msg = f'<div class="err">Çok fazla hatalı deneme yapıldı! IP adresiniz {rem_min} dakika kilitlendi.</div>'
-                    html = LOGIN_PAGE.replace("__ERR__", err_msg)
-                    self.send_body(429, html.encode("utf-8"), "text/html; charset=utf-8")
-                    return
 
             params = urllib.parse.parse_qs(body.decode("utf-8", errors="ignore"))
             u = (params.get("user") or [""])[0].strip()
@@ -423,30 +442,20 @@ class Handler(BaseHTTPRequestHandler):
             if ADMIN_PASS_FILE.exists():
                 expected_pw = ADMIN_PASS_FILE.read_text(encoding="utf-8").strip()
 
-            is_user_ok = secrets.compare_digest(u, "arda")
-            is_pass_ok = bool(expected_pw) and secrets.compare_digest(p, expected_pw)
+            is_user_ok = secrets.compare_digest(u.encode(), b'arda')
+            is_pass_ok = bool(expected_pw) and secrets.compare_digest(p.encode(), expected_pw.encode())
+            outcome=security().attempt(is_user_ok and is_pass_ok,ip,self.headers.get('User-Agent',''))
 
-            if is_user_ok and is_pass_ok:
-                with _lock:
-                    _login_failures.pop(ip, None)
-                    _ip_lockouts.pop(ip, None)
-                tok = secrets.token_hex(24)
-                with _lock:
-                    _sessions[tok] = {"user": u, "exp": time.time() + SESSION_SEC}
+            if outcome.get('token'):
+                tok = outcome['token']
                 cookie = session_cookie(tok, SESSION_SEC)
-                self.send_body(302, b"", "text/plain", [("Location", "/dashboard"), ("Set-Cookie", cookie)])
+                self.send_body(302, b"", "text/plain", [("Location", "/dashboard"), ("Set-Cookie", legacy_cookie_clear()), ("Set-Cookie", cookie)])
                 return
 
-            with _lock:
-                attempts = [t for t in _login_failures.get(ip, []) if now - t < 600]
-                attempts.append(now)
-                _login_failures[ip] = attempts
-                if len(attempts) >= 5:
-                    _ip_lockouts[ip] = now + 900
-                    err_msg = '<div class="err">5 kez hatalı şifre girildi. IP adresiniz 15 dakika kilitlendi.</div>'
-                else:
-                    rem = 5 - len(attempts)
-                    err_msg = f'<div class="err">Kullanıcı adı veya şifre hatalı. (Kalan deneme hakkı: {rem})</div>'
+            if outcome.get('locked'):
+                html=LOGIN_PAGE.replace('__ERR__','<div class="err">Çok fazla giriş denemesi. Bir süre sonra tekrar dene.</div>')
+                self.send_body(429,html.encode(),'text/html; charset=utf-8',[("Retry-After",str(outcome['retry_after']))]);return
+            err_msg='<div class="err">Kullanıcı adı veya şifre hatalı.</div>'
 
             time.sleep(1.2)  # Yapay gecikme (brute-force bot yavaşlatma)
             html = LOGIN_PAGE.replace("__ERR__", err_msg)
@@ -457,8 +466,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(401, json.dumps({"error": "unauthorized"}).encode(), "application/json")
             return
 
-        with _lock:
-            actor=_sessions.get(cookie_token(self.headers.get('Cookie')),{}).get('user','yönetici')
+        actor='arda'
         if path=='/dashboard/control/action':
             if self.headers.get('Content-Type','').split(';')[0]!='application/json':
                 self.send_body(415,b'{"error":"JSON required"}','application/json');return
@@ -504,7 +512,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.loads(body or b'{}')
                 if not isinstance(payload, dict): raise ValueError('Geçersiz istek.')
                 session = cookie_token(self.headers.get('Cookie', ''))
-                payload['_actor']=_sessions.get(session,{}).get('user','yönetici')
+                payload['_actor']=actor
                 fn = panel_chat.confirm if path.endswith('chat-confirm') else panel_chat.respond
                 result = fn(session, payload, sys.modules[__name__])
                 self.send_body(200, json.dumps(result, ensure_ascii=False).encode(), 'application/json')

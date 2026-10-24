@@ -130,3 +130,13 @@ Playback reports accept an active item or a Jellyfin item link. They correlate t
 `media_care.py` and `assistant_media.py` live in `/opt/jellypanel-web/`. A final `assistant_media.register(globals(), context, insights)` call in existing `/opt/jellyfin/panel_chat.py` registers only a read tool. Routes are `/dashboard/control/{library-health,image-cache,media-reports}` plus the existing same-origin-protected action endpoint; actors are session-derived. No sidebar destination or continuous collector was added.
 
 Validation: 11 media and 12 control-center tests passed on Windows and Oracle Linux. Live checks covered source/index comparison, a real cache hit, authentication/anonymous rejection, identifier validation, deduplication and assistant reads. A clearly marked test report was closed after validation. Only the dashboard/broker reloaded; Nginx configuration was tested and reloaded without restarting media services.
+
+## Dashboard session security
+
+The toolbar lock opens active sessions and the latest 30 authentication events. Revoke one device, other devices or all sessions. Sessions retain a seven-day absolute lifetime and survive process restarts. A systemd watcher restarts the dashboard when its administrator password **file** changes; the security store invalidates prior sessions when the new credential fingerprint is loaded. This does not detect an independent password change inside Jellyfin; update the panel's `/opt/jellyfin/admin.pass` file.
+
+`panel_security.py` stores HMAC token digests in `/var/lib/jellypanel-web/security.sqlite3`. Database/key permissions are 0600 and the state directory is 0700. Failed-login locks survive restarts; IPv6 attempts share a /64 bucket. Events retain at most 30 days/5,000 rows without passwords or raw tokens. Session activity writes are throttled to five minutes.
+
+Cookies are scoped to `/dashboard`; login/logout delete the legacy root cookie. Logout and revocation require POST and an exact HTTPS Origin. Administrator scripts and additional styles require authentication; shared login CSS and PWA definitions remain public. CSP restricts scripts to the same origin while preserving existing inline styles. No VPN requirement is added.
+
+Deploy the state-directory service override and credential watcher from `ops/dashboard-security-state.conf` and `ops/dashboard-credentials.{path,service}`. Install `panel_security.py` alongside the HTTP gateway. `ops/nginx-dashboard-https.conf.example` documents the route-scoped CSP without tightening `/vpn/`. Focused tests cover storage and real local HTTP handlers. Live checks revoke only a known test session, confirm restart persistence and check CSRF/asset protection; unrelated production sessions are not revoked for testing.
