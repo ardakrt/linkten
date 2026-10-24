@@ -75,7 +75,7 @@ class DashboardCookieTests(unittest.TestCase):
             cookie=SimpleCookie();cookie.load(namespace['session_cookie'](token,age))
             value=cookie['dash_token']
             self.assertTrue(value['secure']);self.assertTrue(value['httponly'])
-            self.assertEqual(value['samesite'],'Lax');self.assertEqual(value['path'],'/')
+            self.assertEqual(value['samesite'],'Lax');self.assertEqual(value['path'],'/dashboard')
             self.assertEqual(value['max-age'],str(age))
 
 
