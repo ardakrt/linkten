@@ -257,9 +257,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(401,b'{"error":"unauthorized"}','application/json');return
             try:
                 view=path.rsplit('/',1)[-1]
-                if view not in ('summary','incidents','resources','akis','backups','audit','maintenance','search','service-map','disk-forecast'):raise ValueError('Geçersiz bölüm.')
+                if view not in ('summary','incidents','resources','akis','backups','audit','maintenance','search','service-map','disk-forecast','library-health','image-cache','media-reports'):raise ValueError('Geçersiz bölüm.')
                 query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 params={'range':query.get('range',['1h'])[0]} if view=='resources' else {'page':int(query.get('page',['1'])[0])} if view=='audit' else {}
+                if view=='library-health':params={'q':query.get('q',[''])[0],'item_id':query.get('item_id',[''])[0]}
                 if view=='search':params={'q':query.get('q',[''])[0],'category':query.get('category',['all'])[0]}
                 result=call('control.query',view,params)
                 self.send_body(200,json.dumps(result,ensure_ascii=False).encode(),'application/json')
