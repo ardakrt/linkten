@@ -100,6 +100,7 @@ function showAuth(authenticated) {
   $('logout').hidden=!authenticated;
   $('historyButton').hidden=!authenticated;
   $('sessionsButton').hidden=!authenticated;
+  window.dispatchEvent(new Event('akis:session'));
   if(!authenticated){
     const restored=typeof restoreQueue==='function'?restoreQueue():null;
     Promise.resolve(restored).catch(()=>{});

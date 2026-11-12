@@ -9,7 +9,6 @@ let outputMode = 'video';
 let pollTimer = null;
 let generation = 0;
 let activeTabId = null;
-let autoTriggeredIds = new Set();
 
 function normalizeVideoUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -220,7 +219,7 @@ async function startInspect(urlOverride) {
     if (token !== generation) return;
     currentJobId = res.id;
     $('cancelButton').disabled = false;
-    pollJob(token, false);
+    pollJob(token);
   } catch (err) {
     if (token !== generation) return;
     $('busy').hidden = true;
@@ -248,7 +247,7 @@ async function startDownload(quality, mode = outputMode) {
       tabId: activeTabId,
       autoDownload: true
     });
-    pollJob(token, true);
+    pollJob(token);
   } catch (err) {
     if (token !== generation) return;
     $('busy').hidden = true;
@@ -257,7 +256,7 @@ async function startDownload(quality, mode = outputMode) {
   }
 }
 
-async function pollJob(token, shouldAutoDownload = false) {
+async function pollJob(token) {
   if (token !== generation || !currentJobId) return;
   try {
     const job = await api(`jobs/${currentJobId}`);
@@ -298,10 +297,6 @@ async function pollJob(token, shouldAutoDownload = false) {
       $('completed').hidden = false;
       $('size').textContent =
         'Hazır · ' + ((job.size || 0) / 1048576).toFixed(1) + ' MB (' + (job.mode === 'audio' ? 'MP3' : 'MP4') + ')';
-      if (shouldAutoDownload && !autoTriggeredIds.has(currentJobId)) {
-        autoTriggeredIds.add(currentJobId);
-        await sendBg({ type: 'AKIS_DOWNLOAD_FILE', jobId: currentJobId });
-      }
       return;
     }
 
@@ -328,7 +323,7 @@ async function pollJob(token, shouldAutoDownload = false) {
             ? 'Video bilgileri alınıyor…'
             : 'Video hazırlanıyor…';
     setProgress(job.status === 'downloading' ? job.progress : null);
-    pollTimer = setTimeout(() => pollJob(token, shouldAutoDownload), job.status === 'inspecting' ? 250 : 380);
+    pollTimer = setTimeout(() => pollJob(token), job.status === 'inspecting' ? 250 : 380);
   } catch (err) {
     if (token !== generation) return;
     $('busy').hidden = true;
@@ -463,7 +458,7 @@ $('cancelButton').addEventListener('click', async () => {
   try {
     await api(`jobs/${currentJobId}/cancel`, {});
     clearTimeout(pollTimer);
-    pollJob(generation, false);
+    pollJob(generation);
   } catch (err) {
     showMessage(err.message);
     $('cancelButton').disabled = false;
@@ -475,10 +470,16 @@ $('retryButton').addEventListener('click', async () => {
   $('retryButton').disabled = true;
   try {
     await api(`jobs/${currentJobId}/retry`, {});
+    await sendBg({
+      type: 'AKIS_TRACK_JOB',
+      jobId: currentJobId,
+      tabId: activeTabId,
+      autoDownload: true
+    });
     showMessage('');
     $('retryButton').hidden = true;
     $('busy').hidden = false;
-    pollJob(++generation, true);
+    pollJob(++generation);
   } catch (err) {
     showMessage(err.message);
   } finally {

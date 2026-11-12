@@ -1,0 +1,42 @@
+/* A focused entry point, with recent work close at hand. */
+main:has(>#panel:not([hidden])){padding-block:clamp(40px,8dvh,112px) 56px}
+#panel:not([hidden]){max-width:800px;margin-block:0}
+#panel .opening{justify-content:center;text-align:center;margin-bottom:32px}
+#panel .opening h1{font-size:clamp(36px,4.2vw,56px);letter-spacing:-.035em;line-height:1.12}
+#panel .opening .intro{font-size:14px;margin-top:16px}
+.home-recent{margin-top:48px}
+.home-section-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}
+.home-section-heading h2{font-size:16px;font-weight:600;letter-spacing:-.02em}
+.home-section-heading a{font-size:12px;color:var(--muted);text-decoration:none;display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.home-section-heading a:hover{color:var(--ink)}
+.home-recent-row{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.home-recent-art{width:76px;height:48px;flex:none;position:relative;display:grid;place-items:center;border-radius:8px;overflow:hidden;background:var(--surface);color:var(--muted)}
+.home-recent-art svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+.home-recent-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.home-recent-copy{flex:1;min-width:0}
+.home-recent-copy h3{font-size:14px;font-weight:550;line-height:1.45;margin:0 0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-recent-copy p{font-size:12px;line-height:1.5;color:var(--muted);font-variant-numeric:tabular-nums}
+.home-recent-row .quiet{flex:none;white-space:nowrap;border-radius:10px;min-height:44px}
+.home-empty{border-block:1px solid var(--line);padding:28px 0;display:flex;align-items:center;gap:18px}
+.home-empty>svg{width:32px;height:32px;flex:none;fill:none;stroke:var(--muted);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+.home-empty strong{display:block;font-size:14px;font-weight:550;margin-bottom:6px}
+.home-empty p{font-size:13px;line-height:1.65;color:var(--muted)}
+.home-empty button{margin-top:12px}
+.home-connections{margin-top:28px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px 28px}
+.home-connections a{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:12px;color:var(--muted);text-decoration:none}
+.home-connections a:hover{color:var(--ink)}
+.home-connections svg,.home-section-heading svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.home-connections .connection-arrow{width:14px;height:14px}
+.home-section-heading a:focus-visible,.home-connections a:focus-visible{outline:2px solid var(--ink);outline-offset:5px;border-radius:4px}
+@media(max-width:740px){
+ main:has(>#panel:not([hidden])){padding-block:40px}
+ #panel .opening h1{font-size:36px;max-width:20ch}
+ #panel .opening{margin-bottom:28px}
+ #panel .opening .intro{font-size:13px}
+ .home-recent{margin-top:32px}
+ .home-recent-row{gap:12px;flex-wrap:wrap}
+ .home-recent-art{width:64px;height:44px}
+ .home-recent-copy{flex-basis:calc(100% - 76px)}
+ .home-recent-row .quiet{margin-left:76px;font-size:12px;padding:8px 14px}
+ .home-connections{gap:4px 24px;margin-top:24px}
+}
