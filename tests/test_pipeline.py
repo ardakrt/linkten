@@ -255,6 +255,36 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(app.jobs[job_id]['timings'].get('warp_rotations'), 1)
         self.assertFalse((directory / 'source.info.json').exists())
 
+    def test_photo_inspect_hits_completed_image_cache_without_reextracting(self):
+        import shutil
+        url = 'https://www.instagram.com/p/DedvoaAiS7y/'
+        cache_key = app.video_key(url, 'Instagram')
+        src_id = '1' * 32
+        dst_id = '2' * 32
+        self.addCleanup(lambda: (
+            shutil.rmtree(app.DATA / src_id, ignore_errors=True),
+            shutil.rmtree(app.DATA / dst_id, ignore_errors=True),
+            app.jobs.pop(src_id, None),
+            app.jobs.pop(dst_id, None),
+        ))
+        (app.DATA / src_id).mkdir(exist_ok=True)
+        (app.DATA / src_id / 'photo-0.jpg').write_bytes(b'cached-jpeg')
+        app.jobs[src_id] = dict(
+            id=src_id, owner='member:' + self.owner, url=url, platform='Instagram', _cache_key=cache_key,
+            status='complete', media_type='image', items=[dict(index=0, kind='image', size=11)],
+            image_count=1, updated=time.time(), _expires_at=time.time() + 120,
+        )
+        app.jobs[dst_id] = dict(
+            id=dst_id, owner='member:' + self.owner, url=url, platform='Instagram', _cache_key=cache_key,
+            status='queued', include_photos=True, timings={}, _started=time.monotonic(),
+        )
+        with patch.object(app, 'run_process') as runner:
+            app.process(dst_id, 'inspect')
+            runner.assert_not_called()
+        self.assertEqual(app.jobs[dst_id]['status'], 'complete')
+        self.assertTrue(app.jobs[dst_id]['timings']['output_cache_hit'])
+        self.assertTrue((app.DATA / dst_id / 'photo-0.jpg').samefile(app.DATA / src_id / 'photo-0.jpg'))
+
 class CacheTests(unittest.TestCase):
     def setUp(self):
         app.jobs.clear()
@@ -318,6 +348,26 @@ class CacheTests(unittest.TestCase):
     def test_youtube_tracking_links_share_key(self):
         self.assertEqual(app.video_key(self.url, 'YouTube'),
                          app.video_key('https://youtu.be/jNQXAC9IVRw?si=tracking', 'YouTube'))
+
+    def test_secondary_extractor_pool_reuses_and_drains_on_stop(self):
+        from unittest.mock import MagicMock
+        app._extractor_pool.clear()
+        proc1 = MagicMock(pid=101); proc1.poll.return_value = None
+        proc2 = MagicMock(pid=102); proc2.poll.return_value = None
+        with patch.object(app, '_start_extractor_proc', side_effect=[proc1, proc2]) as starter, \
+             patch.object(app.os, 'killpg', create=True), \
+             patch.object(app.signal, 'SIGKILL', 9, create=True):
+            acquired = app._acquire_secondary_extractor()
+            self.assertIs(acquired, proc1)
+            app._release_secondary_extractor(proc1, retire=False)
+            self.assertIs(app._acquire_secondary_extractor(), proc1)
+            self.assertEqual(starter.call_count, 1)
+            app._release_secondary_extractor(proc1, retire=False)
+            app._release_secondary_extractor(proc2, retire=True)
+            proc2.wait.assert_called_once()
+            app.stop_extractor()
+            proc1.wait.assert_called_once()
+            self.assertEqual(app._extractor_pool, [])
 
 
 if __name__ == '__main__':

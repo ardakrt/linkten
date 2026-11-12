@@ -40,3 +40,15 @@ class NativeFormatTests(unittest.TestCase):
     def test_already_h264_retains_original_selection(self):
         self.video['vcodec']='avc1.64002a'
         self.assertIsNone(native_format(self.info))
+
+    def test_fractional_broadcast_fps_matches_native_h264(self):
+        self.video['fps']=59.94
+        self.native['fps']=60
+        self.assertEqual(native_format(self.info),'h264+best-audio')
+
+    def test_single_muxed_non_h264_prefers_sdr_h264_mp4(self):
+        muxed_av1=dict(format_id='av1-muxed',vcodec='av01.0.05M.08',acodec='mp4a.40.2',
+                       width=1080,height=1920,fps=30,dynamic_range='SDR',ext='mp4')
+        muxed_h264=dict(format_id='h264-muxed',vcodec='avc1.64002a',acodec='mp4a.40.2',
+                        width=1080,height=1920,fps=30,dynamic_range='SDR',ext='mp4')
+        self.assertEqual(native_format({**muxed_av1,'formats':[muxed_h264,muxed_av1]}),'h264-muxed')

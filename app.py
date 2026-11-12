@@ -29,7 +29,7 @@ from ios_media import native_format, native_format_for_height, prepare_photos
 from instagram_photos import photo_entries, prepare_images
 from shortcut_details import best_source_size
 from download_errors import DownloadError, TransientError, classify_download_error
-from reuse import reuse_metadata, reuse_output
+from reuse import reuse_images, reuse_metadata, reuse_output
 from mailer import send_verification_email
 from legal import register_legal
 from auth_routes import register_auth
@@ -66,8 +66,11 @@ EXTENSION_IDS = frozenset(
     if re.fullmatch(r'[a-p]{32}', item.strip())
 )
 YTDLP_WORKER_PYTHON = os.environ.get('YTDLP_WORKER_PYTHON', '')
+EXTRACTOR_POOL_SIZE = max(1, min(4, int(os.environ.get('EXTRACTOR_POOL_SIZE', '4'))))
 extractor_worker = None
 extractor_lock = threading.Lock()
+_extractor_pool = []
+_extractor_pool_lock = threading.Lock()
 jobs = {}
 lock = threading.RLock()
 state = JobState(DATA / 'jobs.sqlite3')
@@ -174,17 +177,59 @@ WARP_CLI = os.environ.get('WARP_CLI', '/usr/bin/warp-cli')
 BAD_WARP_PREFIXES = ('2a09:bac1:',)
 
 
+def _start_extractor_proc():
+    return subprocess.Popen(
+        [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def _kill_proc(proc, close_pipes=True):
+    if proc is None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
+    if close_pipes:
+        for stream in (proc.stdin, proc.stdout):
+            if stream:
+                stream.close()
+
+
+def _acquire_secondary_extractor():
+    with _extractor_pool_lock:
+        while _extractor_pool:
+            proc = _extractor_pool.pop()
+            if proc.poll() is None:
+                return proc
+            for stream in (proc.stdin, proc.stdout):
+                if stream:
+                    stream.close()
+    return _start_extractor_proc()
+
+
+def _release_secondary_extractor(proc, retire):
+    if not retire and proc.poll() is None:
+        with _extractor_pool_lock:
+            if len(_extractor_pool) < EXTRACTOR_POOL_SIZE - 1:
+                _extractor_pool.append(proc)
+                return
+    _kill_proc(proc, close_pipes=True)
+
+
 def stop_extractor():
     global extractor_worker
     if extractor_worker is not None:
-        try:
-            os.killpg(extractor_worker.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        extractor_worker.wait()
-        for stream in (extractor_worker.stdin, extractor_worker.stdout):
-            stream.close()
+        _kill_proc(extractor_worker, close_pipes=True)
         extractor_worker = None
+    with _extractor_pool_lock:
+        pooled = list(_extractor_pool)
+        _extractor_pool.clear()
+    for proc in pooled:
+        _kill_proc(proc, close_pipes=True)
 
 
 def warm_extractor():
@@ -196,10 +241,7 @@ def warm_extractor():
     try:
         if extractor_worker is None or extractor_worker.poll() is not None:
             stop_extractor()
-            extractor_worker = subprocess.Popen(
-                [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                start_new_session=True)
+            extractor_worker = _start_extractor_proc()
     finally:
         extractor_lock.release()
 
@@ -365,19 +407,13 @@ def _spawn_process(args, directory, logfile, out, persistent, primary_persistent
         )
     if primary_persistent:
         if extractor_worker is None or extractor_worker.poll() is not None:
-            stop_extractor()
-            extractor_worker = subprocess.Popen(
-                [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
+            if extractor_worker is not None:
+                _kill_proc(extractor_worker, close_pipes=True)
+                extractor_worker = None
+            extractor_worker = _start_extractor_proc()
         proc = extractor_worker
     else:
-        proc = subprocess.Popen(
-            [YTDLP_WORKER_PYTHON, '-u', str(ROOT / 'extractor_worker.py')],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+        proc = _acquire_secondary_extractor()
     proc.stdin.write((json.dumps(dict(args=args[1:], log=str(logfile))) + '\n').encode())
     proc.stdin.flush()
     return proc
@@ -389,15 +425,10 @@ def _cleanup_process(proc, persistent, primary_persistent, returncode, retire):
         if returncode is None or retire:
             stop_extractor()
         return
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    proc.wait()
     if persistent:
-        for stream in (proc.stdin, proc.stdout):
-            if stream:
-                stream.close()
+        _release_secondary_extractor(proc, retire or returncode is None)
+        return
+    _kill_proc(proc, close_pipes=False)
 
 
 def run_process(args, directory, timeout, job_id):
@@ -425,7 +456,7 @@ def run_process(args, directory, timeout, job_id):
                                 raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
                         if directory.name == 'preview' and sum(p.stat().st_size for p in directory.glob('*') if p.is_file()) > 10 * 1024 * 1024:
                             raise ValueError('Ses örneği için kaynak dosya çok büyük.')
-                        security_check = time.monotonic() + 1
+                        security_check = time.monotonic() + 3
                     if persistent and select.select([proc.stdout], [], [], 0)[0]:
                         reply = proc.stdout.readline()
                         if not reply:
@@ -503,6 +534,29 @@ def _photo_extract_command(url, require_binary=False):
     return [python, str(ROOT / 'photo_extract.py'), url]
 
 
+def _complete_image_job(job, job_id, directory, items, *, title=None, cache_hit=False, expires_at=None):
+    """Publish verified carousel photo outputs after enforcing guest quota and nginx ACLs."""
+    total_size = sum(i.get('size', 0) for i in items)
+    if job.get('owner', '').startswith('guest:') and total_size > GUEST_DISK_BYTES:
+        raise JoinPrompt('Bu fotoğraf gönderisi misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 8 GB kotayla tüm fotoğrafları indirebilirsin.')
+    if items:
+        _grant_nginx_access(directory, *(directory / f"photo-{i['index']}.jpg" for i in items))
+    with lock:
+        check_job_access(job)
+        if cache_hit:
+            job['timings']['output_cache_hit'] = True
+        job['timings']['total'] = round(time.monotonic() - job['_started'], 3)
+        job.update(
+            status='complete', phase='complete', progress=100, media_type='image',
+            items=items, image_count=len(items), quality='best',
+            size=total_size, updated=time.time(),
+            _expires_at=expires_at if expires_at is not None else time.time() + TTL,
+            **({'title': title} if title else {}),
+        )
+        state.save(job)
+    accounts.finish_job(job_id, 'complete', job)
+
+
 def _finalize_image_inspection(job, job_id, directory, info, images, args):
     """Download, verify, and publish carousel photo items for an inspected post."""
     with lock:
@@ -510,18 +564,7 @@ def _finalize_image_inspection(job, job_id, directory, info, images, args):
         state.save(job)
     items = prepare_images(images, directory, args, FFMPEG,
                            lambda argv: run_process(argv, directory, 180, job_id))
-    if job.get('owner', '').startswith('guest:') and sum(i['size'] for i in items) > GUEST_DISK_BYTES:
-        raise JoinPrompt('Bu fotoğraf gönderisi misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 8 GB kotayla tüm fotoğrafları indirebilirsin.')
-    if items:
-        _grant_nginx_access(directory, *(directory / f"photo-{i['index']}.jpg" for i in items))
-    with lock:
-        check_job_access(job)
-        job['timings']['total'] = round(time.monotonic() - job['_started'], 3)
-        job.update(status='complete', phase='complete', progress=100, media_type='image',
-                   items=items, image_count=len(items), quality='best',
-                   size=sum(i['size'] for i in items), updated=time.time(), _expires_at=time.time() + TTL)
-        state.save(job)
-    accounts.finish_job(job_id, 'complete', job)
+    _complete_image_job(job, job_id, directory, items)
 
 
 def _process_inspect(job, job_id, directory, phase_start):
@@ -530,6 +573,15 @@ def _process_inspect(job, job_id, directory, phase_start):
         state.save(job)
     args = command(job['url'])
     photo_mode = job.get('include_photos') and job['platform'] in ('Instagram', 'TikTok', 'X')
+    if photo_mode:
+        with lock:
+            cached_images = reuse_images(job, jobs, DATA, job_expired)
+        if cached_images:
+            _complete_image_job(
+                job, job_id, directory, cached_images['items'],
+                title=cached_images['title'], cache_hit=True, expires_at=cached_images['_expires_at'],
+            )
+            return
     inspect_options = ['--dump-single-json', '--skip-download']
     if photo_mode:
         inspect_options.append('--ignore-no-formats-error')
