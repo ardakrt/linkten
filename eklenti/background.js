@@ -2,6 +2,21 @@ const BASE_ORIGIN = 'https://video.ardakaratas.com.tr';
 const BASE_URL = BASE_ORIGIN + '/indir';
 const API_BASE = BASE_URL + '/api/';
 const COOKIE_NAME = 'video_member';
+const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
+const PLATFORM_COOKIE_DOMAINS = {
+  YouTube: ['youtube.com'],
+  X: ['x.com', 'twitter.com'],
+  Instagram: ['instagram.com'],
+  Facebook: ['facebook.com', 'fb.com'],
+  TikTok: ['tiktok.com']
+};
+const PLATFORM_HOSTS = {
+  YouTube: ['youtube.com', 'youtu.be'],
+  X: ['x.com', 'twitter.com'],
+  Instagram: ['instagram.com'],
+  Facebook: ['facebook.com', 'fb.watch'],
+  TikTok: ['tiktok.com']
+};
 
 const trackedJobs = new Map();
 
@@ -45,6 +60,41 @@ function normalizeVideoUrl(raw) {
         return { url: `https://www.instagram.com/${im[1]}/${im[2]}/`, platform: 'Instagram' };
       }
       return null;
+    }
+
+    if (['fb.watch', 'www.fb.watch'].includes(host)) {
+      const fbw = path.match(/^\/([A-Za-z0-9._-]+)$/);
+      return fbw ? { url: `https://${host}/${fbw[1]}`, platform: 'Facebook' } : null;
+    }
+
+    if (['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'mbasic.facebook.com'].includes(host)) {
+      if (['/watch', '/watch/live', '/video.php', '/video/video.php'].includes(path)) {
+        const vid = u.searchParams.get('v') || u.searchParams.get('video_id') || '';
+        if (/^[A-Za-z0-9._-]+$/.test(vid)) {
+          const param = u.searchParams.get('v') ? 'v' : 'video_id';
+          return { url: `https://www.facebook.com${path}?${param}=${encodeURIComponent(vid)}`, platform: 'Facebook' };
+        }
+        return null;
+      }
+      if (path === '/video/embed') {
+        const vid = u.searchParams.get('video_id') || '';
+        return /^[A-Za-z0-9._-]+$/.test(vid)
+          ? { url: `https://www.facebook.com/video/embed?video_id=${encodeURIComponent(vid)}`, platform: 'Facebook' }
+          : null;
+      }
+      if (['/permalink.php', '/story.php'].includes(path)) {
+        const story = u.searchParams.get('story_fbid') || u.searchParams.get('v') || '';
+        if (/^[A-Za-z0-9._-]+$/.test(story)) {
+          const p = new URLSearchParams();
+          if (u.searchParams.get('story_fbid')) p.set('story_fbid', story);
+          else p.set('v', story);
+          if (u.searchParams.get('id')) p.set('id', u.searchParams.get('id'));
+          return { url: `https://www.facebook.com${path}?${p.toString()}`, platform: 'Facebook' };
+        }
+        return null;
+      }
+      const fm = path.match(/^\/((?:reel|reels)\/[A-Za-z0-9._-]+|share\/(?:[rvp]\/)?[A-Za-z0-9._-]+|[^/]+\/videos\/(?:[^/]+\/)?[A-Za-z0-9._-]+|[^/]+\/posts\/[A-Za-z0-9._-]+|groups\/[^/]+\/(?:permalink|posts)\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)?|events\/[A-Za-z0-9._-]+(?:\/posts\/[A-Za-z0-9._-]+)?)$/);
+      return fm ? { url: `https://www.facebook.com/${fm[1]}`, platform: 'Facebook' } : null;
     }
 
     if (['tiktok.com', 'www.tiktok.com', 'm.tiktok.com'].includes(host)) {
@@ -176,6 +226,109 @@ async function triggerFileDownload(jobId) {
   });
 }
 
+function sanitizeDownloadFilename(rawTitle) {
+  const cleaned = String(rawTitle || 'akis-video')
+    .replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 96);
+  return (cleaned || 'akis-video') + '.mp4';
+}
+
+async function downloadDirectStream(url, title) {
+  let parsed;
+  try {
+    parsed = new URL(String(url || '').trim());
+  } catch {
+    throw new Error('Doğrudan video adresi geçerli değil.');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Yalnızca HTTPS medya akışları indirilebilir.');
+  }
+  await chrome.downloads.download({
+    url: parsed.href,
+    filename: sanitizeDownloadFilename(title),
+    saveAs: false
+  });
+}
+
+function hostMatchesPlatform(host, platform) {
+  const roots = PLATFORM_HOSTS[platform] || [];
+  const lower = String(host || '').toLowerCase();
+  return roots.some((root) => lower === root || lower.endsWith('.' + root));
+}
+
+async function captureTabMedia({ tabId, expectedUrl, platform }) {
+  if (!tabId || !chrome.scripting?.executeScript || !chrome.tabs?.get) {
+    return { matchedTab: false, ok: false, streams: [] };
+  }
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || !tab.url) {
+    return { matchedTab: false, ok: false, streams: [] };
+  }
+  let tabUrl;
+  try {
+    tabUrl = new URL(tab.url);
+  } catch {
+    return { matchedTab: false, ok: false, streams: [] };
+  }
+  const expectedNorm = normalizeVideoUrl(expectedUrl);
+  const resolvedPlatform = platform || expectedNorm?.platform;
+  if (tabUrl.protocol !== 'https:' || (resolvedPlatform && !hostMatchesPlatform(tabUrl.hostname, resolvedPlatform))) {
+    return { matchedTab: false, ok: false, streams: [] };
+  }
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'MAIN',
+    files: ['capture.js']
+  });
+  const results = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'MAIN',
+    func: (url) => (typeof globalThis.__akisCollectPageMedia === 'function' ? globalThis.__akisCollectPageMedia(url) : null),
+    args: [expectedNorm?.url || expectedUrl || '']
+  });
+  const payload = results?.[0]?.result;
+  if (!payload || !Array.isArray(payload.streams)) {
+    return { matchedTab: true, ok: false, streams: [] };
+  }
+  return { matchedTab: true, ...payload };
+}
+
+async function collectNetscapeCookies(platform) {
+  const domains = PLATFORM_COOKIE_DOMAINS[platform];
+  if (!domains || !chrome.cookies?.getAll) {
+    throw new Error('Bu platform için tarayıcı çerezleri okunamadı.');
+  }
+  const seen = new Set();
+  const lines = ['# Netscape HTTP Cookie File'];
+  let totalBytes = lines[0].length + 1;
+  for (const domain of domains) {
+    const list = await chrome.cookies.getAll({ domain });
+    for (const item of list || []) {
+      const dom = String(item.domain || '').trim();
+      const name = String(item.name || '').replace(/[\r\n\t\x00]/g, '');
+      const value = String(item.value || '').replace(/[\r\n\t\x00]/g, '');
+      const cookiePath = String(item.path || '/').replace(/[\r\n\t\x00]/g, '') || '/';
+      if (!dom || !name) continue;
+      const key = `${dom}|${cookiePath}|${name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const subFlag = dom.startsWith('.') ? 'TRUE' : 'FALSE';
+      const secureFlag = item.secure ? 'TRUE' : 'FALSE';
+      const expires = item.expirationDate ? Math.max(0, Math.floor(item.expirationDate)) : 0;
+      const row = [dom, subFlag, cookiePath, secureFlag, String(expires), name, value].join('\t');
+      if (totalBytes + row.length + 1 > 44 * 1024) break;
+      lines.push(row);
+      totalBytes += row.length + 1;
+    }
+  }
+  if (lines.length <= 1) {
+    throw new Error(`Bu tarayıcıda aktif ${platform} çerezi bulunamadı. Önce tarayıcıda oturum aç.`);
+  }
+  return lines.join('\n') + '\n';
+}
+
 function notifyTab(tabId, payload) {
   if (!tabId) return;
   chrome.tabs.sendMessage(tabId, payload).catch(() => {});
@@ -199,13 +352,51 @@ async function pollTrackedJob(jobId) {
       return;
     }
     if (job.status === 'error' || job.status === 'cancelled') {
+      if (
+        job.status === 'error' &&
+        entry.autoDownload &&
+        entry.mode !== 'audio' &&
+        !entry.triedStage1 &&
+        RECOVERABLE_CODES.has(job.error_code) &&
+        entry.tabId
+      ) {
+        entry.triedStage1 = true;
+        try {
+          const cap = await captureTabMedia({
+            tabId: entry.tabId,
+            expectedUrl: entry.url,
+            platform: job.platform || entry.platform
+          });
+          if (cap.streams && cap.streams.length > 0) {
+            await downloadDirectStream(cap.streams[0].url, cap.title || job.title || 'akis-video');
+            trackedJobs.delete(jobId);
+            await setGlobalBadge('✓', '#1f2421');
+            notifyTab(entry.tabId, {
+              type: 'AKIS_JOB_UPDATE',
+              jobId,
+              status: 'complete',
+              stage1: true,
+              title: cap.title || job.title
+            });
+            setTimeout(() => {
+              if (trackedJobs.size === 0) setGlobalBadge('');
+            }, 4500);
+            return;
+          }
+        } catch {
+          // Fall through cleanly to blocked status prompt
+        }
+      }
       trackedJobs.delete(jobId);
       await setGlobalBadge('!', '#382024');
+      const errMsg = RECOVERABLE_CODES.has(job.error_code)
+        ? `${job.error || 'Platform engelledi.'} Çerezle denemek için Akış eklentisini aç.`
+        : job.error || 'İşlem iptal edildi.';
       notifyTab(entry.tabId, {
         type: 'AKIS_JOB_UPDATE',
         jobId,
         status: job.status,
-        error: job.error || 'İşlem iptal edildi.'
+        error: errMsg
       });
       setTimeout(() => {
         if (trackedJobs.size === 0) setGlobalBadge('');
@@ -237,7 +428,7 @@ async function pollTrackedJob(jobId) {
 async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', tabId = null }) {
   const normalized = normalizeVideoUrl(rawUrl);
   if (!normalized) {
-    throw new Error('Bu sayfada desteklenen bir YouTube, X, TikTok veya Instagram videosu bulunamadı.');
+    throw new Error('Bu sayfada desteklenen bir YouTube, X, TikTok, Instagram veya Facebook videosu bulunamadı.');
   }
   const session = await apiRequest('session');
   if (!session.authenticated) {
@@ -250,7 +441,14 @@ async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', ta
     quality: mode === 'audio' ? (typeof quality === 'number' ? quality : 320) : (quality || 'best')
   };
   const result = await apiRequest('inspect', inspectBody);
-  trackedJobs.set(result.id, { tabId, autoDownload: true, url: normalized.url });
+  trackedJobs.set(result.id, {
+    tabId,
+    autoDownload: true,
+    url: normalized.url,
+    mode,
+    platform: normalized.platform,
+    triedStage1: false
+  });
   await setGlobalBadge('…', '#262830');
   pollTrackedJob(result.id);
   return { id: result.id, platform: normalized.platform, url: normalized.url };
@@ -280,7 +478,9 @@ async function setupContextMenus() {
       'https://*.x.com/*',
       'https://*.twitter.com/*',
       'https://*.tiktok.com/*',
-      'https://*.instagram.com/*'
+      'https://*.instagram.com/*',
+      'https://*.facebook.com/*',
+      'https://*.fb.watch/*'
     ];
     await createContextMenu({
       id: 'akis-quick-mp4',
@@ -400,6 +600,41 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'AKIS_DOWNLOAD_FILE') {
       await triggerFileDownload(msg.jobId);
+      sendResponse({ ok: true });
+      return;
+    }
+    if (msg.type === 'AKIS_CAPTURE_TAB_MEDIA') {
+      const cap = await captureTabMedia({
+        tabId: msg.tabId,
+        expectedUrl: msg.url,
+        platform: msg.platform
+      });
+      sendResponse({ ok: true, ...cap });
+      return;
+    }
+    if (msg.type === 'AKIS_DOWNLOAD_DIRECT') {
+      await downloadDirectStream(msg.url, msg.title);
+      sendResponse({ ok: true });
+      return;
+    }
+    if (msg.type === 'AKIS_RETRY_WITH_COOKIES') {
+      if (msg.confirm !== true) {
+        throw new Error('Çerez paylaşımı için onay gerekiyor.');
+      }
+      const ephemeralCookies = await collectNetscapeCookies(msg.platform);
+      await apiRequest(`jobs/${msg.jobId}/retry`, {
+        ephemeral_cookies: ephemeralCookies,
+        ephemeral_confirm: true
+      });
+      if (msg.autoDownload) {
+        trackedJobs.set(msg.jobId, {
+          tabId: msg.tabId || null,
+          autoDownload: true,
+          url: msg.url || '',
+          platform: msg.platform || ''
+        });
+        pollTrackedJob(msg.jobId);
+      }
       sendResponse({ ok: true });
       return;
     }

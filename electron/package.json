@@ -1,7 +1,7 @@
 {
   "name": "akis-desktop",
   "productName": "Akış",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Akış kişisel video ve ses indirme masaüstü istemcisi.",
   "main": "main.js",
   "author": "Arda Karataş",
@@ -33,6 +33,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "local_fallback.js",
       "assets/**/*"
     ],
     "win": {

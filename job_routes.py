@@ -1,10 +1,11 @@
 """Queue, inspection, download, preview, history, statistics, and media delivery routes for Akış."""
 
 import hmac
+import json
 import re
 import secrets
 import shutil
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from flask import Blueprint, Response, g, jsonify, request, send_file, session
 
@@ -37,12 +38,29 @@ def send_media_file(ctx, accel_path, target_path, mimetype, inline, download_nam
     return response
 
 
+def _parse_video_index(raw, maximum=8):
+    if raw is None:
+        return 1
+    if type(raw) is not int or not 1 <= raw <= maximum:
+        raise ValueError('Geçerli bir video seç.')
+    return raw
+
+
+def _selected_x_video(url, requested_index=None):
+    if requested_index is not None:
+        return _parse_video_index(requested_index)
+    matched = re.search(r'/video/(\d+)$', urlsplit(url).path.rstrip('/'))
+    return int(matched.group(1)) if matched else 1
+
+
 def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
-                       include_photos, select_opt, options):
+                       include_photos, select_opt, options, selected_video=1):
     """Return a JSON response tuple if an existing job satisfies this inspection request."""
     if requested_quality is not None:
         for previous in owned:
-            if (previous.get('_cache_key') != key
+            if (previous.get('_no_reuse')
+                    or previous.get('_cache_key') != key
+                    or previous.get('selected_video', 1) != selected_video
                     or previous.get('requested_quality') != requested_quality
                     or previous.get('mode', 'video') != mode
                     or (previous.get('media_type') != 'image' and bool(previous.get('ios_compatible')) != ios_compatible)
@@ -62,7 +80,9 @@ def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
         return None
 
     for previous in owned:
-        if (previous.get('_cache_key') != key
+        if (previous.get('_no_reuse')
+                or previous.get('_cache_key') != key
+                or previous.get('selected_video', 1) != selected_video
                 or previous.get('status') != 'ready'
                 or previous.get('auto_prepare')
                 or bool(previous.get('include_photos')) != include_photos
@@ -78,7 +98,8 @@ def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
 
 
 def _create_inspection_job(ctx, url, platform, *, key=None, requested_quality=None, mode='video',
-                           ios_compatible=False, include_photos=False, select_quality=False, options=None):
+                           ios_compatible=False, include_photos=False, select_quality=False,
+                           selected_video=1, options=None):
     """Create and enqueue an inspection job while the caller holds ctx.lock."""
     job_id = secrets.token_hex(16)
     owner = session['owner']
@@ -94,11 +115,12 @@ def _create_inspection_job(ctx, url, platform, *, key=None, requested_quality=No
         requested_quality=requested_quality,
         timings={},
         _started=ctx.time.monotonic(),
-        _cache_key=key or ctx.video_key(url, platform),
+        _cache_key=key or ctx.video_key(url, platform, selected_video if platform == 'X' else None),
         mode=mode,
         ios_compatible=ios_compatible,
         include_photos=include_photos,
         select_quality=select_quality,
+        selected_video=selected_video,
         **(options or {}),
     )
     if owner.startswith('guest:'):
@@ -144,15 +166,19 @@ def register_jobs(ctx):
         try:
             url, platform = ctx.validate_url(body.get('url'))
         except (ValueError, OSError):
-            return jsonify(error='Geçerli, herkese açık bir YouTube, X, TikTok veya Instagram HTTPS bağlantısı gir.'), 400
+            return jsonify(error='Geçerli, herkese açık bir YouTube, X, TikTok, Instagram veya Facebook HTTPS bağlantısı gir.'), 400
+        try:
+            selected_video = _selected_x_video(url, body.get('video_index')) if platform == 'X' else 1
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
 
         select_opt = bool(shortcut_req and body.get('select_quality') is True)
         with ctx.lock:
             owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
-            key = ctx.video_key(url, platform)
+            key = ctx.video_key(url, platform, selected_video if platform == 'X' else None)
             reused = _find_reusable_job(
                 ctx, owned, key, requested_quality, mode, ios_compatible,
-                include_photos, select_opt, options,
+                include_photos, select_opt, options, selected_video=selected_video,
             )
             if reused is not None:
                 return reused
@@ -167,7 +193,7 @@ def register_jobs(ctx):
             job_id = _create_inspection_job(
                 ctx, url, platform, key=key, requested_quality=requested_quality, mode=mode,
                 ios_compatible=ios_compatible, include_photos=include_photos,
-                select_quality=select_opt, options=options,
+                select_quality=select_opt, selected_video=selected_video, options=options,
             )
         return jsonify(id=job_id), 202
 
@@ -175,20 +201,52 @@ def register_jobs(ctx):
         payload = request.get_json() if payload is None else payload
         quality = payload.get('quality')
         mode = payload.get('mode', 'video')
+        req_video = payload.get('video_index')
         if mode not in ('video', 'audio'):
             return jsonify(error='Geçerli bir dosya türü seç.'), 400
+        if req_video is not None and (type(req_video) is not int or req_video < 1):
+            return jsonify(error='Geçerli bir video seç.'), 400
         with ctx.lock:
             job = owned_job(job_id)
             if not job:
                 return jsonify(error='İşlem bulunamadı.'), 404
             if job.get('_action') == 'preview':
                 return jsonify(error='Önizleme hazırlanıyor. Biraz sonra kalite seçebilirsin.'), 409
+            if job['status'] != 'ready':
+                return jsonify(error='Listeden bir kalite seç.'), 400
+            if req_video is not None and req_video != job.get('selected_video', 1):
+                entries = job.get('video_entries') or []
+                if not entries or req_video > len(entries):
+                    return jsonify(error='Listeden geçerli bir video seç.'), 400
+                entries_path = ctx.DATA / job_id / 'source-entries.json'
+                info_path = ctx.DATA / job_id / 'source.info.json'
+                if not entries_path.is_file():
+                    return jsonify(error='Video listesi yenilenmeli. Tekrar incele.'), 409
+                raw_entries = json.loads(entries_path.read_text(encoding='utf-8'))
+                if req_video > len(raw_entries):
+                    return jsonify(error='Listeden geçerli bir video seç.'), 400
+                ctx.cancel_prewarm(job_id)
+                selected_info = raw_entries[req_video - 1]
+                info_path.write_text(json.dumps(selected_info), encoding='utf-8')
+                info_path.chmod(0o600)
+                summary = entries[req_video - 1]
+                job.update(
+                    selected_video=req_video,
+                    _cache_key=ctx.video_key(job['url'], job['platform'], req_video),
+                    title=summary['title'],
+                    duration=summary['duration'],
+                    thumbnail=summary['thumbnail'],
+                    qualities=summary['qualities'],
+                    max_height=summary['max_height'],
+                    estimates=summary['estimates'],
+                    audio_available=summary['audio_available'],
+                )
             allowed = (
                 (type(quality) is int and quality in AUDIO_RATES and job.get('audio_available', True))
                 if mode == 'audio'
                 else (type(quality) is int or quality == 'best') and quality in job.get('qualities', [])
             )
-            if job['status'] != 'ready' or not allowed:
+            if not allowed:
                 return jsonify(error='Listeden bir kalite seç.'), 400
             try:
                 options = download_settings(payload, job.get('duration') or 0)
@@ -309,19 +367,32 @@ def register_jobs(ctx):
     @bp.post(base + '/api/jobs/<job_id>/retry')
     @bp.post(base + '/api/shortcut/jobs/<job_id>/retry')
     def retry_job(job_id):
+        body = request.get_json(silent=True) or {}
+        raw_cookies = body.get('ephemeral_cookies')
+        if raw_cookies is not None:
+            if getattr(g, 'shortcut_request', False) or not ctx.is_extension_request():
+                return jsonify(error='Geçici tarayıcı çerezleri yalnızca Akış Chrome eklentisinden kabul edilir.'), 403
+            if body.get('ephemeral_confirm') is not True:
+                return jsonify(error='Geçici tarayıcı çerezi kullanımı için kullanıcı onayı gerekir.'), 400
         with ctx.lock:
             job = owned_job(job_id)
             if not job:
                 return jsonify(error='İşlem bulunamadı.'), 404
             if job['status'] not in ('error', 'cancelled'):
                 return jsonify(error='Yalnızca başarısız veya iptal edilen işlemler yeniden denenebilir.'), 409
+            sanitized_cookies = None
+            if raw_cookies is not None:
+                try:
+                    sanitized_cookies = ctx.sanitize_ephemeral_cookies(raw_cookies, job['platform'])
+                except ValueError as error:
+                    return jsonify(error=str(error)), 400
             selected = job.get('quality')
             if getattr(g, 'shortcut_request', False):
                 if (ctx.job_expired(job) or job.get('_action')
                         or job.get('manual_retries', 0) >= 2
                         or job.get('error_kind') not in ('transient', 'size_limit')):
                     return jsonify(error='Bu işlem kestirmeden yeniden denenemiyor. Bağlantıyı tekrar paylaş.'), 409
-                requested = request.get_json().get('quality')
+                requested = body.get('quality')
                 if requested not in (None, 'Tekrar dene'):
                     try:
                         selected = resolve_quality(job, requested, ctx.MAX_BYTES)
@@ -338,6 +409,12 @@ def register_jobs(ctx):
                 return ctx.join_response(error)
             except ValueError as error:
                 return jsonify(error=str(error)), 429
+            if sanitized_cookies:
+                ctx.store_ephemeral_cookies(job_id, sanitized_cookies)
+                job['_no_reuse'] = True
+                job['used_ephemeral_cookies'] = True
+            else:
+                ctx.clear_ephemeral_cookies(job_id)
             job.update(
                 status='queued', phase='queued', progress=0, error=None,
                 cancel_requested=False, retry_count=0,
@@ -407,25 +484,48 @@ def register_jobs(ctx):
         values = request.get_json().get('urls')
         if not isinstance(values, list) or not 1 <= len(values) <= 10:
             return jsonify(error='Bir defada 1–10 bağlantı ekle.'), 400
+        entries = []
+        seen = set()
         try:
-            validated = list(dict.fromkeys(ctx.validate_url(value) for value in values))
+            for item in values:
+                if isinstance(item, dict):
+                    raw_url = item.get('url')
+                    v_idx = _parse_video_index(item.get('video_index')) if item.get('video_index') is not None else None
+                else:
+                    raw_url = item
+                    v_idx = None
+                url, platform = ctx.validate_url(raw_url)
+                selected_video = _selected_x_video(url, v_idx) if platform == 'X' else 1
+                dedupe_key = (url, selected_video)
+                if dedupe_key in seen:
+                    continue
+                seen.add(dedupe_key)
+                entries.append((url, platform, selected_video))
         except (ValueError, TypeError, OSError):
             return jsonify(error='Listedeki tüm bağlantılar geçerli ve desteklenen video bağlantıları olmalı.'), 400
         with ctx.lock:
             owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
-            if (len(owned) + len(validated) > 24
-                    or len(ctx.jobs) + len(validated) > 96
-                    or ctx.work.qsize() + len(validated) > ctx.work.maxsize):
+            if (len(owned) + len(entries) > 24
+                    or len(ctx.jobs) + len(entries) > 96
+                    or ctx.work.qsize() + len(entries) > ctx.work.maxsize):
                 return jsonify(error='İşlem sınırı dolu. Devam eden işlemlerden sonra yeniden dene.'), 429
             try:
-                ctx.admit_work(session['owner'], len(validated))
+                ctx.admit_work(session['owner'], len(entries))
             except ctx.JoinPrompt as error:
                 return ctx.join_response(error)
             except ValueError as error:
                 return jsonify(error=str(error)), 429
             result = [
-                dict(id=_create_inspection_job(ctx, url, platform), url=url)
-                for url, platform in validated
+                dict(
+                    id=_create_inspection_job(
+                        ctx, url, platform,
+                        key=ctx.video_key(url, platform, selected_video if platform == 'X' else None),
+                        selected_video=selected_video,
+                    ),
+                    url=url,
+                    video_index=selected_video,
+                )
+                for url, platform, selected_video in entries
             ]
         return jsonify(items=result), 202
 
@@ -437,6 +537,7 @@ def register_jobs(ctx):
                 return jsonify(error='İşlem bulunamadı.'), 404
             if job['status'] in ('complete', 'error', 'cancelled'):
                 return jsonify(error='Bu işlem zaten tamamlandı.'), 409
+            ctx.clear_ephemeral_cookies(job_id)
             job['cancel_requested'] = True
             ctx.cancel_prewarm(job_id)
             job['status'] = 'cancelling' if job['status'] in ('inspecting', 'downloading', 'cancelling') else 'cancelled'
@@ -454,6 +555,7 @@ def register_jobs(ctx):
             job = owned_job(job_id)
             if not job:
                 return jsonify(error='İşlem bulunamadı.'), 404
+            ctx.clear_ephemeral_cookies(job_id)
             if job['status'] in ('inspecting', 'downloading', 'cancelling'):
                 job['cancel_requested'] = True
                 job['dismiss_requested'] = True
@@ -476,6 +578,7 @@ def register_jobs(ctx):
         with ctx.lock:
             for key, job in list(ctx.jobs.items()):
                 if job['owner'] == session.get('owner') and job['status'] in ('complete', 'error', 'cancelled'):
+                    ctx.clear_ephemeral_cookies(key)
                     ctx.work.discard(key)
                     ctx.jobs.pop(key, None)
                     ctx.state.delete(key)

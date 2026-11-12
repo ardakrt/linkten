@@ -9,6 +9,11 @@ let outputMode = 'video';
 let pollTimer = null;
 let generation = 0;
 let activeTabId = null;
+let selectedVideoIndex = 1;
+let activeEntry = null;
+let lastFailedJob = null;
+const stage1AttemptedJobs = new Set();
+const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
 
 function normalizeVideoUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -45,6 +50,28 @@ function normalizeVideoUrl(raw) {
     if (['vm.tiktok.com', 'vt.tiktok.com'].includes(host)) {
       const vm = path.match(/^\/([A-Za-z0-9_-]+)$/);
       return vm ? { url: `https://${host}/${vm[1]}`, platform: 'TikTok' } : null;
+    }
+    if (['facebook.com', 'www.facebook.com', 'm.facebook.com', 'mbasic.facebook.com', 'web.facebook.com'].includes(host)) {
+      if (path === '/watch' || path === '/watch/') {
+        const v = (u.searchParams.get('v') || '').trim();
+        if (/^\d+$/.test(v)) return { url: `https://www.facebook.com/watch/?v=${v}`, platform: 'Facebook' };
+      }
+      if (path === '/permalink.php') {
+        const storyId = (u.searchParams.get('story_fbid') || '').trim();
+        const fbId = (u.searchParams.get('id') || '').trim();
+        if (storyId && fbId) {
+          return {
+            url: `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(storyId)}&id=${encodeURIComponent(fbId)}`,
+            platform: 'Facebook'
+          };
+        }
+      }
+      const fm = path.match(/^\/(?:share\/(?:[rvp]\/)?[A-Za-z0-9_.-]+|reel\/\d+|reels\/\d+|[^/]+\/(?:videos|posts)\/(?:[^/]+\/)?\d+|video\.php)/);
+      return fm ? { url: `https://www.facebook.com${path}${u.search}`, platform: 'Facebook' } : null;
+    }
+    if (host === 'fb.watch' || host === 'www.fb.watch') {
+      const fwm = path.match(/^\/([A-Za-z0-9_-]+)/);
+      return fwm ? { url: `https://fb.watch/${fwm[1]}/`, platform: 'Facebook' } : null;
     }
     return null;
   } catch {
@@ -163,9 +190,85 @@ function updateDetectedPlatformBadge() {
   }
 }
 
-function renderQualities(values) {
+function hideRecoveryCard() {
+  const card = $('recoveryCard');
+  if (!card) return;
+  card.hidden = true;
+  const streams = $('recoveryStreams');
+  if (streams) {
+    if (typeof streams.replaceChildren === 'function') streams.replaceChildren();
+    streams.hidden = true;
+  }
+  const actions = $('recoveryActions');
+  if (actions) actions.hidden = true;
+}
+
+function selectVideoEntry(index) {
+  const entries = Array.isArray(inspectedJob?.video_entries) ? inspectedJob.video_entries : [];
+  const chosen = entries.find((item) => item.index === index) || entries[0] || null;
+  if (!chosen) return;
+  selectedVideoIndex = chosen.index;
+  activeEntry = chosen;
+  const tabs = $('videoEntryTabs');
+  if (tabs && typeof tabs.querySelectorAll === 'function') {
+    for (const btn of tabs.querySelectorAll('.video-entry-tab')) {
+      btn.classList.toggle('is-active', Number(btn.dataset.videoIndex) === selectedVideoIndex);
+    }
+  }
+  if (chosen.title) $('title').textContent = chosen.title;
+  const metaParts = [inspectedJob?.platform, durationLabel(chosen.duration ?? inspectedJob?.duration), qualityLabel(inspectedJob)].filter(Boolean);
+  $('metaSub').textContent = metaParts.join(' · ');
+  if (chosen.thumbnail && /^https:\/\//.test(chosen.thumbnail)) {
+    if ($('thumbnail').getAttribute?.('src') !== chosen.thumbnail) $('thumbnail').src = chosen.thumbnail;
+    $('thumbnail').hidden = false;
+  }
+  const hasAudio = chosen.audio_available !== false;
+  if ($('audioMode')) $('audioMode').disabled = !hasAudio;
+  if ($('formatControls')) $('formatControls').hidden = !hasAudio;
+  if (!hasAudio && outputMode === 'audio') outputMode = 'video';
+  renderQualities(chosen.qualities || inspectedJob?.qualities || [], chosen.estimates || inspectedJob?.estimates);
+}
+
+function renderVideoEntries(job) {
+  const box = $('videoEntries');
+  const tabs = $('videoEntryTabs');
+  const entries = Array.isArray(job?.video_entries) ? job.video_entries : [];
+  if (!box || !tabs || entries.length <= 1) {
+    if (box) box.hidden = true;
+    selectedVideoIndex = job?.selected_video || 1;
+    activeEntry = null;
+    return false;
+  }
+  selectedVideoIndex = entries.some((e) => e.index === job.selected_video) ? job.selected_video : entries[0].index;
+  if ($('videoEntriesHint')) {
+    $('videoEntriesHint').textContent = `${entries.length} video bulundu`;
+  }
+  if ($('queueAllVideosButton')) {
+    $('queueAllVideosButton').hidden = false;
+    $('queueAllVideosButton').disabled = false;
+  }
+  if (typeof tabs.replaceChildren === 'function') {
+    tabs.replaceChildren(
+      ...entries.map((entry, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'video-entry-tab';
+        btn.dataset.videoIndex = String(entry.index);
+        btn.textContent = `Video ${idx + 1}`;
+        btn.addEventListener('click', () => selectVideoEntry(entry.index));
+        return btn;
+      })
+    );
+  }
+  box.hidden = false;
+  selectVideoEntry(selectedVideoIndex);
+  return true;
+}
+
+function renderQualities(values, estimatesOverride = null) {
   const heights = [...new Set((values || []).filter((v) => typeof v === 'number'))].sort((a, b) => b - a);
   const options = outputMode === 'audio' ? [320, 192, 128] : ['best', ...heights];
+  const estimateMap = estimatesOverride || activeEntry?.estimates || inspectedJob?.estimates;
   $('qualityOptions').replaceChildren(
     ...options.map((height) => {
       const btn = document.createElement('button');
@@ -180,7 +283,7 @@ function renderQualities(values) {
             : `${height}p`;
       const sub = document.createElement('span');
       sub.className = 'quality-size';
-      const bytes = inspectedJob?.estimates?.[outputMode]?.[String(height)];
+      const bytes = estimateMap?.[outputMode]?.[String(height)];
       sub.textContent = sizeLabel(bytes);
       btn.append(title, sub);
       btn.addEventListener('click', () => startDownload(height, outputMode));
@@ -189,24 +292,116 @@ function renderQualities(values) {
   );
 }
 
+async function handleRecoverableError(job, token) {
+  const card = $('recoveryCard');
+  if (!card) {
+    showMessage(job.error || 'Video hazırlanamadı.');
+    return;
+  }
+  lastFailedJob = job;
+  const streamsBox = $('recoveryStreams');
+  const actionsBox = $('recoveryActions');
+  const confirmBtn = $('recoveryConfirmCookiesBtn');
+  if (streamsBox && typeof streamsBox.replaceChildren === 'function') {
+    streamsBox.replaceChildren();
+    streamsBox.hidden = true;
+  }
+  if (actionsBox) actionsBox.hidden = true;
+  if (confirmBtn) confirmBtn.disabled = false;
+
+  if (job.used_ephemeral_cookies) {
+    $('recoveryTitle').textContent = 'Geçici oturumla da indirilemedi';
+    $('recoveryDesc').textContent = job.error || 'Platform isteği yine reddetti. Başka bir bağlantı dene.';
+    card.hidden = false;
+    return;
+  }
+
+  let cap = null;
+  if (!stage1AttemptedJobs.has(job.id) && activeTabId) {
+    stage1AttemptedJobs.add(job.id);
+    $('recoveryTitle').textContent = 'Sekmede doğrudan akış aranıyor…';
+    $('recoveryDesc').textContent = 'Çerez paylaşmadan açık sekmedeki oynatılan video akışı kontrol ediliyor.';
+    card.hidden = false;
+    cap = await sendBg({
+      type: 'AKIS_CAPTURE_TAB_MEDIA',
+      tabId: activeTabId,
+      url: job.url || $('url')?.value || '',
+      platform: job.platform || ''
+    }).catch(() => null);
+    if (token !== generation) return;
+  }
+
+  const streams = Array.isArray(cap?.streams) ? cap.streams : [];
+  if (streams.length > 0 && streamsBox && typeof streamsBox.replaceChildren === 'function') {
+    $('recoveryTitle').textContent = 'Tarayıcıda oynatılan akış bulundu';
+    $('recoveryDesc').textContent = 'Çerez göndermeden doğrudan bu sekmeden indirebilirsin. MP3 veya farklı işlem için tek seferlik oturum izni verebilirsin.';
+    streamsBox.replaceChildren(
+      ...streams.slice(0, 4).map((stream) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'recovery-stream-btn';
+        const left = document.createElement('span');
+        const streamLabel = stream.label || stream.qualityLabel;
+        left.textContent = streamLabel ? `Doğrudan indir (${streamLabel})` : 'Tarayıcıdan doğrudan MP4 indir';
+        const right = document.createElement('span');
+        right.className = 'hint';
+        right.textContent = 'Çerezsiz';
+        btn.append(left, right);
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            const dl = await sendBg({
+              type: 'AKIS_DOWNLOAD_DIRECT',
+              url: stream.url,
+              title: cap?.title || job.title || 'akis-video'
+            });
+            if (!dl.ok) throw new Error(dl.error || 'Doğrudan indirme başlatılamadı.');
+            $('recoveryDesc').textContent = 'Sekmeden doğrudan indiriliyor ✓';
+            showMessage('');
+          } catch (err) {
+            showMessage(err.message);
+          } finally {
+            btn.disabled = false;
+          }
+        });
+        return btn;
+      })
+    );
+    streamsBox.hidden = false;
+    if (actionsBox) actionsBox.hidden = false;
+    card.hidden = false;
+    return;
+  }
+
+  $('recoveryTitle').textContent = 'Doğrudan akış bulunamadı';
+  $('recoveryDesc').textContent = 'Onaylarsan bu tarayıcıdaki aktif oturum çerezlerin tek seferlik okunur; sunucuda ve veritabanında saklanmaz, işlem bitince anında silinir.';
+  if (actionsBox) actionsBox.hidden = false;
+  card.hidden = false;
+}
+
 async function startInspect(urlOverride) {
   const raw = (urlOverride || $('url').value || '').trim();
   const normalized = normalizeVideoUrl(raw);
   if (!normalized) {
-    showMessage('Geçerli bir YouTube, X, TikTok veya Instagram video bağlantısı gir.');
+    showMessage('Geçerli bir YouTube, X, Instagram, TikTok veya Facebook video bağlantısı gir.');
     return;
   }
   $('url').value = normalized.url;
   updateDetectedPlatformBadge();
   showMessage('');
+  hideRecoveryCard();
   clearTimeout(pollTimer);
   const token = ++generation;
+  inspectedJob = null;
+  activeEntry = null;
+  selectedVideoIndex = 1;
 
   $('result').hidden = false;
   $('busy').hidden = false;
   $('video').hidden = true;
   $('completed').hidden = true;
   $('qualitySettings').hidden = true;
+  if ($('videoEntries')) $('videoEntries').hidden = true;
   $('retryButton').hidden = true;
   $('cancelButton').hidden = false;
   $('cancelButton').disabled = true;
@@ -231,6 +426,8 @@ async function startDownload(quality, mode = outputMode) {
   if (!currentJobId) return;
   const token = ++generation;
   showMessage('');
+  hideRecoveryCard();
+  if ($('videoEntries')) $('videoEntries').hidden = true;
   $('qualitySettings').hidden = true;
   $('busy').hidden = false;
   $('cancelButton').hidden = false;
@@ -239,7 +436,11 @@ async function startDownload(quality, mode = outputMode) {
   setProgress(null);
 
   try {
-    await api(`jobs/${currentJobId}/download`, { quality, mode });
+    const payload = { quality, mode };
+    if (inspectedJob?.video_entries?.length > 1) {
+      payload.video_index = selectedVideoIndex;
+    }
+    await api(`jobs/${currentJobId}/download`, payload);
     if (token !== generation) return;
     await sendBg({
       type: 'AKIS_TRACK_JOB',
@@ -281,16 +482,22 @@ async function pollJob(token) {
 
     if (job.status === 'ready' && !job.auto_prepare) {
       inspectedJob = job;
+      hideRecoveryCard();
       $('busy').hidden = true;
       $('cancelButton').hidden = true;
-      $('audioMode').disabled = job.audio_available === false;
-      $('formatControls').hidden = job.audio_available === false;
-      renderQualities(job.qualities || []);
+      const hasMultiple = renderVideoEntries(job);
+      if (!hasMultiple) {
+        $('audioMode').disabled = job.audio_available === false;
+        $('formatControls').hidden = job.audio_available === false;
+        renderQualities(job.qualities || []);
+      }
       $('qualitySettings').hidden = false;
       return;
     }
 
     if (job.status === 'complete') {
+      hideRecoveryCard();
+      if ($('videoEntries')) $('videoEntries').hidden = true;
       $('busy').hidden = true;
       $('cancelButton').hidden = true;
       $('qualitySettings').hidden = true;
@@ -301,6 +508,7 @@ async function pollJob(token) {
     }
 
     if (job.status === 'cancelled') {
+      hideRecoveryCard();
       $('busy').hidden = true;
       $('cancelButton').hidden = true;
       $('metaSub').textContent = 'İşlem iptal edildi.';
@@ -311,6 +519,11 @@ async function pollJob(token) {
       $('busy').hidden = true;
       $('cancelButton').hidden = true;
       showMessage(job.error || 'Video hazırlanamadı.');
+      if (RECOVERABLE_CODES.has(job.error_code)) {
+        await handleRecoverableError(job, token);
+      } else {
+        hideRecoveryCard();
+      }
       return;
     }
 
@@ -442,7 +655,7 @@ $('formatControls').addEventListener('change', (e) => {
   if (e.target.name === 'outputType') {
     outputMode = e.target.value;
     if (inspectedJob) {
-      renderQualities(inspectedJob.qualities || []);
+      renderQualities(activeEntry?.qualities || inspectedJob.qualities || [], activeEntry?.estimates || inspectedJob.estimates);
     }
   }
 });
@@ -465,6 +678,64 @@ $('cancelButton').addEventListener('click', async () => {
   }
 });
 
+$('queueAllVideosButton')?.addEventListener('click', async () => {
+  const entries = Array.isArray(inspectedJob?.video_entries) ? inspectedJob.video_entries : [];
+  if (entries.length <= 1) return;
+  const remaining = entries.filter((entry) => entry.index !== selectedVideoIndex);
+  const targets = remaining.length > 0 ? remaining : entries;
+  const btn = $('queueAllVideosButton');
+  btn.disabled = true;
+  try {
+    const res = await api('batch', {
+      urls: targets.map((entry) => ({ url: inspectedJob.url, video_index: entry.index }))
+    });
+    const count = Array.isArray(res.items) ? res.items.length : targets.length;
+    if ($('videoEntriesHint')) {
+      $('videoEntriesHint').textContent = `${count} video sıraya eklendi`;
+    }
+  } catch (err) {
+    showMessage(err.message);
+    btn.disabled = false;
+  }
+});
+
+$('recoveryConfirmCookiesBtn')?.addEventListener('click', async () => {
+  if (!currentJobId) return;
+  const btn = $('recoveryConfirmCookiesBtn');
+  btn.disabled = true;
+  const detected = normalizeVideoUrl($('url')?.value || '');
+  const platform = lastFailedJob?.platform || detected?.platform || '';
+  const shouldAutoDownload = Boolean(
+    lastFailedJob?.auto_prepare || (lastFailedJob?.phase && lastFailedJob.phase !== 'inspect')
+  );
+  try {
+    const res = await sendBg({
+      type: 'AKIS_RETRY_WITH_COOKIES',
+      jobId: currentJobId,
+      platform,
+      confirm: true,
+      autoDownload: shouldAutoDownload,
+      tabId: activeTabId,
+      url: lastFailedJob?.url || $('url')?.value || ''
+    });
+    if (!res.ok) {
+      throw new Error(res.error || 'Oturum izniyle yeniden denenemedi.');
+    }
+    showMessage('');
+    hideRecoveryCard();
+    $('retryButton').hidden = true;
+    $('busy').hidden = false;
+    $('cancelButton').hidden = false;
+    $('cancelButton').disabled = false;
+    $('statusText').textContent = 'Oturum izniyle yeniden deneniyor…';
+    setProgress(null);
+    pollJob(++generation);
+  } catch (err) {
+    showMessage(err.message);
+    btn.disabled = false;
+  }
+});
+
 $('retryButton').addEventListener('click', async () => {
   if (!currentJobId) return;
   $('retryButton').disabled = true;
@@ -477,6 +748,7 @@ $('retryButton').addEventListener('click', async () => {
       autoDownload: true
     });
     showMessage('');
+    hideRecoveryCard();
     $('retryButton').hidden = true;
     $('busy').hidden = false;
     pollJob(++generation);

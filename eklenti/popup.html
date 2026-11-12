@@ -88,6 +88,14 @@
 
         <button id="retryButton" class="quiet retry-btn" type="button" hidden>Yeniden dene</button>
 
+        <div id="videoEntries" class="video-entries" hidden>
+          <div class="video-entries-head">
+            <span id="videoEntriesHint" class="hint"></span>
+            <button id="queueAllVideosButton" type="button" class="quiet video-entries-all">Tümünü ekle</button>
+          </div>
+          <div id="videoEntryTabs" class="video-entry-tabs"></div>
+        </div>
+
         <fieldset id="qualitySettings" class="quality-settings" hidden>
           <div id="formatControls" class="format-controls">
             <label><input type="radio" name="outputType" value="video" checked><span>MP4 Video</span></label>
@@ -99,6 +107,15 @@
     </section>
 
     <p id="message" role="alert" hidden></p>
+
+    <section id="recoveryCard" class="recovery-card" hidden>
+      <p id="recoveryTitle" class="recovery-title"></p>
+      <p id="recoveryDesc" class="recovery-desc hint"></p>
+      <div id="recoveryStreams" class="recovery-streams" hidden></div>
+      <div id="recoveryActions" class="recovery-actions" hidden>
+        <button id="recoveryConfirmCookiesBtn" type="button" class="quiet">Oturum izniyle tekrar dene</button>
+      </div>
+    </section>
   </main>
 
   <footer id="extFooter" class="ext-footer" hidden>

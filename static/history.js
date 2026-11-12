@@ -92,7 +92,8 @@ const FILTER_ICONS = {
     YouTube: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" class="filter-icon filter-icon-fill"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6Z"/></svg>',
     X: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" class="filter-icon filter-icon-fill"><path d="M18.9 2H22l-6.8 7.8L23.2 22H17l-4.9-7.4L5.6 22H2.4l8.2-9.4L.8 2h6.4l4.5 6.8ZM17.8 20h1.7L6.2 3.9H4.4Z"/></svg>',
     TikTok: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" class="filter-icon filter-icon-fill"><path d="M16.6 1c.4 3.2 2.2 5.1 5.4 5.3v4.1a10 10 0 0 1-5.3-1.6v7.7a7.5 7.5 0 1 1-6.4-7.4v4.2a3.4 3.4 0 1 0 2.3 3.2V1Z"/></svg>',
-    Instagram: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" class="filter-icon"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>'
+    Instagram: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" class="filter-icon"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
+    Facebook: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" class="filter-icon filter-icon-fill"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7h-2.5V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4H15c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12Z"/></svg>'
   },
   historyPeriod: {
     default: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" class="filter-icon"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>'

@@ -7,10 +7,11 @@ import time
 
 def candidates(job, jobs):
     key = job.get('_cache_key')
-    if not key:
+    if not key or job.get('_no_reuse'):
         return []
     return [other for other in jobs.values() if other['id'] != job['id']
             and other['owner'] == job['owner'] and other.get('_cache_key') == key
+            and not other.get('_no_reuse')
             and not other.get('cancel_requested') and not other.get('dismiss_requested')]
 
 
@@ -25,6 +26,11 @@ def reuse_metadata(job, jobs, data, expired):
             target = data / job['id'] / 'source.info.json'
             shutil.copy2(source, target)
             target.chmod(0o600)
+            entries_src = data / other['id'] / 'source-entries.json'
+            if entries_src.is_file():
+                entries_dst = data / job['id'] / 'source-entries.json'
+                shutil.copy2(entries_src, entries_dst)
+                entries_dst.chmod(0o600)
             return target.read_text(encoding='utf-8')
         except FileNotFoundError:
             continue
@@ -37,7 +43,7 @@ def reuse_output(job, jobs, data, expired, extension, ttl):
             continue
         if any(job.get(field, default) != other.get(field, default) for field, default in
                [('quality', None), ('mode', 'video'), ('ios_compatible', False),
-                ('clip_start', None), ('clip_end', None)]):
+                ('clip_start', None), ('clip_end', None), ('selected_video', 1)]):
             continue
         source = data / other['id'] / ('video.' + extension(other))
         target = data / job['id'] / ('video.' + extension(job))

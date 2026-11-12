@@ -108,6 +108,16 @@ $('cancelWaiting').addEventListener('click',async()=>{
   catch(e){$('queueError').textContent=e.message;}finally{$('cancelWaiting').disabled=false;}
 });
 $('queueRefresh').addEventListener('click',()=>restoreQueue());
+function appendBatchItems(items, noticeText){
+  for(const item of items){
+    if(batchEntries.some(entry=>entry.id===item.id))continue;
+    const labelUrl=item.video_index&&item.video_index>1?item.url+' (Video '+item.video_index+')':item.url;
+    const entry={...item,url:labelUrl,mode:'video',job:{status:'queued'}};
+    batchEntries.push(entry);renderBatchEntry(entry);
+  }
+  arrangeQueue();announce(noticeText);
+  clearTimeout(batchTimer);pollBatch(++batchVersion);
+}
 async function addQueuedLinks(urls){
   if(addingLinks)return false;
   if(!urls.length||urls.length>10||urls.some(url=>!supportedLink(url)))throw new Error('Her satıra bir desteklenen video bağlantısı ekle; bir defada en fazla 10 bağlantı.');
@@ -116,9 +126,7 @@ async function addQueuedLinks(urls){
   try{
     const result=await api('batch',{urls});
     if(authToken!==authVersion)return false;
-    for(const item of result.items){const entry={...item,mode:'video',job:{status:'queued'}};batchEntries.push(entry);renderBatchEntry(entry);}
-    arrangeQueue();announce('Bağlantı eklendi. Kaliteler bulunduğunda seçim yapabilirsin.');
-    clearTimeout(batchTimer);pollBatch(++batchVersion);
+    appendBatchItems(result.items,'Bağlantı eklendi. Kaliteler bulunduğunda seçim yapabilirsin.');
     return true;
   }finally{addingLinks=false;$('inspectButton').disabled=false;}
 }
