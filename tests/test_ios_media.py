@@ -43,11 +43,10 @@ class IOSMediaTests(unittest.TestCase):
 
     def test_preparation_prioritizes_latency_without_lowering_resolution_or_fps(self):
         def run(args):
-            self.assertEqual(args[args.index('-preset')+1], 'superfast')
+            self.assertEqual(args[args.index('-preset')+1], 'ultrafast')
             self.assertEqual(args[args.index('-crf')+1], '23')
-            self.assertEqual(args[args.index('-bf')+1], '0')
-            self.assertEqual(args[args.index('-weightp')+1], '0')
-            self.assertEqual(args[args.index('-sc_threshold')+1], '0')
+            self.assertEqual(args[args.index('-coder')+1], '1')
+            self.assertEqual(args[args.index('-deblock')+1], '0:0')
             self.assertEqual(args[args.index('-c:a')+1], 'copy')
             self.assertNotIn('-maxrate', args)
             self.assertNotIn('-vf', args)
@@ -67,9 +66,10 @@ class IOSMediaTests(unittest.TestCase):
     def test_instagram_reduces_transfer_size_without_scaling_or_retiming(self):
         source=[dict(VP9[0], bit_rate='2772000', duration='8.0'), VP9[1]]
         def run(args):
-            self.assertEqual(args[args.index('-preset')+1],'superfast')
+            self.assertEqual(args[args.index('-preset')+1],'ultrafast')
             self.assertEqual(args[args.index('-crf')+1],'23')
-            self.assertEqual(args[args.index('-bf')+1],'0')
+            self.assertEqual(args[args.index('-coder')+1],'1')
+            self.assertEqual(args[args.index('-deblock')+1],'0:0')
             self.assertEqual(args[args.index('-maxrate')+1],'4574k')
             self.assertEqual(args[args.index('-bufsize')+1],'9148k')
             self.assertEqual(args[args.index('-c:a')+1],'copy')
@@ -133,5 +133,37 @@ class IOSMediaTests(unittest.TestCase):
         formats=[dict(format_id='av1',ext='mp4',height=1080,vcodec='av01.0.08M.08',acodec='opus'),
                  dict(format_id='h264',ext='mp4',height=1080,vcodec='avc1.640028',acodec='mp4a.40.2')]
         self.assertEqual(native_format_for_height(dict(formats=formats),1080),'h264')
+
+    def test_instagram_progressive_720_skips_transcode_only_for_non_hfr_720p(self):
+        import base64, json
+        from ios_media import native_format, native_format_for_height
+        def make_url(tag):
+            efg = base64.urlsafe_b64encode(json.dumps({'vencode_tag': tag}).encode()).decode().rstrip('=')
+            return f'https://cdn.example/v.mp4?efg={efg}'
+        prog = dict(format_id='1', ext='mp4', width=None, height=None, vcodec=None, acodec=None,
+                    url=make_url('xpv_progressive.INSTAGRAM.CLIPS.C3.720.dash_baseline_1_v1'))
+        vp_540 = dict(format_id='v540', ext='mp4', width=540, height=960, vcodec='vp09', acodec='none', dynamic_range='SDR')
+        vp_720 = dict(format_id='v720', ext='mp4', width=720, height=1280, vcodec='vp09', acodec='none', dynamic_range='SDR',
+                      url=make_url('ig-xpvds.clips.igwww-C3.dash_r2evevp9_q90'))
+        vp_1080 = dict(format_id='v1080', ext='mp4', width=1080, height=1920, vcodec='vp09', acodec='none', dynamic_range='SDR',
+                       url=make_url('ig-xpvds.clips.igwww-C3.dash_r2evevp9-hfr_q90'))
+        audio = dict(format_id='a', ext='m4a', vcodec='none', acodec='mp4a.40.5')
+        # 1080p Reel: 720p choice uses native progressive '1'; 1080p & 540p & best keep VP9 (never downgrade).
+        reel_1080 = dict(requested_formats=[vp_1080, audio], formats=[prog, vp_540, vp_720, vp_1080, audio])
+        self.assertEqual(native_format_for_height(reel_1080, 1280), '1')
+        self.assertIsNone(native_format_for_height(reel_1080, 1920))
+        self.assertIsNone(native_format_for_height(reel_1080, 960))
+        self.assertIsNone(native_format(reel_1080))
+        # 720p-max Reel: both 'best' (with fps=None) and 720p pick progressive '1'.
+        reel_720 = dict(requested_formats=[vp_720, audio], formats=[prog, vp_540, vp_720, audio])
+        self.assertEqual(native_format(reel_720), '1')
+        self.assertEqual(native_format_for_height(reel_720, 1280), '1')
+        # Landscape 1280x720 also matches 720p short side.
+        land_720 = dict(requested_formats=[dict(vp_720, width=1280, height=720), audio],
+                        formats=[prog, dict(vp_720, width=1280, height=720), audio])
+        self.assertEqual(native_format_for_height(land_720, 720), '1')
+        # HFR (60fps) 720p must never drop to 30fps progressive '1'.
+        hfr_720 = dict(vp_720, url=make_url('ig-xpvds.clips.igwww-C3.dash_r2evevp9-hfr_q90'))
+        self.assertIsNone(native_format_for_height(dict(formats=[prog, hfr_720, audio]), 1280))
 
 if __name__=='__main__':unittest.main()

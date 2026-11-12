@@ -285,6 +285,77 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(app.jobs[dst_id]['timings']['output_cache_hit'])
         self.assertTrue((app.DATA / dst_id / 'photo-0.jpg').samefile(app.DATA / src_id / 'photo-0.jpg'))
 
+    def test_prewarm_adopts_matching_quality_and_cancels_mismatch(self):
+        import base64
+        import shutil
+        import threading
+        job_id = '9' * 32
+        directory = app.DATA / job_id
+        directory.mkdir(exist_ok=True)
+        self.addCleanup(lambda: (
+            app.cancel_prewarm(job_id),
+            shutil.rmtree(directory, ignore_errors=True),
+            app.jobs.pop(job_id, None),
+        ))
+        efg = base64.urlsafe_b64encode(json.dumps({'duration_s': 11}).encode()).decode().rstrip('=')
+        prog = dict(format_id='1', ext='mp4', url=f'https://cdn.example/p.mp4?efg={efg}')
+        info = dict(title='Reel', duration=11,
+                    requested_formats=[dict(format_id='v1080', height=1920, width=1080, vcodec='vp09', acodec='none', tbr=2500),
+                                       dict(format_id='a', height=None, vcodec='none', acodec='mp4a.40.5', tbr=77)],
+                    formats=[prog, dict(format_id='v1080', height=1920, width=1080, vcodec='vp09', acodec='none'),
+                             dict(format_id='v720', height=1280, width=720, vcodec='vp09', acodec='none'),
+                             dict(format_id='a', vcodec='none', acodec='mp4a.40.5')])
+        (directory / 'source.info.json').write_text(json.dumps(info), encoding='utf-8')
+        # Long or huge videos must not start speculative prewarm.
+        long_job = dict(id=job_id, owner='member:' + self.owner, url='https://www.instagram.com/reel/De2bR-Gti6S/',
+                        platform='Instagram', status='ready', ios_compatible=True, select_quality=True,
+                        mode='video', duration=120, best_source_bytes=4100000, max_height=1920, timings={})
+        with patch.object(app, '_prewarm_active', return_value=True):
+            app._maybe_prewarm(long_job, job_id, directory, info)
+            self.assertNotIn(job_id, app._prewarms)
+        # Instagram Reels without top-level duration/filesize fall back to efg duration_s + tbr.
+        ig_job = dict(long_job, duration=None, best_source_bytes=None)
+        app.jobs[job_id] = ig_job
+        with patch.object(app, '_prewarm_active', return_value=True), \
+             patch.object(app, '_run_prewarm'):
+            app._maybe_prewarm(ig_job, job_id, directory, info)
+            self.assertIn(job_id, app._prewarms)
+            app._prewarms.pop(job_id, None)
+        # Matching max numeric quality adopts prewarm without re-running download.
+        app.jobs[job_id] = dict(long_job, duration=11, quality=1920, _started=time.monotonic())
+        prewarm_dir = directory / '_prewarm'
+        prewarm_dir.mkdir(exist_ok=True)
+        ready_file = prewarm_dir / 'video.mp4'
+        ready_file.write_bytes(b'prepared-h264')
+        done = threading.Event(); done.set()
+        app._prewarms[job_id] = dict(cancel=threading.Event(), done=done, file=ready_file, transcoded=True,
+                                     preferred=None, max_height=1920, transfer_merge=0.2, iphone_prepare=3.1)
+        with patch.object(app, 'run_process', side_effect=AssertionError('Should adopt prewarm')), \
+             patch.object(app, 'prepare_photos', side_effect=AssertionError('Already normalized')), \
+             patch.object(app.subprocess, 'run') as probe:
+            probe.return_value.stdout = '11.0'
+            app.process(job_id, 'download')
+        self.assertEqual(app.jobs[job_id]['status'], 'complete')
+        self.assertTrue(app.jobs[job_id]['timings']['prewarm_hit'])
+        self.assertTrue((directory / 'video.mp4').is_file())
+        self.assertFalse(prewarm_dir.exists())
+        # Lower quality (720p) cancels prewarm and runs the requested lower-res download.
+        cancel_ev = threading.Event()
+        app._prewarms[job_id] = dict(cancel=cancel_ev, done=done, file=ready_file, transcoded=True,
+                                     preferred=None, max_height=1920, transfer_merge=0.2, iphone_prepare=3.1)
+        app.jobs[job_id].update(status='queued', quality=1280, _started=time.monotonic(), timings={})
+        def fake_dl(args, d, *_):
+            (d / 'video.mp4').write_bytes(b'720p')
+            return ''
+        with patch.object(app, 'run_process', side_effect=fake_dl) as dl, \
+             patch.object(app, 'prepare_photos', return_value=False), \
+             patch.object(app.subprocess, 'run') as probe:
+            probe.return_value.stdout = '11.0'
+            app.process(job_id, 'download')
+        self.assertTrue(cancel_ev.is_set())
+        dl.assert_called_once()
+        self.assertNotIn('prewarm_hit', app.jobs[job_id]['timings'])
+
 class CacheTests(unittest.TestCase):
     def setUp(self):
         app.jobs.clear()

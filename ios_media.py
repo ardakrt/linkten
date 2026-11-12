@@ -1,8 +1,63 @@
 """Opt-in iPhone Photos output, preserving the downloaded resolution."""
+import base64
 import json
 import re
 from pathlib import Path
 import subprocess
+from urllib.parse import parse_qs, urlparse
+
+
+def _url_efg(fmt):
+    """Decode Instagram's URL `efg` JSON payload when present."""
+    url = fmt.get('url') or ''
+    if not url:
+        return {}
+    try:
+        encoded = parse_qs(urlparse(url).query).get('efg', ('',))[0]
+        if not encoded:
+            return {}
+        padded = encoded + '=' * (-len(encoded) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode('ascii')).decode('utf-8'))
+        return payload if isinstance(payload, dict) else {}
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
+        return {}
+
+
+def _url_vencode_tag(fmt):
+    """Decode Instagram's URL `efg` vencode_tag metadata when present."""
+    return _url_efg(fmt).get('vencode_tag') or ''
+
+
+def efg_duration(info):
+    """Return fallback video duration in seconds from Instagram `efg` metadata."""
+    for fmt in info.get('formats') or []:
+        value = _url_efg(fmt).get('duration_s')
+        if isinstance(value, (int, float)) and value > 0:
+            return float(value)
+    return None
+
+
+def _instagram_progressive_720(info, target_h):
+    """Return Instagram's progressive 720p H.264+AAC format ID for non-HFR 720p targets."""
+    formats = info.get('formats') or []
+    at_target = [f for f in formats if isinstance(f.get('height'), (int, float))
+                 and int(f['height']) == target_h and f.get('vcodec') not in (None, 'none')]
+    widths = [f for f in at_target if isinstance(f.get('width'), (int, float)) and f['width'] > 0]
+    if not widths or any(min(int(f['width']), int(f['height'])) != 720 for f in widths):
+        return None
+    if any(f.get('dynamic_range', 'SDR') not in ('SDR', None) for f in at_target):
+        return None
+    if any('-hfr' in _url_vencode_tag(f).lower()
+           or (isinstance(f.get('fps'), (int, float)) and f['fps'] > 35)
+           for f in at_target):
+        return None
+    for fmt in formats:
+        if fmt.get('ext') != 'mp4':
+            continue
+        tag = _url_vencode_tag(fmt)
+        if tag.startswith('xpv_progressive.INSTAGRAM.') and re.search(r'(?:^|\.)720(?:\.|$)', tag):
+            return _join_format_ids([fmt.get('format_id')])
+    return None
 
 
 def _is_h264(fmt):
@@ -48,6 +103,8 @@ def native_format(info):
         return None
     dimensions = ('width', 'height', 'fps')
     if not all(isinstance(video.get(k), (int, float)) and video[k] > 0 for k in dimensions):
+        if isinstance(video.get('width'), (int, float)) and isinstance(video.get('height'), (int, float)) and video['width'] > 0 and video['height'] > 0:
+            return _instagram_progressive_720(info, int(video['height']))
         return None
 
     def same_video_geometry(fmt):
@@ -64,7 +121,7 @@ def native_format(info):
     if len(audios) == 1:
         alternatives = [f for f in formats if same_video_geometry(f) and f.get('acodec') == 'none']
         if not alternatives:
-            return None
+            return _instagram_progressive_720(info, int(video['height']))
         ids = [alternatives[-1].get('format_id'), audios[0].get('format_id')]
     else:
         muxed = [f for f in formats if same_video_geometry(f) and _is_aac(f)]
@@ -74,7 +131,7 @@ def native_format(info):
             alt_videos = [f for f in formats if same_video_geometry(f) and f.get('acodec') == 'none']
             alt_audios = [f for f in formats if f.get('vcodec') == 'none' and _is_aac(f) and f.get('ext') == 'm4a']
             if not alt_videos or not alt_audios:
-                return None
+                return _instagram_progressive_720(info, int(video['height']))
             ids = [alt_videos[-1].get('format_id'), alt_audios[-1].get('format_id')]
     return _join_format_ids(ids)
 
@@ -99,7 +156,7 @@ def native_format_for_height(info, max_height):
     muxed = [f for f in matching if _is_aac(f)]
     if muxed:
         return _join_format_ids([muxed[-1].get('format_id')])
-    return None
+    return _instagram_progressive_720(info, target_h)
 
 
 def inspect_streams(file, tools):
@@ -163,10 +220,10 @@ def prepare_photos(file, tools, run, platform=None):
         else:
             odd_dims = (video.get('width') or 0) % 2 != 0 or (video.get('height') or 0) % 2 != 0
             vf = ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2'] if odd_dims else []
-            # Skip B-frames and lookahead analysis to match ultrafast latency on 2 ARM cores
-            # while keeping CABAC, deblocking, AQ, and MB-tree so files stay ~3x smaller.
-            video_options = [*vf, '-c:v', 'libx264', '-preset', 'superfast', '-crf', '23',
-                             '-bf', '0', '-weightp', '0', '-sc_threshold', '0',
+            # Start from ultrafast (zero B-frames/lookahead, diamond ME) and restore CABAC +
+            # deblocking for ~20% faster 2-core ARM encodes at >=0.98 SSIM and compact size.
+            video_options = [*vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+                             '-coder', '1', '-deblock', '0:0',
                              *_rate_cap_options(video, file),
                              '-pix_fmt', 'yuv420p', '-threads', '0']
         audio = [s for s in streams if s.get('codec_type') == 'audio']
