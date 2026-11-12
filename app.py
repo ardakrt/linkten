@@ -25,7 +25,7 @@ from media import estimate_sizes, extension, output_options, shortcut_quality_la
 from download_settings import settings as download_settings
 from job_state import JobState, JobQueue
 from progress_info import update_progress
-from ios_media import native_format, native_format_for_height, prepare_photos
+from ios_media import efg_duration, native_format, native_format_for_height, prepare_photos
 from instagram_photos import photo_entries, prepare_images
 from shortcut_details import best_source_size
 from download_errors import DownloadError, TransientError, classify_download_error
@@ -76,6 +76,9 @@ lock = threading.RLock()
 state = JobState(DATA / 'jobs.sqlite3')
 work = JobQueue(jobs, state)
 ACTIVE = ('queued', 'inspecting', 'downloading', 'cancelling')
+_prewarms = {}
+PREWARM_MAX_SECONDS = 60
+PREWARM_MAX_BYTES = 25 * 1024 * 1024
 
 class Cancelled(Exception):
     pass
@@ -387,6 +390,7 @@ def invalidate_member_jobs(member_id, delete=False):
         if job['owner']!='member:'+member_id:continue
         job['cancel_requested']=True
         if delete:job['_purge']=True
+        cancel_prewarm(key)
         running=job['status'] in ACTIVE and key not in pending
         if key in pending:work.discard(key)
         job.update(status='cancelling' if running else 'cancelled',_action=None)
@@ -431,10 +435,12 @@ def _cleanup_process(proc, persistent, primary_persistent, returncode, retire):
     _kill_proc(proc, close_pipes=False)
 
 
-def run_process(args, directory, timeout, job_id):
+def _run_managed_process(args, directory, timeout, job_id, *, cancel_check=None, track_progress=True):
+    """Run an extractor or ffmpeg child with cancellation, size caps, and optional progress updates."""
     logfile = directory / 'process.log'
     persistent = bool(YTDLP_WORKER_PYTHON) and args[0] == YTDLP
     primary_persistent = persistent and extractor_lock.acquire(blocking=False)
+    poll_wait = 0.05 if cancel_check else 0.1
     with logfile.open('wb') as out:
         try:
             proc = _spawn_process(args, directory, logfile, out, persistent, primary_persistent)
@@ -447,12 +453,13 @@ def run_process(args, directory, timeout, job_id):
             last_log_size = -1
             try:
                 while True:
-                    if jobs[job_id].get('cancel_requested'):
+                    job = jobs.get(job_id)
+                    if not job or job.get('cancel_requested') or (cancel_check and cancel_check()):
                         raise Cancelled()
                     if time.monotonic() >= security_check:
-                        check_job_access(jobs[job_id])
+                        check_job_access(job)
                         with lock:
-                            if owner_bytes(jobs[job_id]['owner']) > MEMBER_DISK_BYTES:
+                            if owner_bytes(job['owner']) > MEMBER_DISK_BYTES:
                                 raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
                         if directory.name == 'preview' and sum(p.stat().st_size for p in directory.glob('*') if p.is_file()) > 10 * 1024 * 1024:
                             raise ValueError('Ses örneği için kaynak dosya çok büyük.')
@@ -480,22 +487,22 @@ def run_process(args, directory, timeout, job_id):
                             raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
                         disk_check = now + 0.5
                     log_size = logfile.stat().st_size if now >= progress_check else last_log_size
-                    if jobs[job_id]['status'] == 'downloading' and now >= progress_check and log_size != last_log_size:
+                    if track_progress and job['status'] == 'downloading' and now >= progress_check and log_size != last_log_size:
                         with logfile.open('rb') as stream:
                             stream.seek(max(0, log_size - 3000))
                             tail = stream.read().decode('utf-8', 'replace')
                         with lock:
-                            update_progress(jobs[job_id], tail)
+                            update_progress(job, tail)
                     if now >= progress_check:
                         last_log_size = log_size
                         progress_check = now + 0.3
                     if persistent:
                         try:
-                            select.select([proc.stdout], [], [], 0.1)
+                            select.select([proc.stdout], [], [], poll_wait)
                         except (OSError, ValueError, TypeError):
-                            time.sleep(0.1)
+                            time.sleep(poll_wait)
                     else:
-                        time.sleep(0.1)
+                        time.sleep(poll_wait)
             finally:
                 _cleanup_process(proc, persistent, primary_persistent, returncode, retire)
         finally:
@@ -508,12 +515,16 @@ def run_process(args, directory, timeout, job_id):
         details = next((line for line in reversed(text.splitlines()) if 'ERROR:' in line), 'Downloader failed')
         app.logger.warning('Downloader: %s', re.sub(r'https?://\S+', '[URL]', details)[:600])
         error = classify_download_error('\n'.join(line for line in text.splitlines() if 'ERROR:' in line or line.startswith('AKIS_ERROR ')) or text[-4000:])
-        if '[youtube]' in text.lower() and error.code in ('platform_blocked', 'login_required', 'rate_limit'):
+        if track_progress and '[youtube]' in text.lower() and error.code in ('platform_blocked', 'login_required', 'rate_limit'):
             if '--load-info-json' not in args and rotate_youtube_proxy(directory, job_id):
                 jobs[job_id]['timings']['warp_rotations'] = jobs[job_id]['timings'].get('warp_rotations', 0) + 1
                 raise TransientError(str(error), error.code)
         raise error
     return text
+
+
+def run_process(args, directory, timeout, job_id):
+    return _run_managed_process(args, directory, timeout, job_id)
 
 
 def _grant_nginx_access(directory, *files):
@@ -666,6 +677,159 @@ def _process_inspect(job, job_id, directory, phase_start):
             job['status'] = 'downloading'
     if job['auto_prepare']:
         process(job_id, 'download')
+    else:
+        _maybe_prewarm(job, job_id, directory, info)
+
+
+def _prewarm_active():
+    """Start speculative preparation only when background worker threads are running."""
+    return worker_thread.is_alive()
+
+
+def cancel_prewarm(job_id, wait=False):
+    """Signal any speculative pre-preparation for job_id to abort."""
+    with lock:
+        entry = _prewarms.pop(job_id, None)
+    if entry:
+        entry['cancel'].set()
+        if wait:
+            entry['done'].wait(timeout=2.0)
+
+
+def _prewarm_matches(job, entry, source_info):
+    if not (job.get('ios_compatible') and job.get('mode', 'video') == 'video'):
+        return False
+    if job.get('clip_start') is not None or job.get('clip_end') is not None:
+        return False
+    height = job.get('quality')
+    if height == 'best':
+        return True
+    if not (isinstance(height, int) and entry.get('max_height') and height == entry['max_height']):
+        return False
+    return (native_format_for_height(source_info, height) or '') == (entry.get('preferred') or '')
+
+
+def _run_prewarm(job_id, directory, entry):
+    """Speculatively transfer and normalize best quality into an isolated folder during menu selection."""
+    prewarm_dir = directory / '_prewarm'
+
+    def cancelled():
+        current = jobs.get(job_id)
+        return entry['cancel'].is_set() or not current or bool(current.get('cancel_requested'))
+
+    try:
+        if cancelled():
+            return
+        prewarm_dir.mkdir(exist_ok=True)
+        started = time.monotonic()
+        args = command(entry['url'])
+        options = output_options(prewarm_dir, 'best', 'video', DOWNLOAD_RATE, entry['platform'])
+        if entry['preferred']:
+            options[options.index('-f') + 1] = entry['preferred'] + '/bv*+ba/b'
+        source = ['--load-info-json', str(directory / 'source.info.json')]
+        _run_managed_process(
+            args[:-2] + options + source, prewarm_dir, 120, job_id,
+            cancel_check=cancelled, track_progress=False,
+        )
+        entry['transfer_merge'] = round(time.monotonic() - started, 3)
+        target = prewarm_dir / 'video.mp4'
+        if not target.is_file() or not target.stat().st_size or cancelled():
+            raise Cancelled()
+        prep_started = time.monotonic()
+        entry['transcoded'] = prepare_photos(
+            target,
+            FFMPEG,
+            lambda cmd: _run_managed_process(
+                cmd, prewarm_dir, 180, job_id,
+                cancel_check=cancelled, track_progress=False,
+            ),
+            platform=entry['platform'],
+        )
+        entry['iphone_prepare'] = round(time.monotonic() - prep_started, 3)
+        if target.is_file() and target.stat().st_size and not cancelled():
+            entry['file'] = target
+    except Exception:
+        entry['file'] = None
+    finally:
+        if cancelled() or entry['file'] is None:
+            shutil.rmtree(prewarm_dir, ignore_errors=True)
+            if job_id not in jobs:
+                shutil.rmtree(directory, ignore_errors=True)
+        entry['done'].set()
+
+
+def _maybe_prewarm(job, job_id, directory, source_info):
+    """Overlap short iOS Shortcut best-quality preparation with user quality menu selection."""
+    if not _prewarm_active() or os.environ.get('AKIS_PREWARM', '1') != '1':
+        return
+    if not (job.get('ios_compatible') and job.get('select_quality')
+            and job.get('mode', 'video') == 'video' and job.get('media_type', 'video') == 'video'):
+        return
+    duration = job.get('duration') or efg_duration(source_info) or 0
+    preferred = native_format(source_info)
+    if preferred:
+        by_id = {str(f.get('format_id')): f for f in source_info.get('formats', [])}
+        selected = [by_id.get(identifier, {}) for identifier in preferred.split('+')]
+    else:
+        selected = source_info.get('requested_formats') or [source_info]
+    if sum(f.get('filesize') or 0 for f in selected) > MAX_BYTES:
+        return
+    known_bytes = sum(f.get('filesize') or f.get('filesize_approx') or 0 for f in selected)
+    est_bytes = int(sum((f.get('tbr') or 0) * 125 for f in selected) * duration)
+    best_bytes = job.get('best_source_bytes') or known_bytes or est_bytes
+    if not (0 < duration <= PREWARM_MAX_SECONDS and 0 < best_bytes <= PREWARM_MAX_BYTES):
+        return
+    entry = dict(
+        cancel=threading.Event(),
+        done=threading.Event(),
+        file=None,
+        transcoded=False,
+        preferred=preferred,
+        max_height=job.get('max_height'),
+        url=job['url'],
+        platform=job.get('platform'),
+        transfer_merge=0.0,
+        iphone_prepare=0.0,
+    )
+    with lock:
+        if job.get('status') != 'ready' or job.get('cancel_requested'):
+            return
+        if work.qsize() > 0 or any(not existing['done'].is_set() for existing in _prewarms.values()):
+            return
+        _prewarms[job_id] = entry
+    threading.Thread(target=_run_prewarm, args=(job_id, directory, entry), daemon=True).start()
+
+
+def _try_adopt_prewarm(job, job_id, directory):
+    """Attach to a matching pre-warm result or abort a mismatched prewarm cleanly."""
+    with lock:
+        entry = _prewarms.pop(job_id, None)
+    if not entry:
+        return False
+    metadata = directory / 'source.info.json'
+    source_info = json.loads(metadata.read_text(encoding='utf-8')) if metadata.is_file() else {}
+    if not _prewarm_matches(job, entry, source_info):
+        entry['cancel'].set()
+        entry['done'].wait(timeout=2.0)
+        shutil.rmtree(directory / '_prewarm', ignore_errors=True)
+        return False
+    while not entry['done'].wait(0.1):
+        check_job_access(job)
+        if entry['transfer_merge'] and job.get('phase') != 'iphone':
+            with lock:
+                job.update(phase='iphone', progress=98, speed=None, eta=None)
+    check_job_access(job)
+    prewarm_file = entry.get('file')
+    if prewarm_file and prewarm_file.is_file() and prewarm_file.stat().st_size > 0:
+        prewarm_file.replace(directory / ('video.' + extension(job)))
+        shutil.rmtree(directory / '_prewarm', ignore_errors=True)
+        job['timings']['transfer_merge'] = entry['transfer_merge']
+        job['timings']['iphone_prepare'] = entry['iphone_prepare']
+        job['timings']['prewarm_hit'] = True
+        job['iphone_transcoded'] = entry['transcoded']
+        return True
+    shutil.rmtree(directory / '_prewarm', ignore_errors=True)
+    return False
 
 
 def _process_download(job, job_id, directory, phase_start):
@@ -674,6 +838,7 @@ def _process_download(job, job_id, directory, phase_start):
         state.save(job)
         cached_output = reuse_output(job, jobs, DATA, job_expired, extension, TTL)
         if cached_output:
+            cancel_prewarm(job_id)
             check_job_access(job)
             job['timings'].update(output_cache_hit=True, total=round(time.monotonic() - job['_started'], 3))
             job.update(status='complete', phase='complete', progress=100, updated=time.time(), **cached_output)
@@ -681,52 +846,54 @@ def _process_download(job, job_id, directory, phase_start):
             state.save(job)
             accounts.finish_job(job_id, 'complete', job)
             return
-    height = job['quality']
-    args = command(job['url'])
-    options = output_options(directory, height, job.get('mode', 'video'), DOWNLOAD_RATE, job.get('platform'))
-    metadata = directory / 'source.info.json'
-    reuse = metadata.is_file() and time.time() - metadata.stat().st_mtime < 300
-    if job.get('ios_compatible') and height == 'best' and reuse:
-        source_info = json.loads(metadata.read_text(encoding='utf-8'))
-        preferred = native_format(source_info)
-        if preferred:
-            options[options.index('-f') + 1] = preferred + '/bv*+ba/b'
-        selected = source_info.get('requested_formats') or [source_info]
-        if preferred:
-            by_id = {str(f.get('format_id')): f for f in source_info.get('formats', [])}
-            selected = [by_id.get(identifier, {}) for identifier in preferred.split('+')]
-        known_bytes = sum(f.get('filesize') or 0 for f in selected)
-        if known_bytes > MAX_BYTES:
-            raise SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
-    elif job.get('ios_compatible') and isinstance(height, int) and job.get('mode', 'video') == 'video' and reuse:
-        # Same resolution in H264 avoids a CPU-bound libx264 transcode on 2 ARM cores.
-        preferred = native_format_for_height(json.loads(metadata.read_text(encoding='utf-8')), height)
-        if preferred:
-            options[options.index('-f') + 1] = preferred + '/' + options[options.index('-f') + 1]
-    source = ['--load-info-json', str(metadata)] if reuse else args[-2:]
-    try:
-        run_process(args[:-2] + options + source, directory, 900, job_id)
-    except ValueError:
-        # Signed URLs may expire or be invalidated by the platform. Refresh once.
-        log = (directory / 'process.log').read_text(errors='replace')
-        if not reuse or not any(marker in log for marker in ('HTTP Error 403', 'HTTP Error 410', 'HTTP Error 404')):
-            raise
-        job['timings']['refreshed_source'] = True
-        # A refreshed extraction can change IDs and available resolutions.
-        options = output_options(directory, height, job.get('mode', 'video'), DOWNLOAD_RATE, job.get('platform'))
-        run_process(args[:-2] + options + args[-2:], directory, 900, job_id)
-    job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
+    adopted = _try_adopt_prewarm(job, job_id, directory)
     file = directory / ('video.' + extension(job))
-    if not file.exists() or file.stat().st_size == 0:
-        download_log = (directory / 'process.log').read_text(errors='replace')
-        if any(message in download_log.lower() for message in ('larger than max-filesize', 'larger than the max-filesize')):
-            raise SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
-        raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
+    if not adopted:
+        height = job['quality']
+        args = command(job['url'])
+        options = output_options(directory, height, job.get('mode', 'video'), DOWNLOAD_RATE, job.get('platform'))
+        metadata = directory / 'source.info.json'
+        reuse = metadata.is_file() and time.time() - metadata.stat().st_mtime < 300
+        if job.get('ios_compatible') and height == 'best' and reuse:
+            source_info = json.loads(metadata.read_text(encoding='utf-8'))
+            preferred = native_format(source_info)
+            if preferred:
+                options[options.index('-f') + 1] = preferred + '/bv*+ba/b'
+            selected = source_info.get('requested_formats') or [source_info]
+            if preferred:
+                by_id = {str(f.get('format_id')): f for f in source_info.get('formats', [])}
+                selected = [by_id.get(identifier, {}) for identifier in preferred.split('+')]
+            known_bytes = sum(f.get('filesize') or 0 for f in selected)
+            if known_bytes > MAX_BYTES:
+                raise SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
+        elif job.get('ios_compatible') and isinstance(height, int) and job.get('mode', 'video') == 'video' and reuse:
+            # Same resolution in H264 avoids a CPU-bound libx264 transcode on 2 ARM cores.
+            preferred = native_format_for_height(json.loads(metadata.read_text(encoding='utf-8')), height)
+            if preferred:
+                options[options.index('-f') + 1] = preferred + '/' + options[options.index('-f') + 1]
+        source = ['--load-info-json', str(metadata)] if reuse else args[-2:]
+        try:
+            run_process(args[:-2] + options + source, directory, 900, job_id)
+        except ValueError:
+            # Signed URLs may expire or be invalidated by the platform. Refresh once.
+            log = (directory / 'process.log').read_text(errors='replace')
+            if not reuse or not any(marker in log for marker in ('HTTP Error 403', 'HTTP Error 410', 'HTTP Error 404')):
+                raise
+            job['timings']['refreshed_source'] = True
+            # A refreshed extraction can change IDs and available resolutions.
+            options = output_options(directory, height, job.get('mode', 'video'), DOWNLOAD_RATE, job.get('platform'))
+            run_process(args[:-2] + options + args[-2:], directory, 900, job_id)
+        job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
+        if not file.exists() or file.stat().st_size == 0:
+            download_log = (directory / 'process.log').read_text(errors='replace')
+            if any(message in download_log.lower() for message in ('larger than max-filesize', 'larger than the max-filesize')):
+                raise SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
+            raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
     if file.stat().st_size > MAX_BYTES:
         raise SizeLimitError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
     if job.get('owner', '').startswith('guest:') and file.stat().st_size > GUEST_DISK_BYTES:
         raise GuestSizeLimit('Bu video misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 2 GB’a kadar indirebilirsin.')
-    if job.get('ios_compatible'):
+    if job.get('ios_compatible') and not adopted:
         with lock:
             job.update(phase='iphone', progress=98, speed=None, eta=None)
             state.save(job)
@@ -851,6 +1018,7 @@ def worker(inspect_only=False):
                         if job.get('cancel_requested'):raise Cancelled()
                         time.sleep(.1)
         except Cancelled:
+            cancel_prewarm(job_id)
             with lock:
                 if job_id in jobs:
                     if jobs[job_id].get('dismiss_requested'):
@@ -896,6 +1064,7 @@ def cleaner():
                         invalidate_member_jobs(member_id,True)
                         continue
                 if job['status'] not in ACTIVE and job_expired(job):
+                    cancel_prewarm(job_id)
                     shutil.rmtree(DATA / job_id, ignore_errors=True)
                     del jobs[job_id]
                     state.delete(job_id)

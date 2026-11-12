@@ -297,6 +297,7 @@ def register_jobs(ctx):
             for key, _action in ctx.work.pending():
                 job = owned_job(key)
                 if job and job['status'] == 'queued':
+                    ctx.cancel_prewarm(key)
                     job.update(status='cancelled', cancel_requested=True, updated=ctx.time.time(), _action=None)
                     ctx.work.discard(key)
                     ctx.state.save(job)
@@ -437,6 +438,7 @@ def register_jobs(ctx):
             if job['status'] in ('complete', 'error', 'cancelled'):
                 return jsonify(error='Bu işlem zaten tamamlandı.'), 409
             job['cancel_requested'] = True
+            ctx.cancel_prewarm(job_id)
             job['status'] = 'cancelling' if job['status'] in ('inspecting', 'downloading', 'cancelling') else 'cancelled'
             job['updated'] = ctx.time.time()
             if job['status'] == 'cancelled':
@@ -459,6 +461,7 @@ def register_jobs(ctx):
                 job['updated'] = ctx.time.time()
                 ctx.state.save(job)
             else:
+                ctx.cancel_prewarm(job_id)
                 ctx.work.discard(job_id)
                 ctx.jobs.pop(job_id, None)
                 ctx.state.delete(job_id)
