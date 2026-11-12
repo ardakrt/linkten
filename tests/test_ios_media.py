@@ -23,7 +23,7 @@ class IOSMediaTests(unittest.TestCase):
         def run(args):
             self.assertIn('libx264',args);self.assertNotIn('-s',args)
             self.assertNotIn('-r',args)
-            self.assertEqual(args[args.index('-crf')+1],'18')
+            self.assertEqual(args[args.index('-crf')+1],'23')
             self.assertEqual(args[args.index('-c:a')+1],'copy')
             self.assertEqual(self.file.read_bytes(),b'original')
             Path(args[-1]).write_bytes(b'converted')
@@ -43,9 +43,13 @@ class IOSMediaTests(unittest.TestCase):
 
     def test_preparation_prioritizes_latency_without_lowering_resolution_or_fps(self):
         def run(args):
-            self.assertEqual(args[args.index('-preset')+1], 'ultrafast')
-            self.assertEqual(args[args.index('-crf')+1], '18')
+            self.assertEqual(args[args.index('-preset')+1], 'superfast')
+            self.assertEqual(args[args.index('-crf')+1], '23')
+            self.assertEqual(args[args.index('-bf')+1], '0')
+            self.assertEqual(args[args.index('-weightp')+1], '0')
+            self.assertEqual(args[args.index('-sc_threshold')+1], '0')
             self.assertEqual(args[args.index('-c:a')+1], 'copy')
+            self.assertNotIn('-maxrate', args)
             self.assertNotIn('-vf', args)
             self.assertNotIn('-s', args)
             self.assertNotIn('-r', args)
@@ -61,16 +65,33 @@ class IOSMediaTests(unittest.TestCase):
             self.assertTrue(prepare_photos(self.file,'/tools',run))
 
     def test_instagram_reduces_transfer_size_without_scaling_or_retiming(self):
+        source=[dict(VP9[0], bit_rate='2772000', duration='8.0'), VP9[1]]
         def run(args):
-            self.assertEqual(args[args.index('-preset')+1],'ultrafast')
-            self.assertEqual(args[args.index('-crf')+1],'18')
-            self.assertEqual(args[args.index('-8x8dct')+1],'1')
-            self.assertEqual(args[args.index('-subq')+1],'1')
+            self.assertEqual(args[args.index('-preset')+1],'superfast')
+            self.assertEqual(args[args.index('-crf')+1],'23')
+            self.assertEqual(args[args.index('-bf')+1],'0')
+            self.assertEqual(args[args.index('-maxrate')+1],'4574k')
+            self.assertEqual(args[args.index('-bufsize')+1],'9148k')
             self.assertEqual(args[args.index('-c:a')+1],'copy')
             for option in ('-vf','-s','-r'):self.assertNotIn(option,args)
             Path(args[-1]).write_bytes(b'converted')
-        with patch('ios_media.inspect_streams',side_effect=[VP9,H264]):
+        with patch('ios_media.inspect_streams',side_effect=[source,H264]):
             self.assertTrue(prepare_photos(self.file,'/tools',run,platform='Instagram'))
+
+    def test_rate_cap_falls_back_to_file_size_and_clamps_bounds(self):
+        low_source=[dict(VP9[0], duration='10.0'), VP9[1]]
+        self.file.write_bytes(b'0' * 100000)
+        seen=[]
+        def run(args):
+            seen.append((args[args.index('-maxrate')+1], args[args.index('-bufsize')+1]))
+            Path(args[-1]).write_bytes(b'converted')
+        with patch('ios_media.inspect_streams',side_effect=[low_source,H264]):
+            self.assertTrue(prepare_photos(self.file,'/tools',run))
+        high_source=[dict(VP9[0], bit_rate='25000000'), VP9[1]]
+        self.file.write_bytes(b'original')
+        with patch('ios_media.inspect_streams',side_effect=[high_source,H264]):
+            self.assertTrue(prepare_photos(self.file,'/tools',run))
+        self.assertEqual(seen,[('2200k','4400k'),('24000k','48000k')])
 
     def test_instagram_compatible_mp4_still_skips_encoding(self):
         with patch('ios_media.inspect_streams',return_value=H264):
