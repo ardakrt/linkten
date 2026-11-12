@@ -205,5 +205,19 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(result.status_code,202)
         self.assertTrue(self.module.jobs[result.json['id']]['include_photos'])
 
+    def test_shortcut_reuses_completed_photo_job_across_ios_flag(self):
+        url='https://www.instagram.com/p/DedvoaAiS7y/';key='f'*32
+        self.module.jobs[key]=dict(id=key,owner='member:'+self.uid,status='complete',updated=time.time(),
+            media_type='image',items=[dict(index=0,kind='image',size=4)],image_count=1,
+            requested_quality='best',mode='video',include_photos=True,ios_compatible=False,
+            _cache_key=self.module.video_key(url,'Instagram'))
+        directory=Path(self.temp.name)/key;directory.mkdir();(directory/'photo-0.jpg').write_bytes(b'jpeg')
+        with patch.object(self.module,'admit_work'),patch.object(self.module.work,'put_nowait') as queued,patch.object(self.module.state,'save'):
+            result=self.post('shortcut/inspect',{'url':url,'include_photos':True,'ios_compatible':True},headers=self.headers)
+        self.assertEqual(result.status_code,202)
+        self.assertEqual(result.json['id'],key)
+        self.assertTrue(result.json.get('cached'))
+        queued.assert_not_called()
+
 
 if __name__=='__main__':unittest.main()

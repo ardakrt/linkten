@@ -107,4 +107,10 @@ class IOSMediaTests(unittest.TestCase):
         self.assertIsNone(native_format_for_height(dict(formats=vp9),1080))
         self.assertIsNone(native_format_for_height(dict(formats=formats),'best'))
 
+    def test_fixed_height_falls_back_to_muxed_h264_aac(self):
+        from ios_media import native_format_for_height
+        formats=[dict(format_id='av1',ext='mp4',height=1080,vcodec='av01.0.08M.08',acodec='opus'),
+                 dict(format_id='h264',ext='mp4',height=1080,vcodec='avc1.640028',acodec='mp4a.40.2')]
+        self.assertEqual(native_format_for_height(dict(formats=formats),1080),'h264')
+
 if __name__=='__main__':unittest.main()

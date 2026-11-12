@@ -45,7 +45,7 @@ def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
             if (previous.get('_cache_key') != key
                     or previous.get('requested_quality') != requested_quality
                     or previous.get('mode', 'video') != mode
-                    or bool(previous.get('ios_compatible')) != ios_compatible
+                    or (previous.get('media_type') != 'image' and bool(previous.get('ios_compatible')) != ios_compatible)
                     or bool(previous.get('include_photos')) != include_photos
                     or previous.get('clip_start') is not None
                     or previous.get('clip_end') is not None

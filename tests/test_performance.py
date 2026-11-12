@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 from job_state import JobQueue, JobState
 from media import extension, output_options, transfer_profile
-from reuse import reuse_metadata, reuse_output
+from reuse import reuse_images, reuse_metadata, reuse_output
+from accounts import Accounts
 
 
 class PerformanceTests(unittest.TestCase):
@@ -105,6 +106,37 @@ class PerformanceTests(unittest.TestCase):
             self.assertEqual(transfer_profile('YouTube'),(16,1))
         with patch.dict(os.environ,DOWNLOAD_YOUTUBE_FRAGMENTS='invalid'):
             self.assertEqual(transfer_profile('YouTube')[0],10)
+
+    def test_reuse_images_hardlinks_verified_jpegs_for_same_owner(self):
+        source_img=dict(id='1'*32,owner='member:a',_cache_key='Instagram:/p/abc',status='complete',
+                        media_type='image',items=[dict(index=0,kind='image',size=5)],image_count=1,
+                        title='Galeri',updated=self.now,_expires_at=self.now+60)
+        target_img=dict(id='2'*32,owner='member:a',_cache_key='Instagram:/p/abc',status='inspecting',
+                        include_photos=True,updated=self.now+1)
+        for job in (source_img,target_img):(self.data/job['id']).mkdir()
+        (self.data/source_img['id']/'photo-0.jpg').write_bytes(b'jpeg!')
+        jobs={source_img['id']:source_img,target_img['id']:target_img}
+        reused=reuse_images(target_img,jobs,self.data,self.expired)
+        self.assertIsNotNone(reused)
+        self.assertEqual(reused['size'],5)
+        self.assertTrue((self.data/target_img['id']/'photo-0.jpg').samefile(self.data/source_img['id']/'photo-0.jpg'))
+        target_img['include_photos']=False
+        self.assertIsNone(reuse_images(target_img,jobs,self.data,self.expired))
+
+    def test_shortcut_auth_cache_hits_and_clears_on_rotation_or_revocation(self):
+        store=Accounts(self.data/'members.sqlite3')
+        uid=store.create('cache@example.invalid','secret-password-123',True)
+        token=store.rotate_shortcut(uid)
+        first=store.authenticate_shortcut(token)
+        self.assertEqual(first['id'],uid)
+        with patch.object(store,'db',side_effect=AssertionError('should serve from cache')):
+            cached=store.authenticate_shortcut(token)
+        self.assertEqual(cached['id'],uid)
+        newer=store.rotate_shortcut(uid)
+        self.assertIsNone(store.authenticate_shortcut(token))
+        self.assertEqual(store.authenticate_shortcut(newer)['id'],uid)
+        store.revoke_shortcut(uid)
+        self.assertIsNone(store.authenticate_shortcut(newer))
 
 
 if __name__ == '__main__':

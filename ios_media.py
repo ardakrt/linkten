@@ -5,40 +5,82 @@ from pathlib import Path
 import subprocess
 
 
-def native_format(info):
-    """Prefer a separate H264 stream only at the selected SDR size and FPS.
+def _is_h264(fmt):
+    return (fmt.get('vcodec') or '').startswith(('h264', 'avc1'))
 
-    Keep the originally selected audio stream. Missing metadata, HDR, muxed
-    alternatives and lower-resolution/FPS variants retain the original choice.
-    IDs are validated before using them in yt-dlp's format expression syntax.
+
+def _is_aac(fmt):
+    return (fmt.get('acodec') or '').startswith(('mp4a', 'aac'))
+
+
+def _fps_matches(candidate_fps, target_fps):
+    return (isinstance(candidate_fps, (int, float))
+            and isinstance(target_fps, (int, float))
+            and abs(float(candidate_fps) - float(target_fps)) <= 0.15)
+
+
+def _join_format_ids(ids):
+    if not ids or not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.:-]+', value) for value in ids):
+        return None
+    return '+'.join(ids)
+
+
+def native_format(info):
+    """Prefer an H264 stream only at the selected SDR size and FPS.
+
+    Keep the originally selected audio stream for split formats, or pick an
+    equivalent SDR H264+AAC muxed/split option for single muxed non-H264 picks.
+    Missing metadata, HDR, and lower-resolution/FPS variants retain the original
+    choice. IDs are validated before using them in yt-dlp's format syntax.
     """
-    selected = info.get('requested_formats') or []
+    selected = info.get('requested_formats') or ([info] if info.get('vcodec') else [])
     videos = [f for f in selected if f.get('vcodec') not in (None, 'none')]
     audios = [f for f in selected if f.get('vcodec') == 'none']
-    if len(videos) != 1 or len(audios) != 1:
+    if len(videos) != 1 or len(audios) > 1:
         return None
     video = videos[0]
-    if (video.get('vcodec') or '').startswith(('h264', 'avc1')):
+    muxed_source = len(audios) == 0 and video.get('acodec') not in (None, 'none')
+    if len(audios) == 0 and not muxed_source:
+        return None
+    if _is_h264(video):
         return None
     if video.get('dynamic_range') != 'SDR':
         return None
     dimensions = ('width', 'height', 'fps')
     if not all(isinstance(video.get(k), (int, float)) and video[k] > 0 for k in dimensions):
         return None
-    alternatives = [f for f in info.get('formats', [])
-        if (f.get('vcodec') or '').startswith(('h264', 'avc1')) and f.get('acodec') == 'none'
-        and f.get('ext') == 'mp4' and f.get('dynamic_range') == 'SDR'
-        and all(f.get(k) == video[k] for k in dimensions)]
-    if not alternatives:
-        return None
-    ids = [alternatives[-1].get('format_id'), audios[0].get('format_id')]
-    if not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.:-]+', value) for value in ids):
-        return None
-    return '+'.join(ids)
+
+    def same_video_geometry(fmt):
+        return (
+            _is_h264(fmt)
+            and fmt.get('ext') == 'mp4'
+            and fmt.get('dynamic_range') == 'SDR'
+            and fmt.get('width') == video['width']
+            and fmt.get('height') == video['height']
+            and _fps_matches(fmt.get('fps'), video['fps'])
+        )
+
+    formats = info.get('formats', [])
+    if len(audios) == 1:
+        alternatives = [f for f in formats if same_video_geometry(f) and f.get('acodec') == 'none']
+        if not alternatives:
+            return None
+        ids = [alternatives[-1].get('format_id'), audios[0].get('format_id')]
+    else:
+        muxed = [f for f in formats if same_video_geometry(f) and _is_aac(f)]
+        if muxed:
+            ids = [muxed[-1].get('format_id')]
+        else:
+            alt_videos = [f for f in formats if same_video_geometry(f) and f.get('acodec') == 'none']
+            alt_audios = [f for f in formats if f.get('vcodec') == 'none' and _is_aac(f) and f.get('ext') == 'm4a']
+            if not alt_videos or not alt_audios:
+                return None
+            ids = [alt_videos[-1].get('format_id'), alt_audios[-1].get('format_id')]
+    return _join_format_ids(ids)
 
 
 def native_format_for_height(info, max_height):
-    """Select an H264+AAC stream pair at <= max_height when it matches the best available resolution."""
+    """Select an H264+AAC split pair or muxed MP4 at <= max_height for the best resolution."""
     if not isinstance(max_height, int):
         return None
     formats = info.get('formats') or []
@@ -47,18 +89,17 @@ def native_format_for_height(info, max_height):
     if not candidates:
         return None
     target_h = max(int(f['height']) for f in candidates)
-    h264 = [f for f in candidates if int(f['height']) == target_h
-            and (f.get('vcodec') or '').startswith(('h264', 'avc1'))
-            and f.get('acodec') == 'none' and f.get('ext') == 'mp4'
-            and f.get('dynamic_range', 'SDR') in ('SDR', None)]
-    audios = [f for f in formats if f.get('vcodec') == 'none'
-              and (f.get('acodec') or '').startswith(('mp4a', 'aac')) and f.get('ext') == 'm4a']
-    if not h264 or not audios:
-        return None
-    ids = [h264[-1].get('format_id'), audios[-1].get('format_id')]
-    if not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.:-]+', value) for value in ids):
-        return None
-    return '+'.join(ids)
+    matching = [f for f in candidates if int(f['height']) == target_h
+                and _is_h264(f) and f.get('ext') == 'mp4'
+                and f.get('dynamic_range', 'SDR') in ('SDR', None)]
+    h264 = [f for f in matching if f.get('acodec') == 'none']
+    audios = [f for f in formats if f.get('vcodec') == 'none' and _is_aac(f) and f.get('ext') == 'm4a']
+    if h264 and audios:
+        return _join_format_ids([h264[-1].get('format_id'), audios[-1].get('format_id')])
+    muxed = [f for f in matching if _is_aac(f)]
+    if muxed:
+        return _join_format_ids([muxed[-1].get('format_id')])
+    return None
 
 
 def inspect_streams(file, tools):

@@ -46,6 +46,7 @@ class Accounts:
         self._lock = threading.RLock()
         self._conn = None
         self._auth_cache = {}
+        self._shortcut_cache = {}
         self._member_cache = {}
         self.dummy = generate_password_hash(secrets.token_urlsafe(32), method='pbkdf2:sha256:1000000')
         with self.db() as db:
@@ -143,8 +144,7 @@ class Accounts:
                         yield self._conn
                 finally:
                     if self._conn.total_changes != before:
-                        self._auth_cache.clear()
-                        self._member_cache.clear()
+                        self._clear_caches()
                 return
             db = sqlite3.connect(self.path, timeout=10)
             db.row_factory = sqlite3.Row
@@ -156,9 +156,13 @@ class Accounts:
                     yield db
             finally:
                 if db.total_changes != before:
-                    self._auth_cache.clear()
-                    self._member_cache.clear()
+                    self._clear_caches()
                 db.close()
+
+    def _clear_caches(self):
+        self._auth_cache.clear()
+        self._shortcut_cache.clear()
+        self._member_cache.clear()
 
     def add_job(self,job_id,member_id,platform):
         with self.db() as db:
@@ -528,15 +532,26 @@ class Accounts:
             db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
 
     def authenticate_shortcut(self, token):
-        if not isinstance(token,str) or not token.startswith('akis_') or len(token)>128:
+        if not isinstance(token, str) or not token.startswith('akis_') or len(token) > 128:
             return None
-        with self.db() as db:
-            row = db.execute('''SELECT m.id,m.email FROM shortcut_keys k JOIN members m ON m.id=k.member_id
-                WHERE k.token_hash=? AND m.approved=1 AND m.video_access=1''', (self.digest(token),)).fetchone()
-            if row:
-                db.execute('UPDATE shortcut_keys SET last_seen=? WHERE member_id=? AND (last_seen IS NULL OR last_seen<?)',
-                           (time.time(),row['id'],time.time()-300))
-        return dict(row,remember=False) if row else None
+        token_hash = self.digest(token)
+        now = time.time()
+        with self._lock:
+            cached = self._shortcut_cache.get(token_hash)
+            if cached is not None and cached[0] <= now < cached[0] + 5.0:
+                return dict(cached[1])
+            with self.db() as db:
+                row = db.execute('''SELECT m.id,m.email FROM shortcut_keys k JOIN members m ON m.id=k.member_id
+                    WHERE k.token_hash=? AND m.approved=1 AND m.video_access=1''', (token_hash,)).fetchone()
+                if row:
+                    db.execute('UPDATE shortcut_keys SET last_seen=? WHERE member_id=? AND (last_seen IS NULL OR last_seen<?)',
+                               (now, row['id'], now - SESSION_ACTIVITY_INTERVAL))
+            if not row:
+                self._shortcut_cache.pop(token_hash, None)
+                return None
+            user = dict(id=row['id'], email=row['email'], remember=False)
+            self._shortcut_cache[token_hash] = (now, user)
+            return dict(user)
 
     def sessions(self, member_id, current_token):
         with self.db() as db:

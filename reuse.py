@@ -1,4 +1,5 @@
 """Reuse only the current member's verified files; never extend source deadlines."""
+import copy
 import os
 import shutil
 import time
@@ -47,5 +48,42 @@ def reuse_output(job, jobs, data, expired, extension, ttl):
             return dict(size=target.stat().st_size,
                         _expires_at=other.get('_expires_at', other['updated'] + ttl))
         except OSError:
+            continue
+    return None
+
+
+def reuse_images(job, jobs, data, expired):
+    """Hardlink verified still-image outputs for the same owner without re-downloading."""
+    if not job.get('include_photos'):
+        return None
+    for other in candidates(job, jobs):
+        if other['status'] != 'complete' or other.get('media_type') != 'image' or expired(other):
+            continue
+        items = other.get('items') or []
+        if not items:
+            continue
+        source_dir = data / other['id']
+        target_dir = data / job['id']
+        linked = []
+        try:
+            for item in items:
+                name = f"photo-{item['index']}.jpg"
+                src = source_dir / name
+                if not src.is_file() or src.stat().st_size <= 0:
+                    raise FileNotFoundError(name)
+                dst = target_dir / name
+                if not dst.exists():
+                    os.link(src, dst)
+                linked.append(dst)
+            return dict(
+                items=copy.deepcopy(items),
+                image_count=len(items),
+                size=sum(item.get('size', 0) for item in items) or sum(p.stat().st_size for p in linked),
+                title=other.get('title') or 'Fotoğraflar',
+                _expires_at=other.get('_expires_at', other['updated'] + 3600),
+            )
+        except OSError:
+            for path in linked:
+                path.unlink(missing_ok=True)
             continue
     return None
