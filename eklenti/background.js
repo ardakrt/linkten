@@ -256,8 +256,24 @@ async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', ta
   return { id: result.id, platform: normalized.platform, url: normalized.url };
 }
 
-function setupContextMenus() {
-  chrome.contextMenus.removeAll(() => {
+let contextMenuSetupRunning = false;
+
+function createContextMenu(properties) {
+  return new Promise((resolve, reject) => {
+    chrome.contextMenus.create(properties, () => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve();
+    });
+  });
+}
+
+async function setupContextMenus() {
+  // Installation and browser startup can arrive before menu setup finishes.
+  if (contextMenuSetupRunning) return;
+  contextMenuSetupRunning = true;
+  try {
+    await chrome.contextMenus.removeAll();
     const patterns = [
       'https://*.youtube.com/*',
       'https://youtu.be/*',
@@ -266,25 +282,29 @@ function setupContextMenus() {
       'https://*.tiktok.com/*',
       'https://*.instagram.com/*'
     ];
-    chrome.contextMenus.create({
+    await createContextMenu({
       id: 'akis-quick-mp4',
       title: 'Akış ile MP4 İndir (Kaynak Kalitesi)',
       contexts: ['page', 'link', 'video'],
       documentUrlPatterns: patterns
     });
-    chrome.contextMenus.create({
+    await createContextMenu({
       id: 'akis-quick-mp3',
       title: 'Akış ile MP3 İndir (320 kbps)',
       contexts: ['page', 'link', 'video'],
       documentUrlPatterns: patterns
     });
-    chrome.contextMenus.create({
+    await createContextMenu({
       id: 'akis-open-panel',
       title: 'Akış Panelinde Aç',
       contexts: ['page', 'link'],
       documentUrlPatterns: patterns
     });
-  });
+  } catch (err) {
+    console.error('Akış menüleri oluşturulamadı:', err.message);
+  } finally {
+    contextMenuSetupRunning = false;
+  }
 }
 
 chrome.runtime.onInstalled.addListener(() => {

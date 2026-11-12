@@ -473,6 +473,8 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
 
 /* One working video; secondary jobs stay in a compact, optional list. */
 #panel{max-width:920px;margin-inline:auto}
+main:has(>#panel:not([hidden])){display:flex;flex-direction:column;padding-block:clamp(24px,5dvh,64px)}
+#panel:not([hidden]){width:100%;margin-block:auto}
 #panel .opening{margin-bottom:24px}
 #panel .opening h1{font-size:clamp(28px,3.5vw,40px);line-height:1.18;letter-spacing:-.035em}
 #panel .opening .intro{margin-top:10px;font-size:13px}
