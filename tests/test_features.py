@@ -174,6 +174,31 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(self.module.jobs[second]['status'],'ready')
             self.assertEqual(self.module.jobs[third]['status'],'complete')
 
+    def test_restart_preserves_complete_image_jobs_and_expires_missing_ones(self):
+        ok_id, ok_job = self.job('complete', 'a')
+        ok_job.update(media_type='image', items=[{'index': 0}, {'index': 1}])
+        ok_dir = self.root / ok_id
+        ok_dir.mkdir()
+        (ok_dir / 'photo-0.jpg').write_bytes(b'jpg0')
+        (ok_dir / 'photo-1.jpg').write_bytes(b'jpg1')
+
+        miss_id, miss_job = self.job('complete', 'b')
+        miss_job.update(media_type='image', items=[{'index': 0}, {'index': 1}])
+        miss_dir = self.root / miss_id
+        miss_dir.mkdir()
+        (miss_dir / 'photo-0.jpg').write_bytes(b'jpg0')
+
+        for job in (ok_job, miss_job):
+            self.module.state.save(job)
+        for key in (ok_id, miss_id):
+            self.module.jobs.pop(key)
+
+        work = JobQueue(self.module.jobs, self.module.state)
+        with patch.object(self.module, 'work', work):
+            self.module.restore_jobs()
+        self.assertEqual(self.module.jobs[ok_id]['status'], 'complete')
+        self.assertEqual(self.module.jobs[miss_id]['status'], 'error')
+
     def test_reorder_preserves_other_members_slots_and_survives_restart(self):
         first,a=self.job('queued','a');second,b=self.job('queued','b');third,c=self.job('queued','c')
         b['owner']='member:'+self.other
