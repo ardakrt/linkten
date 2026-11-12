@@ -16,7 +16,67 @@ window.matchMedia('(max-width:740px)').addEventListener('change',()=>closeAccoun
 let jobId = null, timer = null, inputTimer = null, active = false, generation = 0;
 let jobQuality = null, registering = false, readyForSelection = false;
 let inspectedJob=null,outputMode='video',authVersion=0,addingLinks=false,upgradePending=false;
-let currentJob=null,currentUrl='';
+let currentJob=null,currentUrl='',selectedVideoIndex=1,localDownloadId=null,localCompletedPath=null;
+const LOCAL_FALLBACK_CODES=new Set(['platform_blocked','login_required','rate_limit','region','network','processing_failed','unknown']);
+function canDesktopFallback(job){
+  return Boolean(window.akisDesktop?.isDesktop&&typeof window.akisDesktop.startLocalDownload==='function'&&job?.status==='error'&&(!job.error_code||LOCAL_FALLBACK_CODES.has(job.error_code)));
+}
+function resetLocalDownloadUi(){
+  localCompletedPath=null;
+  if($('desktopCompletedActions'))$('desktopCompletedActions').hidden=true;
+  if($('desktopFallbackButton')){$('desktopFallbackButton').hidden=true;$('desktopFallbackButton').disabled=false;}
+  if($('file'))$('file').hidden=false;
+  if($('previewFile'))$('previewFile').hidden=false;
+}
+function activeEntrySource(job){
+  if(Array.isArray(job?.video_entries)&&job.video_entries.length>1){
+    return job.video_entries.find(item=>item.index===selectedVideoIndex)||job.video_entries[0];
+  }
+  return job;
+}
+function applyEntryMetadata(entry){
+  if(!entry)return;
+  $('title').textContent=entry.title||'Video';
+  $('duration').textContent=duration(entry.duration);
+  if(entry.thumbnail&&/^https:\/\//.test(entry.thumbnail)){
+    if($('thumbnail').getAttribute('src')!==entry.thumbnail)$('thumbnail').src=entry.thumbnail;
+    $('thumbnail').hidden=false;
+  }else{$('thumbnail').hidden=true;}
+  $('audioMode').disabled=entry.audio_available===false;
+  $('formatControls').hidden=entry.audio_available===false;
+  if(entry.audio_available===false&&outputMode==='audio'){
+    outputMode='video';
+    const videoRadio=document.querySelector('input[name=outputType][value=video]');
+    if(videoRadio)videoRadio.checked=true;
+  }
+  renderQualities(entry.qualities||[]);
+}
+function renderVideoEntries(job){
+  const box=$('videoEntries'),tabs=$('videoEntryTabs'),hint=$('videoEntriesHint'),queueAll=$('queueAllVideosButton');
+  if(!box||!tabs)return;
+  const entries=Array.isArray(job?.video_entries)?job.video_entries:[];
+  if(entries.length<=1){box.hidden=true;tabs.replaceChildren();selectedVideoIndex=job?.selected_video||1;return;}
+  if(!entries.some(e=>e.index===selectedVideoIndex))selectedVideoIndex=job.selected_video||entries[0].index||1;
+  box.hidden=false;
+  hint.textContent='Bu gönderide '+entries.length+' video bulundu';
+  if(queueAll){queueAll.hidden=false;queueAll.disabled=active;}
+  tabs.replaceChildren(...entries.map(entry=>{
+    const btn=document.createElement('button');
+    btn.type='button';btn.className='video-entry-tab';btn.setAttribute('role','tab');
+    btn.setAttribute('aria-selected',String(entry.index===selectedVideoIndex));
+    btn.classList.toggle('is-active',entry.index===selectedVideoIndex);
+    const dur=duration(entry.duration);
+    btn.textContent='Video '+entry.index+(dur?' · '+dur:'');
+    btn.addEventListener('click',()=>{
+      if(active||!readyForSelection||selectedVideoIndex===entry.index)return;
+      selectedVideoIndex=entry.index;
+      selectedQuality=null;
+      renderVideoEntries(inspectedJob||job);
+      applyEntryMetadata(entry);
+    });
+    return btn;
+  }));
+}
 // Shared links stay pending through login; no account key is placed in the URL.
 let sharedLinkPending=new URLSearchParams(location.hash.slice(1)).get('url')||'';
 let focusQueuePending=location.hash==='#queue';
@@ -87,7 +147,7 @@ function setActive(value) {
   active=value; $('cancelButton').hidden=!value; $('cancelButton').disabled=!jobId; $('result').setAttribute('aria-busy',String(value)); $('inspectButton').disabled=addingLinks; $('url').disabled=false; $('qualitySettings').disabled=value;
   $('inspectButton').firstChild.textContent='Kaliteleri bul ';
 }
-function reset() { clearFilePreview(); selectedQuality=null; stopAllAudioPreviews();generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false); $('qualitySettings').hidden=true; $('result').hidden=true;$('retryButton').hidden=true;announce(''); }
+function reset() { clearFilePreview(); resetLocalDownloadUi(); selectedQuality=null; selectedVideoIndex=1; stopAllAudioPreviews();generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false); if($('videoEntries'))$('videoEntries').hidden=true; $('qualitySettings').hidden=true; $('result').hidden=true;$('retryButton').hidden=true;announce(''); }
 function showAuth(authenticated) {
   invalidateStatus();
   closeAccountMenu();
@@ -120,6 +180,7 @@ function showAuth(authenticated) {
 function sizeLabel(value){return value?'≈ '+new Intl.NumberFormat('tr-TR',{maximumFractionDigits:1}).format(value/(value<1048576?1024:1048576))+(value<1048576?' KB':' MB'):'Boyut bilinmiyor';}
 function qualityLabel(item){return item.mode==='audio'?'MP3 · '+item.quality+' kbps':item.quality==='best'?'Kaynak kalitesi':item.quality+'p';}
 function renderQualities(values) {
+  const source=activeEntrySource(inspectedJob);
   const heights=[...new Set(values.filter(value=>typeof value==='number'))].sort((a,b)=>b-a);
   const options=outputMode==='audio'?[320,192,128]:['best',...heights];
   $('qualityOptions').replaceChildren(...options.map(height=>{
@@ -127,15 +188,15 @@ function renderQualities(values) {
     const name=document.createElement('strong');name.textContent=outputMode==='audio'?height+' kbps':height==='best'?'Kaynak kalitesi':height+'p';
     button.append(name);
     markFavorite(button,height,outputMode);
-    const bytes=height==='best'?inspectedJob?.best_source_bytes:inspectedJob?.estimates?.[outputMode]?.[String(height)];
+    const bytes=height==='best'?source?.best_source_bytes:source?.estimates?.[outputMode]?.[String(height)];
     if(bytes){const estimate=document.createElement('span');estimate.className='quality-size';estimate.textContent=sizeLabel(bytes);button.append(estimate);}
     else{const estimate=document.createElement('span');estimate.className='quality-size';estimate.textContent='Boyut bilinmiyor';button.append(estimate);}
     button.setAttribute('aria-pressed',String(selectedQuality===height));
     button.addEventListener('click',()=>selectQuality(height));return button;
   }));
-  renderAudioPreview($('qualitySettings'),jobId,inspectedJob,outputMode);
+  renderAudioPreview($('qualitySettings'),jobId,source,outputMode);
 }
-$('formatControls').addEventListener('change',event=>{if(event.target.name==='outputType'){outputMode=event.target.value;selectedQuality=null;renderQualities(inspectedJob.qualities||[]);}});
+$('formatControls').addEventListener('change',event=>{if(event.target.name==='outputType'){outputMode=event.target.value;selectedQuality=null;renderQualities(activeEntrySource(inspectedJob)?.qualities||[]);}});
 async function prepare(quality) {
   if(active||!readyForSelection||!jobId)return;
   const token=generation, selectedId=jobId;
@@ -144,8 +205,10 @@ async function prepare(quality) {
   $('busy').hidden=false; $('statusText').textContent='Video hazırlanıyor…';
   setProgress();
   try {
-    await api('jobs/'+selectedId+'/download',{quality,mode:outputMode,...readDownloadOptions($('mainDownloadOptions'))});
+    const extraVideo=(inspectedJob?.video_entries?.length>1)?{video_index:selectedVideoIndex}:{};
+    await api('jobs/'+selectedId+'/download',{quality,mode:outputMode,...extraVideo,...readDownloadOptions($('mainDownloadOptions'))});
     if(token!==generation)return;
+    if($('videoEntries'))$('videoEntries').hidden=true;
     $('qualitySettings').hidden=true;stopAllAudioPreviews();
     announce('Seçtiğin kalitede video hazırlanıyor.');
     poll(token);
@@ -172,7 +235,7 @@ function authMode(create) {
     $('storyTitle').innerHTML=registering?'Ayrıcalıkları aç.<br><span>Sınırsız indir.</span>':'Bir bağlantı.<br><span>Hepsi sende.</span>';
   }
   if($('storyDesc')){
-    $('storyDesc').innerHTML=registering?'Hesabını oluşturarak ekstra özelliklerin ve sınırların kilidini aç:':'YouTube, X, TikTok ve Instagram.<br>Sevdiğin videolar, tek bir yerde.';
+    $('storyDesc').innerHTML=registering?'Hesabını oluşturarak ekstra özelliklerin ve sınırların kilidini aç:':'YouTube, X, TikTok, Instagram ve Facebook.<br>Sevdiğin videolar, tek bir yerde.';
   }
   if($('storyBenefits')){
     $('storyBenefits').hidden=!registering;
@@ -320,6 +383,13 @@ function supportedLink(value) {
     if(['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(host))return (path==='/watch'&&/^[\w-]{11}$/.test(u.searchParams.get('v')||''))||/^\/(shorts|embed)\/[\w-]{11}$/.test(path);
     if(['x.com','www.x.com','twitter.com','www.twitter.com','mobile.twitter.com'].includes(host))return /^\/(?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/video\/\d+)?$/.test(path);
     if(['instagram.com','www.instagram.com'].includes(host))return /^\/(p|reel|reels|tv)\/[\w-]+$/.test(path);
+    if(['fb.watch','www.fb.watch'].includes(host))return /^\/[A-Za-z0-9._-]+$/.test(path);
+    if(['facebook.com','www.facebook.com','m.facebook.com','web.facebook.com','mbasic.facebook.com'].includes(host)){
+      if(['/watch','/watch/live','/video.php','/video/video.php'].includes(path))return /^[A-Za-z0-9._-]+$/.test(u.searchParams.get('v')||u.searchParams.get('video_id')||'');
+      if(path==='/video/embed')return /^[A-Za-z0-9._-]+$/.test(u.searchParams.get('video_id')||'');
+      if(['/permalink.php','/story.php'].includes(path))return /^[A-Za-z0-9._-]+$/.test(u.searchParams.get('story_fbid')||u.searchParams.get('v')||'');
+      return /^\/(?:(?:reel|reels)\/[A-Za-z0-9._-]+|share\/(?:[rvp]\/)?[A-Za-z0-9._-]+|[^/]+\/videos\/(?:[^/]+\/)?[A-Za-z0-9._-]+|[^/]+\/posts\/[A-Za-z0-9._-]+|groups\/[^/]+\/(?:permalink|posts)\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)?|events\/[A-Za-z0-9._-]+(?:\/posts\/[A-Za-z0-9._-]+)?)$/.test(path);
+    }
     if(['tiktok.com','www.tiktok.com','m.tiktok.com'].includes(host))return /^\/@[\w.-]+\/video\/\d+$|^\/t\/[\w-]+$/.test(path);
     return ['vm.tiktok.com','vt.tiktok.com'].includes(host)&&/^\/[\w-]+$/.test(path);
   }catch{return false;}
@@ -355,9 +425,10 @@ async function start(options={}){
   const url=$('url').value.trim();updateDetectedPlatform(); if(!url)return;
   if(url===currentUrl&&(active||readyForSelection||currentJob?.status==='complete'))return;
   if(jobId){keepMainJob(jobId,currentUrl,currentJob||{status:'inspecting'});}
-  clearFilePreview();selectedQuality=null;currentJob=null;currentUrl=url;
+  clearFilePreview();resetLocalDownloadUi();selectedQuality=null;selectedVideoIndex=1;currentJob=null;currentUrl=url;
   $('fileOptions').open=false;
   $('retryButton').hidden=true;$('transferDetails').textContent='';
+  if($('videoEntries'))$('videoEntries').hidden=true;
   const token=++generation;jobId=null; message(); clearTimeout(timer); setActive(true);
   arrangeQueue();
   jobQuality=null; readyForSelection=false; $('qualitySettings').hidden=true;
@@ -383,6 +454,7 @@ async function poll(token){
     const job=await api('jobs/'+jobId); if(token!==generation||renderVersion!==statusRenderVersion)return;
     currentJob=job;
     $('retryButton').hidden=!['error','cancelled'].includes(job.status);
+    if($('desktopFallbackButton'))$('desktopFallbackButton').hidden=!canDesktopFallback(job);
     $('transferDetails').textContent=transferDetails(job);
     if(job.title){
       $('video').hidden=false; $('title').textContent=job.title; $('platform').textContent=job.platform; $('duration').textContent=duration(job.duration);
@@ -392,21 +464,30 @@ async function poll(token){
       $('chosenQuality').textContent=qualityLabel(job);
     }else{$('chosenQuality').textContent='';}
     if(job.status==='ready'&&!job.auto_prepare){
-      selectedQuality=null;inspectedJob=job;outputMode=preferredMode(job);document.querySelector('input[name=outputType][value='+outputMode+']').checked=true;
+      resetLocalDownloadUi();
+      selectedQuality=null;inspectedJob=job;selectedVideoIndex=job.selected_video||1;
+      outputMode=preferredMode(activeEntrySource(job));document.querySelector('input[name=outputType][value='+outputMode+']').checked=true;
       showMainDownloadOptions(job);
-      $('audioMode').disabled=job.audio_available===false;$('formatControls').hidden=job.audio_available===false;renderQualities(job.qualities||[]);
+      renderVideoEntries(job);
+      applyEntryMetadata(activeEntrySource(job));
       readyForSelection=true; setActive(false); $('busy').hidden=true; $('qualitySettings').hidden=false;
+      if($('queueAllVideosButton'))$('queueAllVideosButton').disabled=false;
       announce('Kaliteler bulundu. Kaliteyi seç; dosya hazır olduğunda indirme düğmesi görünecek.');
       return;
     } else if(job.status==='complete'){
+      resetLocalDownloadUi();
+      if($('videoEntries'))$('videoEntries').hidden=true;
       $('busy').hidden=true; $('completed').hidden=false; setActive(false);
       renderCompletedMedia(job);$('file').href='api/jobs/'+jobId+'/file'; $('size').textContent=(job.size/1024/1024).toFixed(1)+' MB · '+(job.media_type==='image'?job.image_count+' fotoğraf':job.mode==='audio'?'MP3':'MP4'); announce('Video hazır. Dosyayı indirebilirsin.');
       return;
     } else if(job.status==='cancelled'){
+      if($('videoEntries'))$('videoEntries').hidden=true;
       $('busy').hidden=true;setActive(false);$('chosenQuality').textContent='İşlem iptal edildi.';announce('İşlem iptal edildi.');return;
     } else if(job.status==='error'){
+      if($('videoEntries'))$('videoEntries').hidden=true;
       $('busy').hidden=true; setActive(false); if(job.upgrade)upgradePending=true; message(job.error); announce('Video hazırlanamadı.'); return;
     } else {
+      if($('videoEntries'))$('videoEntries').hidden=true;
       $('statusText').textContent=job.status==='cancelling'?'İptal ediliyor…':job.status==='queued'?'Sırada bekliyor…':job.status==='inspecting'?'Video bilgileri alınıyor…':'Video hazırlanıyor…';
       setProgress(job.status==='downloading'?job.progress:null);
     }
@@ -469,12 +550,83 @@ api('session').then(result => {
   message(navigator.onLine ? 'Panele erişilemiyor. Sayfayı yenile.' : 'Giriş yapmak için internet bağlantısı gerekiyor.');
 });
 $('cancelButton').addEventListener('click',async()=>{
+  if(localDownloadId&&window.akisDesktop?.cancelLocalDownload){
+    const activeLocal=localDownloadId;$('cancelButton').disabled=true;
+    try{await window.akisDesktop.cancelLocalDownload(activeLocal);}finally{if(localDownloadId===activeLocal)localDownloadId=null;$('busy').hidden=true;setActive(false);}
+    return;
+  }
   if(!jobId)return;const current=jobId,token=generation;$('cancelButton').disabled=true;
   try{await api('jobs/'+current+'/cancel',{});if(token!==generation)return;clearTimeout(timer);poll(token);}
   catch(e){if(token===generation){message(e.message);$('cancelButton').disabled=false;}}
 });
 $('retryButton').addEventListener('click',async()=>{
-  if(!jobId)return;const token=generation;$('retryButton').disabled=true;
-  try{await api('jobs/'+jobId+'/retry',{});if(token!==generation)return;message();setActive(true);$('retryButton').hidden=true;$('busy').hidden=false;poll(token);}
-  catch(e){if(token===generation)message(e.message);}finally{$('retryButton').disabled=false;}
+  if(!jobId)return;const token=generation;$('retryButton').disabled=true;if($('desktopFallbackButton'))$('desktopFallbackButton').disabled=true;
+  try{await api('jobs/'+jobId+'/retry',{});if(token!==generation)return;message();setActive(true);$('retryButton').hidden=true;if($('desktopFallbackButton'))$('desktopFallbackButton').hidden=true;$('busy').hidden=false;poll(token);}
+  catch(e){if(token===generation)message(e.message);}finally{$('retryButton').disabled=false;if($('desktopFallbackButton'))$('desktopFallbackButton').disabled=false;}
 });
+$('queueAllVideosButton')?.addEventListener('click',async()=>{
+  const entries=inspectedJob?.video_entries;
+  if(!Array.isArray(entries)||entries.length<=1||!currentUrl)return;
+  const remaining=entries.filter(item=>item.index!==selectedVideoIndex);
+  if(!remaining.length)return;
+  const button=$('queueAllVideosButton');button.disabled=true;message();
+  try{
+    const result=await api('batch',{urls:remaining.map(item=>({url:currentUrl,video_index:item.index}))});
+    if(typeof appendBatchItems==='function')appendBatchItems(result.items,'Diğer '+result.items.length+' video indirme listesine eklendi.');
+    if($('downloadList'))$('downloadList').open=true;
+  }catch(e){message(e.message||'Videolar sıraya eklenemedi.');}
+  finally{button.disabled=false;}
+});
+$('desktopFallbackButton')?.addEventListener('click',async()=>{
+  if(!currentUrl||!window.akisDesktop?.startLocalDownload||localDownloadId)return;
+  const token=generation,runId='local-'+Date.now();
+  localDownloadId=runId;localCompletedPath=null;message();
+  $('desktopFallbackButton').disabled=true;$('desktopFallbackButton').hidden=true;$('retryButton').hidden=true;
+  $('completed').hidden=true;$('busy').hidden=false;
+  $('statusText').textContent='Bilgisayarda hazırlanıyor…';
+  $('transferDetails').textContent='Yerel ağdan indiriliyor…';
+  setActive(true);$('cancelButton').disabled=false;setProgress();
+  const stopProgress=typeof window.akisDesktop.onLocalProgress==='function'
+    ?window.akisDesktop.onLocalProgress(data=>{
+      if(!data||data.id!==runId||token!==generation)return;
+      if(data.statusText)$('statusText').textContent=data.statusText;
+      if(data.details!==undefined)$('transferDetails').textContent=data.details;
+      if(typeof data.progress==='number')setProgress(data.progress);
+    }):null;
+  try{
+    const result=await window.akisDesktop.startLocalDownload({
+      id:runId,
+      url:currentUrl,
+      mode:outputMode||currentJob?.mode||'video',
+      quality:jobQuality||currentJob?.quality||'best',
+      videoIndex:selectedVideoIndex||currentJob?.selected_video||1,
+      title:currentJob?.title||'',
+      downloadName:typeof readDownloadOptions==='function'?(readDownloadOptions($('mainDownloadOptions')).download_name||currentJob?.download_name||''):''
+    });
+    if(token!==generation)return;
+    if(!result?.ok)throw new Error(result?.error||'Bilgisayardan yerel indirme tamamlanamadı.');
+    localCompletedPath=result.filePath||'';
+    $('busy').hidden=true;$('completed').hidden=false;setActive(false);
+    $('video').hidden=false;
+    if(!$('title').textContent)$('title').textContent=result.title||'Video';
+    if(!$('platform').textContent&&result.platform)$('platform').textContent=result.platform;
+    $('chosenQuality').textContent=(outputMode==='audio'?'MP3':'MP4')+' · Yerel indirme';
+    $('file').hidden=true;$('previewFile').hidden=true;
+    if($('desktopCompletedActions'))$('desktopCompletedActions').hidden=!localCompletedPath;
+    const mb=result.size?(result.size/1024/1024).toFixed(1)+' MB · ':'';
+    $('size').textContent=mb+'Bilgisayarına kaydedildi.';
+    announce('Video bilgisayarına kaydedildi.');
+  }catch(e){
+    if(token!==generation)return;
+    $('busy').hidden=true;setActive(false);
+    $('retryButton').hidden=!jobId;
+    $('desktopFallbackButton').hidden=!window.akisDesktop?.isDesktop;
+    message(e.message||'Bilgisayardan yerel indirme başarısız oldu.');
+  }finally{
+    if(localDownloadId===runId)localDownloadId=null;
+    $('desktopFallbackButton').disabled=false;
+    stopProgress?.();
+  }
+});
+$('desktopOpenFile')?.addEventListener('click',()=>{if(localCompletedPath)window.akisDesktop?.openLocalFile?.(localCompletedPath);});
+$('desktopShowFolder')?.addEventListener('click',()=>{if(localCompletedPath)window.akisDesktop?.showLocalFolder?.(localCompletedPath);});

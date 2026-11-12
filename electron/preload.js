@@ -1,4 +1,20 @@
-const { ipcRenderer } = require('electron');
+const { ipcRenderer, contextBridge } = require('electron');
+
+const LOCAL_PROGRESS_CHANNEL = 'akis:local-progress';
+
+contextBridge.exposeInMainWorld('akisDesktop', {
+  isDesktop: true,
+  startLocalDownload: (opts) => ipcRenderer.invoke('akis:start-local-download', opts),
+  cancelLocalDownload: (id) => ipcRenderer.invoke('akis:cancel-local-download', id),
+  onLocalProgress: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on(LOCAL_PROGRESS_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(LOCAL_PROGRESS_CHANNEL, handler);
+  },
+  openLocalFile: (filePath) => ipcRenderer.invoke('akis:open-local-file', filePath),
+  showLocalFolder: (filePath) => ipcRenderer.invoke('akis:show-local-folder', filePath)
+});
 
 let updateHost = null;
 let updateShadow = null;

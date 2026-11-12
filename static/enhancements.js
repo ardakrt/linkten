@@ -35,14 +35,15 @@ const platformPaths={
   YouTube:'<rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/>',
   X:'<path d="m4 3 16 18M20 3 4 21M4 3h5l11 18h-5Z"/>',
   Instagram:'<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>',
-  TikTok:'<path d="M14 3v12a4 4 0 1 1-4-4m4-8c0 4 3 6 6 6V6c-2 0-4-1-4-3Z"/>'
+  TikTok:'<path d="M14 3v12a4 4 0 1 1-4-4m4-8c0 4 3 6 6 6V6c-2 0-4-1-4-3Z"/>',
+  Facebook:'<path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3Z"/>'
 };
 function updateDetectedPlatform(){
   const badge=document.getElementById('detectedPlatform'),input=document.getElementById('url');let platform=null;
   try{
     if(supportedLink(input.value.trim())){
       const host=new URL(input.value.trim()).hostname.toLowerCase();
-      platform=host.includes('youtu')?'YouTube':host.includes('instagram')?'Instagram':host.includes('tiktok')?'TikTok':'X';
+      platform=host.includes('youtu')?'YouTube':host.includes('instagram')?'Instagram':host.includes('tiktok')?'TikTok':(host.includes('facebook')||host.includes('fb.watch'))?'Facebook':'X';
     }
   }catch{}
   badge.hidden=!platform;badge.replaceChildren();

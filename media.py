@@ -38,9 +38,30 @@ def estimate_sizes(info,qualities):
             result[str(height)]=round(value) if value else None
     return {'video':result,'audio':{str(rate):round(seconds*rate*1000/8) if seconds else None for rate in AUDIO_RATES}}
 
+def summarize_video_formats(info, select_quality=False):
+    """Extract sorted resolutions, bitrate-aware estimates, audio availability, and thumbnail."""
+    formats = info.get('formats') or []
+    heights = sorted({int(f['height']) for f in formats if f.get('height') and f.get('vcodec') != 'none'})
+    maximum = max(heights) if heights else None
+    qualities = [h for h in (360, 480, 720, 1080, 1440, 2160) if maximum and maximum >= h]
+    if maximum and maximum not in qualities:
+        qualities.append(maximum)
+    if select_quality:
+        qualities = sorted(h for h in heights if 1 <= h <= 8640)
+    return dict(
+        title=info.get('title') or 'Video',
+        duration=info.get('duration'),
+        thumbnail=info.get('thumbnail'),
+        qualities=['best'] + sorted(qualities),
+        max_height=maximum,
+        estimates=estimate_sizes(info, qualities),
+        audio_available=any(f.get('acodec') not in (None, 'none') for f in formats),
+    )
+
+
 def transfer_profile(platform):
     """Bounded, independently tunable profiles; preserve proven defaults until measured."""
-    key={'YouTube':'YOUTUBE','Instagram':'INSTAGRAM','TikTok':'TIKTOK','X':'X'}.get(platform,'DEFAULT')
+    key={'YouTube':'YOUTUBE','Instagram':'INSTAGRAM','TikTok':'TIKTOK','X':'X','Facebook':'FACEBOOK'}.get(platform,'DEFAULT')
     def bounded(name, default, low, high):
         try:return max(low,min(high,int(os.environ.get('DOWNLOAD_'+key+'_'+name,default))))
         except ValueError:return default

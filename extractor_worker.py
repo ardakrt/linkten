@@ -20,6 +20,7 @@ def main():
             return
         request = json.loads(line)
         code = 0
+        force_retire = bool(request.get('ephemeral'))
         with open(request['log'], 'w', encoding='utf-8', buffering=1) as log:
             with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
                 try:
@@ -29,7 +30,9 @@ def main():
                 except Exception:
                     traceback.print_exc()
                     code = 1
-        print(json.dumps({'returncode': code, 'retire': index == MAX_RUNS - 1}), flush=True)
+        print(json.dumps({'returncode': code, 'retire': force_retire or index == MAX_RUNS - 1}), flush=True)
+        if force_retire:
+            return
 
 
 if __name__ == '__main__':

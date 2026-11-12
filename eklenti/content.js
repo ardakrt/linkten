@@ -37,6 +37,39 @@
         const im = path.match(/^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
         return im ? { url: `https://www.instagram.com/${im[1]}/${im[2]}/`, platform: 'Instagram' } : null;
       }
+      if (['fb.watch', 'www.fb.watch'].includes(host)) {
+        const fbw = path.match(/^\/([A-Za-z0-9._-]+)$/);
+        return fbw ? { url: `https://${host}/${fbw[1]}`, platform: 'Facebook' } : null;
+      }
+      if (['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'mbasic.facebook.com'].includes(host)) {
+        if (['/watch', '/watch/live', '/video.php', '/video/video.php'].includes(path)) {
+          const vid = u.searchParams.get('v') || u.searchParams.get('video_id') || '';
+          if (/^[A-Za-z0-9._-]+$/.test(vid)) {
+            const param = u.searchParams.get('v') ? 'v' : 'video_id';
+            return { url: `https://www.facebook.com${path}?${param}=${encodeURIComponent(vid)}`, platform: 'Facebook' };
+          }
+          return null;
+        }
+        if (path === '/video/embed') {
+          const vid = u.searchParams.get('video_id') || '';
+          return /^[A-Za-z0-9._-]+$/.test(vid)
+            ? { url: `https://www.facebook.com/video/embed?video_id=${encodeURIComponent(vid)}`, platform: 'Facebook' }
+            : null;
+        }
+        if (['/permalink.php', '/story.php'].includes(path)) {
+          const story = u.searchParams.get('story_fbid') || u.searchParams.get('v') || '';
+          if (/^[A-Za-z0-9._-]+$/.test(story)) {
+            const p = new URLSearchParams();
+            if (u.searchParams.get('story_fbid')) p.set('story_fbid', story);
+            else p.set('v', story);
+            if (u.searchParams.get('id')) p.set('id', u.searchParams.get('id'));
+            return { url: `https://www.facebook.com${path}?${p.toString()}`, platform: 'Facebook' };
+          }
+          return null;
+        }
+        const fm = path.match(/^\/((?:reel|reels)\/[A-Za-z0-9._-]+|share\/(?:[rvp]\/)?[A-Za-z0-9._-]+|[^/]+\/videos\/(?:[^/]+\/)?[A-Za-z0-9._-]+|[^/]+\/posts\/[A-Za-z0-9._-]+|groups\/[^/]+\/(?:permalink|posts)\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)?|events\/[A-Za-z0-9._-]+(?:\/posts\/[A-Za-z0-9._-]+)?)$/);
+        return fm ? { url: `https://www.facebook.com/${fm[1]}`, platform: 'Facebook' } : null;
+      }
       if (['tiktok.com', 'www.tiktok.com', 'm.tiktok.com'].includes(host)) {
         const tm = path.match(/^(\/@[\w.-]+\/video\/\d+|\/t\/[A-Za-z0-9_-]+)/);
         return tm ? { url: `https://www.tiktok.com${tm[1]}`, platform: 'TikTok' } : null;
@@ -276,7 +309,7 @@
     if (!msg || msg.type !== 'AKIS_JOB_UPDATE') return;
     ensureWidget();
     if (msg.status === 'complete') {
-      showStatus('Dosya indiriliyor ✓', true);
+      showStatus(msg.stage1 ? 'Sekmeden doğrudan indiriliyor ✓' : 'Dosya indiriliyor ✓', true);
     } else if (msg.status === 'error' || msg.status === 'cancelled') {
       showStatus(msg.error || 'İşlem tamamlanamadı', true);
     } else if (msg.status === 'downloading' && typeof msg.progress === 'number') {

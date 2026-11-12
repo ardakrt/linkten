@@ -12,7 +12,21 @@ const {
   session
 } = require('electron');
 const { autoUpdater } = require('electron-updater');
+const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
+const {
+  normalizeVideoUrl,
+  detectPlatform,
+  sanitizeFilename,
+  getDownloadDir,
+  isPathInsideDir,
+  findFfmpeg,
+  ensureYtDlpBinary,
+  buildYtDlpArgs,
+  parseYtDlpLine,
+  killProcessTree
+} = require('./local_fallback');
 
 const APP_URL = 'https://video.ardakaratas.com.tr/indir/';
 
@@ -20,47 +34,20 @@ let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 let manualUpdateCheck = false;
+const activeLocalRuns = new Map();
 
-function normalizeVideoUrl(raw) {
-  if (!raw || typeof raw !== 'string') return null;
+function isTrustedSender(event) {
   try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== 'https:') return null;
-    const host = u.hostname.toLowerCase();
-    const cleanPath = u.pathname.replace(/\/+$/, '');
-
-    if (host === 'youtu.be') {
-      const m = cleanPath.match(/^\/([A-Za-z0-9_-]{11})$/);
-      return m ? `https://youtu.be/${m[1]}` : null;
-    }
-    if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) {
-      const v = u.searchParams.get('v') || '';
-      if (cleanPath === '/watch' && /^[A-Za-z0-9_-]{11}$/.test(v)) {
-        return `https://www.youtube.com/watch?v=${v}`;
-      }
-      const sm = cleanPath.match(/^\/(shorts|embed)\/([A-Za-z0-9_-]{11})$/);
-      return sm ? `https://www.youtube.com/${sm[1]}/${sm[2]}` : null;
-    }
-    if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
-      const xm = cleanPath.match(/^\/((?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/video\/\d+)?)/);
-      return xm ? `https://x.com/${xm[1]}` : null;
-    }
-    if (['instagram.com', 'www.instagram.com'].includes(host)) {
-      const im = cleanPath.match(/^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
-      return im ? `https://www.instagram.com/${im[1]}/${im[2]}/` : null;
-    }
-    if (['tiktok.com', 'www.tiktok.com', 'm.tiktok.com'].includes(host)) {
-      const tm = cleanPath.match(/^(\/@[\w.-]+\/video\/\d+|\/t\/[A-Za-z0-9_-]+)/);
-      return tm ? `https://www.tiktok.com${tm[1]}` : null;
-    }
-    if (['vm.tiktok.com', 'vt.tiktok.com'].includes(host)) {
-      const vm = cleanPath.match(/^\/([A-Za-z0-9_-]+)$/);
-      return vm ? `https://${host}/${vm[1]}` : null;
-    }
-    return null;
+    const senderUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || '';
+    return senderUrl.startsWith('https://video.ardakaratas.com.tr/indir');
   } catch {
-    return null;
+    return false;
   }
+}
+
+function emitLocalProgress(payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('akis:local-progress', payload);
 }
 
 function showAndFocusWindow() {
@@ -416,6 +403,191 @@ ipcMain.handle('akis:get-app-info', () => ({
   platform: process.platform
 }));
 
+ipcMain.handle('akis:start-local-download', async (event, opts = {}) => {
+  if (!isTrustedSender(event)) {
+    return { ok: false, error: 'Yetkisiz istek kaynağı.' };
+  }
+  const runId = String(opts?.id || '').trim();
+  const normalizedUrl = normalizeVideoUrl(opts?.url);
+  if (!runId || !normalizedUrl) {
+    return { ok: false, error: 'Geçerli bir video bağlantısı bulunamadı.' };
+  }
+
+  const runState = { cancelled: false, child: null };
+  activeLocalRuns.set(runId, runState);
+
+  try {
+    const outputDir = getDownloadDir(app.getPath('downloads'));
+    fs.mkdirSync(outputDir, { recursive: true });
+
+    const ytDlpCmd = await ensureYtDlpBinary({
+      userDataDir: app.getPath('userData'),
+      resourcesPath: process.resourcesPath || '',
+      onStatus: (status) => emitLocalProgress({ id: runId, ...status })
+    });
+    if (runState.cancelled) {
+      return { ok: false, cancelled: true, error: 'İndirme iptal edildi.' };
+    }
+
+    const ffmpegLocation = findFfmpeg({
+      userDataDir: app.getPath('userData'),
+      resourcesPath: process.resourcesPath || ''
+    });
+
+    const baseName = opts?.downloadName || opts?.title
+      ? sanitizeFilename(opts.downloadName || opts.title)
+      : '%(title).80B [%(id)s]';
+    const outputTemplate = path.join(outputDir, `${baseName}.%(ext)s`);
+
+    const args = buildYtDlpArgs({
+      url: normalizedUrl,
+      outputTemplate,
+      mode: opts?.mode,
+      quality: opts?.quality,
+      videoIndex: opts?.videoIndex,
+      ffmpegLocation
+    });
+
+    emitLocalProgress({
+      id: runId,
+      statusText: 'Bilgisayardan indiriliyor…',
+      details: 'Yerel ağ üzerinden bağlantı kuruluyor',
+      progress: null
+    });
+
+    return await new Promise((resolve) => {
+      const child = spawn(ytDlpCmd, args, {
+        shell: false,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      runState.child = child;
+      let capturedFile = '';
+      let lastErrLine = '';
+      let stdoutBuf = '';
+      let stderrBuf = '';
+
+      const handleLine = (rawLine, isErr) => {
+        const line = String(rawLine || '').trim();
+        if (!line) return;
+        const parsed = parseYtDlpLine(line);
+        if (parsed?.type === 'file') {
+          capturedFile = parsed.filePath;
+          return;
+        }
+        if (parsed?.type === 'progress') {
+          if (typeof parsed.progress === 'number' && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.setProgressBar(Math.max(0.02, Math.min(1, parsed.progress / 100)));
+          }
+          emitLocalProgress({
+            id: runId,
+            statusText: parsed.statusText,
+            details: parsed.details,
+            progress: parsed.progress
+          });
+          return;
+        }
+        if (isErr && !line.startsWith('WARNING:')) {
+          lastErrLine = line;
+        }
+      };
+
+      const consumeChunk = (buf, chunk, isErr) => {
+        const merged = buf + chunk.toString('utf8');
+        const lines = merged.split(/\r?\n/);
+        const tail = lines.pop() || '';
+        for (const l of lines) handleLine(l, isErr);
+        return tail;
+      };
+
+      child.stdout.on('data', (chunk) => {
+        stdoutBuf = consumeChunk(stdoutBuf, chunk, false);
+      });
+      child.stderr.on('data', (chunk) => {
+        stderrBuf = consumeChunk(stderrBuf, chunk, true);
+      });
+
+      child.on('error', (err) => {
+        resolve({ ok: false, error: err?.message || 'Yerel motor başlatılamadı.' });
+      });
+
+      child.on('close', (code) => {
+        if (stdoutBuf) handleLine(stdoutBuf, false);
+        if (stderrBuf) handleLine(stderrBuf, true);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.setProgressBar(-1);
+        }
+        if (runState.cancelled) {
+          resolve({ ok: false, cancelled: true, error: 'İndirme iptal edildi.' });
+          return;
+        }
+        if (code !== 0 || !capturedFile || !isPathInsideDir(capturedFile, outputDir) || !fs.existsSync(capturedFile)) {
+          resolve({
+            ok: false,
+            error: lastErrLine || 'Bilgisayardan yerel indirme tamamlanamadı.'
+          });
+          return;
+        }
+        const stat = fs.statSync(capturedFile);
+        if (Notification.isSupported()) {
+          const notif = new Notification({
+            title: 'Akış · Yerel indirme tamamlandı',
+            body: path.basename(capturedFile),
+            icon: path.join(__dirname, 'assets', 'icon.png')
+          });
+          notif.on('click', () => shell.showItemInFolder(capturedFile));
+          notif.show();
+        }
+        resolve({
+          ok: true,
+          filePath: capturedFile,
+          title: opts?.title || path.basename(capturedFile, path.extname(capturedFile)),
+          platform: detectPlatform(normalizedUrl),
+          size: stat.size
+        });
+      });
+    });
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Bilgisayardan yerel indirme başarısız oldu.' };
+  } finally {
+    activeLocalRuns.delete(runId);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setProgressBar(-1);
+    }
+  }
+});
+
+ipcMain.handle('akis:cancel-local-download', (event, runId) => {
+  if (!isTrustedSender(event)) return { ok: false };
+  const runState = activeLocalRuns.get(String(runId || '').trim());
+  if (!runState) return { ok: false };
+  runState.cancelled = true;
+  if (runState.child) {
+    killProcessTree(runState.child);
+  }
+  return { ok: true };
+});
+
+ipcMain.handle('akis:open-local-file', async (event, filePath) => {
+  if (!isTrustedSender(event)) return { ok: false };
+  const downloadDir = getDownloadDir(app.getPath('downloads'));
+  if (!isPathInsideDir(filePath, downloadDir) || !fs.existsSync(filePath)) {
+    return { ok: false };
+  }
+  await shell.openPath(path.resolve(filePath));
+  return { ok: true };
+});
+
+ipcMain.handle('akis:show-local-folder', (event, filePath) => {
+  if (!isTrustedSender(event)) return { ok: false };
+  const downloadDir = getDownloadDir(app.getPath('downloads'));
+  if (!isPathInsideDir(filePath, downloadDir) || !fs.existsSync(filePath)) {
+    return { ok: false };
+  }
+  shell.showItemInFolder(path.resolve(filePath));
+  return { ok: true };
+});
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -443,6 +615,11 @@ if (!gotLock) {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  for (const runState of activeLocalRuns.values()) {
+    runState.cancelled = true;
+    if (runState.child) killProcessTree(runState.child);
+  }
+  activeLocalRuns.clear();
   globalShortcut.unregisterAll();
 });
 
