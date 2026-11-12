@@ -104,9 +104,35 @@ def native_format_for_height(info, max_height):
 
 def inspect_streams(file, tools):
     result = subprocess.run([str(Path(tools)/'ffprobe'), '-v', 'error',
-        '-show_entries', 'stream=codec_type,codec_name,pix_fmt,width,height',
+        '-show_entries', 'stream=codec_type,codec_name,pix_fmt,width,height,bit_rate,duration',
         '-of', 'json', str(file)], capture_output=True, text=True, timeout=15, check=True)
     return json.loads(result.stdout)['streams']
+
+
+def _source_kbps(video, file):
+    """Estimate source video bitrate in kbps from probe metadata or file size."""
+    try:
+        bps = float(video.get('bit_rate') or 0)
+    except (TypeError, ValueError):
+        bps = 0
+    if bps > 0:
+        return bps / 1000.0
+    try:
+        duration = float(video.get('duration') or 0)
+        if duration > 0 and file.is_file():
+            return file.stat().st_size * 8.0 / duration / 1000.0
+    except (OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+def _rate_cap_options(video, file):
+    """Bound H.264 peak rate relative to the source so compressed clips do not bloat 5x."""
+    kbps = _source_kbps(video, file)
+    if not kbps:
+        return []
+    cap = min(max(round(kbps * 1.65), 2200), 24000)
+    return ['-maxrate', f'{cap}k', '-bufsize', f'{cap * 2}k']
 
 
 def photos_compatible(streams):
@@ -137,14 +163,12 @@ def prepare_photos(file, tools, run, platform=None):
         else:
             odd_dims = (video.get('width') or 0) % 2 != 0 or (video.get('height') or 0) % 2 != 0
             vf = ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2'] if odd_dims else []
-            # Prioritize preparation latency on the two-core worker. Slower
-            # presets save bytes but make long reels wait before transfer starts.
-            video_options = [*vf, '-c:v', 'libx264', '-preset', 'ultrafast',
-                             '-crf', '18', '-pix_fmt', 'yuv420p', '-threads', '0']
-            if platform == 'Instagram':
-                # Keep the fast encoder, resolution, FPS and CRF. A small motion
-                # search avoids ultrafast's oversized files on noisy reels.
-                video_options += ['-8x8dct', '1', '-subq', '1']
+            # Skip B-frames and lookahead analysis to match ultrafast latency on 2 ARM cores
+            # while keeping CABAC, deblocking, AQ, and MB-tree so files stay ~3x smaller.
+            video_options = [*vf, '-c:v', 'libx264', '-preset', 'superfast', '-crf', '23',
+                             '-bf', '0', '-weightp', '0', '-sc_threshold', '0',
+                             *_rate_cap_options(video, file),
+                             '-pix_fmt', 'yuv420p', '-threads', '0']
         audio = [s for s in streams if s.get('codec_type') == 'audio']
         audio_options = (['-c:a', 'copy'] if all(s.get('codec_name') == 'aac' for s in audio)
                          else ['-c:a', 'aac', '-b:a', '192k'])
