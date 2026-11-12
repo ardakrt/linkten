@@ -45,7 +45,9 @@
         "https://*.tiktok.com/*",
         "https://*.instagram.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -56,5 +58,6 @@
       },
       "description": "Akış indirme penceresini aç"
     }
-  }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoUxhhcgp8C1Dwb0Of9JASpaMIddtIYs7klztv8qqm7D4TodGDZpow1s6TRhQrU88NxkrESHy2F713gXJgGwq3Z+RtYUjSCFyiJ41TLyO719lWuzJmTYQmzT9gLvyLVrbES31hwMUEAJibH24WbUfflhRhl+g5Bij/1o7zIy4BBp4DhoOIoGx8sZZdN6uAi+7x/jWfAeP05/kMEkzIzcipEPXAihMZthrd/KttSux5/wvKhIFtuI/5j4Ml47U/FCE7bDIFHu1a7TUisVJbD598ASek+rgvDPPGyrSnv1yMD3C3L8qIpQ2KcKlf1wGBqrhKNTNL/XEwVpMUn5zVxzmiQIDAQAB"
 }
