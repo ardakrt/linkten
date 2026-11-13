@@ -213,6 +213,119 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(job['status'],'complete')
         self.assertEqual(calls[1][calls[1].index('-f')+1],'bv*+ba/b')
 
+    def test_tiktok_forces_ipv4_and_keeps_anonymous_cookies_only_without_user_cookies(self):
+        tk_url = 'https://vt.tiktok.com/ZSpC2vT9r/'
+        cmd = app.command(tk_url)
+        self.assertIn('--force-ipv4', cmd)
+        self.assertLess(cmd.index('--force-ipv4'), cmd.index('--'))
+        self.assertEqual(cmd[-2:], ['--', tk_url])
+
+        payload = {
+            'title': 'TikTok clip',
+            'duration': 14,
+            'cookies': 'ttwid=anon; tt_chain_token="tok=="; Domain=.tiktok.com',
+            'http_headers': {'Referer': 'https://www.tiktok.com/', 'Cookie': 'session=hdr'},
+            'formats': [{
+                'format_id': 'bytevc1_720p-1', 'height': 1280, 'vcodec': 'h265', 'acodec': 'none',
+                'cookies': 'tt_chain_token="tok=="; Domain=.tiktok.com',
+            }],
+        }
+        pub_id = 'a' * 31 + '1'
+        app.jobs[pub_id] = dict(
+            id=pub_id, owner='member:' + self.owner, url=tk_url, platform='TikTok',
+            status='queued', auto_prepare=False, timings={}, _started=time.monotonic(),
+        )
+        with patch.object(app, 'run_process', return_value=json.dumps(payload)), \
+             patch.object(app, 'prepare_photos', return_value=False):
+            app.process(pub_id, 'inspect')
+        pub_saved = json.loads((app.DATA / pub_id / 'source.info.json').read_text(encoding='utf-8'))
+        self.assertIn('tt_chain_token', pub_saved.get('cookies', ''))
+        self.assertIn('tt_chain_token', pub_saved['formats'][0].get('cookies', ''))
+
+        # Private/ephemeral cookie runs must still strip all cookies from disk metadata.
+        priv_id = 'b' * 31 + '2'
+        app.jobs[priv_id] = dict(
+            id=priv_id, owner='member:' + self.owner, url=tk_url, platform='TikTok',
+            status='queued', auto_prepare=False, _no_reuse=True, timings={}, _started=time.monotonic(),
+        )
+        app.store_ephemeral_cookies(priv_id, '# Netscape HTTP Cookie File\n.tiktok.com\tTRUE\t/\tTRUE\t1999999999\tsid\tsecret\n')
+        try:
+            with patch.object(app, 'run_process', return_value=json.dumps(payload)), \
+                 patch.object(app, 'prepare_photos', return_value=False):
+                app.process(priv_id, 'inspect')
+        finally:
+            app.clear_ephemeral_cookies(priv_id)
+        priv_saved = json.loads((app.DATA / priv_id / 'source.info.json').read_text(encoding='utf-8'))
+        self.assertNotIn('cookies', priv_saved)
+        self.assertNotIn('Cookie', priv_saved.get('http_headers', {}))
+        self.assertNotIn('cookies', priv_saved['formats'][0])
+
+    def test_tiktok_download_retries_transient_403_and_respects_retry_limit(self):
+        tk_url = 'https://vt.tiktok.com/ZSpC2vT9r/'
+        job_id = 'a' * 31 + '3'
+        directory = app.DATA / job_id
+        directory.mkdir(exist_ok=True)
+        (directory / 'source.info.json').write_text(json.dumps({
+            'title': 'TikTok clip', 'duration': 14,
+            'formats': [{'format_id': 'bytevc1_720p-1', 'height': 1280, 'vcodec': 'h265', 'acodec': 'aac'}],
+        }), encoding='utf-8')
+        app.jobs[job_id] = dict(
+            id=job_id, owner='member:' + self.owner, url=tk_url, platform='TikTok',
+            status='queued', quality='best', mode='video', duration=14,
+            timings={}, _started=time.monotonic(),
+        )
+        calls = []
+        part_saw_removed = []
+
+        def fake_dl(args, d, *_):
+            calls.append(args)
+            part = d / 'video.mp4.part'
+            part_saw_removed.append(not part.exists())
+            if len(calls) <= 2:
+                part.write_bytes(b'partial')
+                (d / 'process.log').write_text('ERROR: unable to download video data: HTTP Error 403: Forbidden')
+                raise ValueError('403')
+            (d / 'video.mp4').write_bytes(b'ok')
+            return ''
+
+        with patch.object(app, 'run_process', side_effect=fake_dl), \
+             patch.object(app, 'prepare_photos', return_value=False), \
+             patch.object(app.time, 'sleep'), \
+             patch.object(app.subprocess, 'run') as probe:
+            probe.return_value.stdout = '14.0'
+            app.process(job_id, 'download')
+
+        self.assertEqual(app.jobs[job_id]['status'], 'complete')
+        self.assertEqual(len(calls), 3)
+        self.assertIn('--load-info-json', calls[0])
+        self.assertEqual(calls[1][-1], tk_url)
+        self.assertEqual(calls[2][-1], tk_url)
+        self.assertEqual(part_saw_removed, [True, True, True])
+        self.assertTrue(app.jobs[job_id]['timings']['refreshed_source'])
+
+        # Exhausting all 4 TikTok attempts raises cleanly.
+        fail_id = 'a' * 31 + '4'
+        (app.DATA / fail_id).mkdir(exist_ok=True)
+        app.jobs[fail_id] = dict(
+            id=fail_id, owner='member:' + self.owner, url=tk_url, platform='TikTok',
+            status='queued', quality='best', mode='video', duration=14,
+            timings={}, _started=time.monotonic(),
+        )
+        fail_calls = []
+
+        def always_403(args, d, *_):
+            fail_calls.append(args)
+            (d / 'process.log').write_text('ERROR: unable to download video data: HTTP Error 403: Forbidden')
+            raise ValueError('403')
+
+        with patch.object(app, 'run_process', side_effect=always_403), \
+             patch.object(app, 'prepare_photos', return_value=False), \
+             patch.object(app.time, 'sleep'):
+            with self.assertRaises(ValueError):
+                app.process(fail_id, 'download')
+        self.assertEqual(len(fail_calls), 4)
+
+
     def test_iphone_known_oversized_native_format_fails_before_transfer(self):
         with self.assertRaisesRegex(ValueError,'2 GB'):
             self.execute(ios=True,oversized=True)
