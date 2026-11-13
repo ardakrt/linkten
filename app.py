@@ -403,6 +403,8 @@ def command(url, *, playlist_items='1', cookies_file=None, skip_site_cookies=Fal
     # entry even during a fresh download, without breaking card-only videos.
     if host in ('x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'):
         args = args[:-2] + ['--playlist-items', str(playlist_items)] + args[-2:]
+    if host == 'tiktok.com' or host.endswith('.tiktok.com'):
+        args = args[:-2] + ['--force-ipv4'] + args[-2:]
     if host == 'youtu.be' or host == 'youtube.com' or host.endswith('.youtube.com'):
         if YOUTUBE_PROXY:
             args = args[:-2] + ['--proxy', YOUTUBE_PROXY] + args[-2:]
@@ -840,11 +842,13 @@ def _process_inspect(job, job_id, directory, phase_start):
     with lock:
         job.update(status='inspecting', phase='inspect')
         has_ephemeral = job_id in _ephemeral_cookies
+        no_reuse = has_ephemeral or bool(job.get('_no_reuse'))
         state.save(job)
     source_url = _resolve_job_url(job)
     explicit_x_video = job.get('platform') == 'X' and bool(re.search(r'/video/\d+$', urlsplit(source_url).path.rstrip('/')))
     inspect_playlist = '1:8' if (job.get('platform') == 'X' and not explicit_x_video) else '1'
     args = command(source_url, playlist_items=inspect_playlist, skip_site_cookies=has_ephemeral)
+    strip_cookies = bool(no_reuse or '--cookies' in args)
     photo_mode = job.get('include_photos') and job['platform'] in ('Instagram', 'TikTok', 'X')
     if photo_mode:
         with lock:
@@ -893,7 +897,7 @@ def _process_inspect(job, job_id, directory, phase_start):
             if selected_video > len(entries):
                 raise ValueError(f'Bu gönderide {len(entries)} video bulundu.')
             if len(entries) > 1:
-                entries_clean = [_strip_cookie_secrets(item) for item in entries]
+                entries_clean = [_strip_cookie_secrets(item) for item in entries] if strip_cookies else entries
                 entries_file = directory / 'source-entries.json'
                 entries_file.write_text(json.dumps(entries_clean), encoding='utf-8')
                 entries_file.chmod(0o600)
@@ -928,7 +932,8 @@ def _process_inspect(job, job_id, directory, phase_start):
         raise ValueError('En fazla 30 dakikalık, canlı yayın olmayan bir video seç.')
     # Keep extraction results private to this job and reuse the signed media URLs.
     metadata = directory / 'source.info.json'
-    _strip_cookie_secrets(info)
+    if strip_cookies:
+        _strip_cookie_secrets(info)
     if cached_metadata is None:
         metadata.write_text(json.dumps(info), encoding='utf-8')
     metadata.chmod(0o600)
@@ -1163,18 +1168,30 @@ def _process_download(job, job_id, directory, phase_start):
             preferred = native_format_for_height(json.loads(metadata.read_text(encoding='utf-8')), height)
             if preferred:
                 options[options.index('-f') + 1] = preferred + '/' + options[options.index('-f') + 1]
+        platform = job.get('platform')
+        max_attempts = 4 if platform == 'TikTok' else (2 if reuse else 1)
         source = ['--load-info-json', str(metadata)] if reuse else args[-2:]
-        try:
-            run_process(args[:-2] + options + source, directory, 900, job_id)
-        except ValueError:
-            # Signed URLs may expire or be invalidated by the platform. Refresh once.
-            log = (directory / 'process.log').read_text(errors='replace')
-            if not reuse or not any(marker in log for marker in ('HTTP Error 403', 'HTTP Error 410', 'HTTP Error 404')):
-                raise
-            job['timings']['refreshed_source'] = True
-            # A refreshed extraction can change IDs and available resolutions.
-            options = output_options(directory, height, job.get('mode', 'video'), DOWNLOAD_RATE, job.get('platform'))
-            run_process(args[:-2] + options + args[-2:], directory, 900, job_id)
+        for attempt in range(max_attempts):
+            try:
+                run_process(args[:-2] + options + source, directory, 900, job_id)
+                break
+            except ValueError:
+                # Signed URLs/session tokens may expire or be rejected transiently by CDNs.
+                log = (directory / 'process.log').read_text(errors='replace')
+                http_blocked = any(marker in log for marker in ('HTTP Error 403', 'HTTP Error 410', 'HTTP Error 404'))
+                if attempt + 1 >= max_attempts or not http_blocked:
+                    raise
+                with lock:
+                    check_job_access(job)
+                for pattern in ('*.part', '*.ytdl'):
+                    for stale in directory.glob(pattern):
+                        stale.unlink(missing_ok=True)
+                if platform == 'TikTok':
+                    time.sleep(0.35)
+                job['timings']['refreshed_source'] = True
+                source = args[-2:]
+                # A refreshed extraction can change IDs and available resolutions.
+                options = output_options(directory, height, job.get('mode', 'video'), DOWNLOAD_RATE, platform)
         job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
         if not file.exists() or file.stat().st_size == 0:
             download_log = (directory / 'process.log').read_text(errors='replace')
