@@ -132,9 +132,40 @@ for(const input of document.querySelectorAll('#emailForm input[type="password"],
   toggle.addEventListener('click',()=>{const visible=input.type==='password';input.type=visible?'text':'password';toggle.textContent=visible?'Gizle':'Göster';toggle.setAttribute('aria-pressed',String(visible));});wrapper.append(toggle);
 }
 
+function setShortcutTokenVisible(visible){
+  const input=$('shortcutToken'),reveal=$('shortcutReveal');
+  if(!input)return;
+  input.type=visible?'text':'password';
+  if(reveal){
+    reveal.textContent=visible?'Gizle':'Göster';
+    reveal.setAttribute('aria-pressed',String(Boolean(visible)));
+  }
+}
+function syncShortcutSecret(token=''){
+  const value=token||'';
+  setShortcutTokenVisible(false);
+  $('shortcutToken').value=value;
+  $('shortcutCopy').disabled=!value;
+  if($('shortcutReveal'))$('shortcutReveal').disabled=!value;
+  $('shortcutSecret').hidden=!value;
+}
+async function copyInputText(input){
+  const value=input.value;if(!value)return false;
+  if(navigator.clipboard?.writeText){
+    try{await navigator.clipboard.writeText(value);return true;}catch{}
+  }
+  const wasHidden=input.type==='password';
+  if(wasHidden)setShortcutTokenVisible(true);
+  input.focus();input.select();
+  if(typeof input.setSelectionRange==='function')input.setSelectionRange(0,value.length);
+  let copied=false;
+  try{copied=Boolean(document.execCommand&&document.execCommand('copy'));}catch{}
+  if(copied&&wasHidden)setShortcutTokenVisible(false);
+  return copied;
+}
 function clearShortcut(){
   $('shortcutConfirm').hidden=true;
-  $('shortcutToken').value='';$('shortcutSecret').hidden=true;
+  syncShortcutSecret('');
   $('shortcutStatus').textContent='';$('shortcutNotice').textContent='';
   $('shortcutCreate').disabled=true;$('shortcutRevoke').hidden=true;
 }
@@ -162,19 +193,29 @@ $('shortcutConfirmAction').addEventListener('click',()=>{const action=shortcutAc
 async function performShortcutAction(action){
     const version=profileVersion,auth=authVersion;
     $('shortcutCreate').disabled=true;$('shortcutRevoke').disabled=true;
-    $('shortcutToken').value='';$('shortcutSecret').hidden=true;$('shortcutNotice').textContent='İşleniyor…';
+    syncShortcutSecret('');$('shortcutNotice').textContent='İşleniyor…';
     try{
       const data=await api('shortcut-key',{action});if(version!==profileVersion||auth!==authVersion)return;
       renderShortcut(data);
-      if(data.token){$('shortcutToken').value=data.token;$('shortcutSecret').hidden=false;}
+      if(data.token)syncShortcutSecret(data.token);
       $('shortcutNotice').textContent=action==='create'?'Anahtar yalnızca bu kez gösterilir. Önceki anahtar varsa iptal edildi.':'Kestirmenin erişimi kapatıldı.';
     }catch(error){if(version===profileVersion&&auth===authVersion)$('shortcutNotice').textContent=error.message;}
     finally{if(version===profileVersion&&auth===authVersion){$('shortcutCreate').disabled=false;$('shortcutRevoke').disabled=false;}}
 }
+$('shortcutReveal')?.addEventListener('click',()=>{
+  const input=$('shortcutToken');
+  if(!input||!input.value)return;
+  setShortcutTokenVisible(input.type==='password');
+  input.focus();
+});
 $('shortcutCopy').addEventListener('click',async()=>{
-  if(!$('shortcutToken').value)return;
-  try{await navigator.clipboard.writeText($('shortcutToken').value);$('shortcutNotice').textContent='Anahtar kopyalandı. Yalnızca kendi kestirmene ekle.';}
-  catch{ $('shortcutNotice').textContent='Kopyalanamadı. Anahtarı alandan seçip kopyala.';$('shortcutToken').focus();$('shortcutToken').select();}
+  const input=$('shortcutToken');
+  if(!input.value)return;
+  if(await copyInputText(input)){
+    $('shortcutNotice').textContent='Anahtar kopyalandı. Yalnızca kendi kestirmene ekle.';
+    return;
+  }
+  $('shortcutNotice').textContent='Kopyalanamadı. Anahtarı alandan seçip kopyala.';
 });
 
 let sessionsVersion=0;

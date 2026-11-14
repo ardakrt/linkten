@@ -51,7 +51,17 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(self.get('shortcut/jobs/missing').status_code,401)
         self.assertEqual(self.get('shortcut/jobs/missing',headers=self.headers).status_code,404)
         self.assertEqual(self.post('shortcut/inspect',{'url':'https://example.com'},headers=self.headers).status_code,400)
+        self.assertEqual(self.post('shortcut/inspect',{'url':'https://example.com'},headers={'Authorization':'bearer '+self.token}).status_code,400)
         self.assertEqual(self.post('shortcut/inspect',{},headers={**self.headers,'Origin':'https://evil.invalid'}).status_code,403)
+        fresh=self.module.app.test_client()
+        for client in (fresh,self.client):
+            missing=client.post('/indir/api/shortcut/inspect',base_url=self.base,json={'url':'https://www.instagram.com/'})
+            self.assertEqual(missing.status_code,401)
+            self.assertIn('API anahtarı',missing.json['error'])
+            revoked=client.post('/indir/api/shortcut/inspect',base_url=self.base,json={'url':'https://www.instagram.com/'},headers={'Authorization':'Bearer akis_revoked_or_old'})
+            self.assertEqual(revoked.status_code,401)
+            self.assertIn('geçersiz veya iptal edilmiş',revoked.json['error'])
+            self.assertNotIn('kayıt ol',revoked.json['error'].lower())
 
     def test_job_choices_download_and_file_ownership(self):
         job_id='a'*32
