@@ -1446,9 +1446,10 @@ def access():
             return jsonify(error='Geçersiz istek.'), 400
     if request.path.startswith(BASE + '/api/'):
         g.shortcut_request = request.path.startswith(BASE + '/api/shortcut/')
+        authorization = request.headers.get('Authorization', '').strip() if g.shortcut_request else ''
+        shortcut_token = authorization[7:].strip() if authorization[:7].lower() == 'bearer ' else ''
         if g.shortcut_request:
-            authorization = request.headers.get('Authorization','')
-            g.video_user = accounts.authenticate_shortcut(authorization[7:] if authorization.startswith('Bearer ') else '')
+            g.video_user = accounts.authenticate_shortcut(shortcut_token)
         else:
             g.video_user = accounts.authenticate(request_cookie_token())
         # Never accept the old shared-password session as membership authorization.
@@ -1457,15 +1458,19 @@ def access():
         session['authenticated'] = bool(g.video_user)
         if g.video_user:
             session['owner'] = 'member:' + g.video_user['id']
-        elif request.cookies.get(COOKIE):
+        elif not g.shortcut_request and request.cookies.get(COOKIE):
             # A present but invalid/revoked member cookie is treated as unauthenticated member attempt
             session.pop('owner', None)
-        else:
+        elif not g.shortcut_request:
             if not session.get('guest_id'):
                 session['guest_id'] = secrets.token_hex(16)
             session['owner'] = 'guest:' + session['guest_id']
     if request.path.startswith(BASE + '/api/') and request.path not in (BASE + '/api/login', BASE + '/api/register', BASE + '/api/logout', BASE + '/api/session', BASE + '/api/auth/google', BASE + '/api/auth/send-code', BASE + '/api/auth/reset-password'):
         if not session.get('authenticated'):
+            if g.shortcut_request:
+                if shortcut_token or authorization:
+                    return jsonify(error='Kestirme anahtarın geçersiz veya iptal edilmiş. Hesabına girip Ayarlar → Bağlantılar bölümünden yeni anahtar oluştur.', upgrade=True), 401
+                return jsonify(error='Kestirme için bir API anahtarı gerekiyor. Ücretsiz kayıt olup ayarlardan anahtarını alabilirsin.', upgrade=True), 401
             if not session.get('owner'):
                 return jsonify(error='Oturumun sonlandı veya geçersiz. Tekrar giriş yap.'), 401
             guest_allowed = (
@@ -1479,8 +1484,6 @@ def access():
             is_job_item = bool(re.match(r'^' + re.escape(BASE) + r'/api/jobs/[a-f0-9]{32}(?:/|$)', request.path))
             if not (request.path in guest_allowed or is_job_item):
                 return jsonify(error='Bu bölüm üyelere özel. Ücretsiz kayıt olup tüm özellikleri açabilirsin.', upgrade=True), 401
-            if g.shortcut_request:
-                return jsonify(error='Kestirme için bir API anahtarı gerekiyor. Ücretsiz kayıt olup ayarlardan anahtarını alabilirsin.', upgrade=True), 401
 
 
 @app.after_request

@@ -67,6 +67,34 @@ const {chromium}=require('C:/Users/ardak/.cache/codex-runtimes/codex-primary-run
  await page.locator('#shortcutCreate').click();await page.locator('#shortcutConfirmAction').click();await page.locator('#shortcutToken').waitFor({state:'visible'});
  assert.equal(posts.filter(p=>p.endpoint==='shortcut-key').length,count+1);
  assert.equal(await page.locator('#shortcutToken').inputValue(),'test-only-token');
+ assert(await page.locator('#shortcutCopy').isEnabled(),'Copy button must be enabled once a key is generated');
+ await page.locator('#shortcutReveal').click();
+ assert.equal(await page.locator('#shortcutToken').getAttribute('type'),'text');
+ await page.locator('#shortcutReveal').click();
+ assert.equal(await page.locator('#shortcutToken').getAttribute('type'),'password');
+ await page.evaluate(()=>{
+  window.__copied=[];
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{window.__copied.push(t);}}});
+ });
+ await page.locator('#shortcutCopy').click();
+ await page.waitForFunction(()=>document.querySelector('#shortcutNotice').textContent.includes('Anahtar kopyalandı'));
+ assert.deepEqual(await page.evaluate(()=>window.__copied),['test-only-token']);
+ await page.evaluate(()=>{
+  window.__execCalls=[];
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw new Error('denied');}}});
+  document.execCommand=cmd=>{window.__execCalls.push({cmd,selected:document.getSelection()?.toString(),type:document.querySelector('#shortcutToken').type});return cmd==='copy';};
+ });
+ await page.locator('#shortcutCopy').click();
+ await page.waitForFunction(()=>document.querySelector('#shortcutNotice').textContent.includes('Anahtar kopyalandı'));
+ assert.deepEqual(await page.evaluate(()=>window.__execCalls),[{cmd:'copy',selected:'test-only-token',type:'text'}]);
+ assert.equal(await page.locator('#shortcutToken').getAttribute('type'),'password','Successful fallback copy restores masked input');
+ await page.evaluate(()=>{
+  document.execCommand=()=>false;
+ });
+ await page.locator('#shortcutCopy').click();
+ await page.waitForFunction(()=>document.querySelector('#shortcutNotice').textContent.includes('Kopyalanamadı'));
+ assert.equal(await page.locator('#shortcutToken').getAttribute('type'),'text','Failed clipboard copy must reveal the key for manual copy');
+ assert.equal(await page.locator('#shortcutReveal').innerText(),'Gizle');
  assert.match(await page.locator('.shortcut-install a').getAttribute('href'),/AKIS-v13\.shortcut$/);
  await page.getByRole('link',{name:'Hesap Ad ve e-posta',exact:true}).click();assert.equal(await page.locator('#profileEmail').inputValue(),'new@example.invalid');
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'artifacts/settings-improved-mobile-account.png',fullPage:true});
