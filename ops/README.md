@@ -2,6 +2,12 @@
 
 # Sunucu bildirimleri
 
+## Klasör yapısı
+
+- `ops/akis/`: Akış yedekleme (`backup_akis.py`, `akis-restore`, `restore.md`), sağlık kontrolü (`healthcheck_akis.py`), Telegram (`/durum` botu `telegram_ops.py` ve `ops_alerts.py`), üyelik sarmalayıcısı (`akis-members`) ve `install_ops.sh`.
+- `ops/jellyfin/`: Jellyfin indeksleme, Canlı TV, Xtream artımlı eşitleme, TMDB araştırma/görsel tamamlama ve kurucu (`install_*.py`) betikleri.
+- `ops/infra/`: Nginx (`nginx-*.conf*`), WireGuard (`wg-easy-netfilter.conf`) ve dashboard systemd credential/state yapılandırmaları.
+
 Mevcut Telegram botuyla ayrıntılı sorun/düzelme mesajları ve özel sohbetten `/durum` sorgusu. Python standart kütüphanesini kullanır; ek paket veya dışarı açılan port gerekmez.
 
 ## Davranış
@@ -62,7 +68,7 @@ Mevcut altı saatlik film/dizi bakım işi korunur. Eski iş, yeni kontrol ve g�
 ## Doğrulama ve geri dönüş
 
 ```sh
-python -m unittest discover -s tests -p test_ops_alerts.py
+python -m unittest discover -s tests/ops -p test_ops_alerts.py
 ```
 
 Testler olay değişimleri, teslim hatası, süreç kesintisi, eski kayıt ve yetkisiz komutları kapsar. Canlı sunucuda gerçek durum raporunun Telegram tarafından kabul edilmesi ve poller ilerlemesi ayrıca doğrulanır; kullanıcıdan gerçek bir `/durum` mesajı gelmeden bu kullanıcı etkileşimi test edilmiş sayılmaz.
@@ -73,7 +79,7 @@ Testler olay değişimleri, teslim hatası, süreç kesintisi, eski kayıt ve ye
 
 `ai_tmdb.py`, Oracle araştırma çalışanının kaynak kopyasıdır. Tek koordinatör en fazla iki başlığı paralel araştırır, sonuçları başlık kimliğiyle kaydeder ve mevcut metadata uygulama kuyruğuna sırayla kabul eder. Başlık tamamlanmadan kalıcı kuyruktan çıkarılmaz; kesinti veya uygulama hatasından sonra kaydedilen sonuç yeniden kullanılır. Süreç kilidi ikinci bir koordinatörü engeller. Durdurma, yeni iş almadan devam eden sonuçları kaydeder; başarısız başlıklar devam ettirilebilir. Mevcut sağlayıcı hız/kota sınırları, sıkı ad/yıl/tür eşleşmesi, yedekleme ve 8 GiB boş alan koruması korunur. Başlık başına sabit sekiz saniye bekleme kaldırılmıştır. Jellyfin metadata yazımları paralelleştirilmez; ortak API sınırları altında sabit hızlanma garantisi yoktur.
 
-Yalıtılmış testler: `python -m unittest discover -s tests -p test_tmdb_parallel.py`. Üretim bağımlılıkları (`tmdb_review`, `ai_provider`) ve kimlik bilgileri sunucuda kalır; bu modülle dağıtılmaz.
+Yalıtılmış testler: `python -m unittest discover -s tests/ops -p test_tmdb_parallel.py`. Üretim bağımlılıkları (`tmdb_review`, `ai_provider`) ve kimlik bilgileri sunucuda kalır; bu modülle dağıtılmaz.
 
 ### AI karar akışı (v2)
 
@@ -83,7 +89,7 @@ Paneldeki beş sayaç güncel kararlardan hesaplanır: bekleyen, uygulama bekley
 
 ### WireGuard netfilter ön kontrolü
 
-WG-Easy kendi ağ alanında eski iptables tablolarını kullanıyor. Sunucu açıldıktan sonra `iptable_nat`/filter/mangle modülleri yüklenmediğinde `Table does not exist` hatası ve yeniden başlatma döngüsü oluştu; konteynerde ana sunucunun `/lib/modules` dizini bulunmadığından bunları kendisi yükleyemedi. `wg-easy-netfilter.conf`, `/etc/systemd/system/wg-easy.service.d/10-netfilter.conf` olarak kurulur ve mevcut VPN komutundan önce gerekli modülleri yükler. Kimlik bilgilerini, güvenlik duvarı politikalarını veya konteyner argümanlarını değiştirmez. Canlı düzeltmede arayüz dinleme portu, mevcut NAT kuralı, panel HTTP 200 ve sabit yeniden başlatma sayacı kontrol edildi; gerçek uzak istemci tüneli denenmedi.
+WG-Easy kendi ağ alanında eski iptables tablolarını kullanıyor. Sunucu açıldıktan sonra `iptable_nat`/filter/mangle modülleri yüklenmediğinde `Table does not exist` hatası ve yeniden başlatma döngüsü oluştu; konteynerde ana sunucunun `/lib/modules` dizini bulunmadığından bunları kendisi yükleyemedi. `ops/infra/wg-easy-netfilter.conf`, `/etc/systemd/system/wg-easy.service.d/10-netfilter.conf` olarak kurulur ve mevcut VPN komutundan önce gerekli modülleri yükler. Kimlik bilgilerini, güvenlik duvarı politikalarını veya konteyner argümanlarını değiştirmez. Canlı düzeltmede arayüz dinleme portu, mevcut NAT kuralı, panel HTTP 200 ve sabit yeniden başlatma sayacı kontrol edildi; gerçek uzak istemci tüneli denenmedi.
 
 ### Cihazların kullandığı görselleri önceden hazırlama
 
@@ -95,7 +101,7 @@ Son görüntülenen içerikler de mevcut, sorgu parametresi içermeyen güvenli 
 
 Yeni işçi mevcut `jellyfin-artwork-warm.service` altında beş dakikada bir, en fazla 160 istek ve yaklaşık 145 saniyelik turlarla çalışır. Günlük sınır 6.000 istektir. Etkin oynatmada, yük ortalaması 1,5 üzerinde, kullanılabilir RAM 2.500 MiB altında veya disk boşluğu 20 GiB altında olduğunda bekler. Jellyfin görsel önbelleği 8 GiB olduğunda da yeni hazırlama durur; bu sınır istemcilerin kendi isteklerini engellemez veya eski görselleri silmez. Görsel etiketi değiştiğinde yeniden hazırlanır, değişmeyenler yedi gün sonra yeniden kontrol edilir. Hatalı indirme hazır sayılmaz; 404 bir gün, diğer hatalar altı saat ertelenir. Durum ve günlük bütçe yeniden başlatmalardan sonra korunur.
 
-`python3 artwork_hotset.py --preflight` yetki ve korumaları; `--plan` yalnız seçilecek işleri denetler. Anahtar mevcut `/var/lib/jellyfin-artwork-warm/api-token` dosyasında kalır. Durum `/var/lib/jellyfin-artwork-warm/status.json`, yeni ilerleme veritabanı `hotset-v2.sqlite3` dosyasındadır. Test: `python -m unittest discover -s tests -p test_artwork_hotset.py`.
+`python3 artwork_hotset.py --preflight` yetki ve korumaları; `--plan` yalnız seçilecek işleri denetler. Anahtar mevcut `/var/lib/jellyfin-artwork-warm/api-token` dosyasında kalır. Durum `/var/lib/jellyfin-artwork-warm/status.json`, yeni ilerleme veritabanı `hotset-v2.sqlite3` dosyasındadır. Test: `python -m unittest discover -s tests/ops -p test_artwork_hotset.py`.
 
 `install_artwork_hotset.py` kaynak ve mevcut dosya hash'lerini doğrular, yalnız ilgili zamanlayıcıyı durdurur, çalışan tur varsa kurulumu reddeder ve `/opt/jellyfin/maintenance-backups/artwork-hotset-*` altında geri dönüş kopyaları oluşturur. Jellyfin, Drive bağlantısı, Minecraft ve Akış yeniden başlatılmaz. Geri dönüşte yalnız görsel hazırlama zamanlayıcısını durdurup çalışan turun bitmesini bekleyin; yedekteki `jellyfin-artwork-warm.py` dosyasını `/usr/local/sbin/` altına, `timer-override.conf` dosyasını `/etc/systemd/system/jellyfin-artwork-warm.timer.d/override.conf` üzerine geri koyun, dosya etiketlerini düzeltin, `systemctl daemon-reload` çalıştırıp zamanlayıcıyı yeniden başlatın. Yeni ilerleme veritabanının kalması eski sürümü etkilemez.
 
@@ -105,4 +111,4 @@ Yeni işçi mevcut `jellyfin-artwork-warm.service` altında beş dakikada bir, e
 
 Yeni `jellyfin-episode-source-cache.timer` beş dakikada bir, boyut hazırlayıcısından iki dakika sonra çalışır; ortak kilit eşzamanlı hazırlamayı engeller. En fazla 120 dosya/145 saniye, günde 20.000 okuma, dosya başına 6 MiB ve tur başına 64 MiB sınırı vardır. Her okuma ayrı süreçte on saniyeyle sınırlanır. Oynatma, 1,5 yük, 2.500 MiB kullanılabilir RAM ve 20 GiB boş alan korumaları korunur; mevcut VFS önbelleğinin toplam disk kullanımı 7 GiB'a ulaşırsa hazırlama durur. Mevcut 8 GiB/yedi günlük rclone ayarları değiştirilmez. Başarılı kaynaklar beş günde yeniden okunur; revizyon değişirse hemen yeniden seçilebilir. Son eklenenlerle kalıcı imleçli arşiv taraması birlikte işlenir; tüm katalog ilk turda hazır sayılmaz.
 
-İlerleme ve durum `/var/lib/jellyfin-episode-source-cache/` altındadır; yalnız bu özel dizine yazılır. `--preflight` korumaları, `--plan` uygun kaynak sayısını gösterir; `--max-files 8` küçük bir deneme turudur. Testler: `python -m unittest discover -s tests -p test_episode_source_cache.py`. Kurulum `install_episode_source_cache.py --source-sha256 HASH` ile, servis dosyaları mevcut değilse yapılır ve bakım yedeğine manifest eklenir. Geri dönüş için yalnız yeni timer'ı durdurup devre dışı bırakın ve çalışan turun bitmesini bekleyin; uygulamalar ve mevcut yerel önbellek çalışmaya devam eder.
+İlerleme ve durum `/var/lib/jellyfin-episode-source-cache/` altındadır; yalnız bu özel dizine yazılır. `--preflight` korumaları, `--plan` uygun kaynak sayısını gösterir; `--max-files 8` küçük bir deneme turudur. Testler: `python -m unittest discover -s tests/ops -p test_episode_source_cache.py`. Kurulum `ops/jellyfin/install_episode_source_cache.py --source-sha256 HASH` ile, servis dosyaları mevcut değilse yapılır ve bakım yedeğine manifest eklenir. Geri dönüş için yalnız yeni timer'ı durdurup devre dışı bırakın ve çalışan turun bitmesini bekleyin; uygulamalar ve mevcut yerel önbellek çalışmaya devam eder.

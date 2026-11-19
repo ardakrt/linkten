@@ -86,7 +86,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-extractor.txt
 ```
 
-Başlatmadan önce oturum anahtarını ve medya araçlarının yollarını ayarlamak gerekir. **[Tam kurulum rehberi →](docs/SETUP.md)** ortam değişkenlerini, ilk hesabın onayını ve HTTPS/Gunicorn dağıtımını içerir.
+Başlatmadan önce oturum anahtarını ve medya araçlarının yollarını ayarlamak gerekir (`.env.example` şablonuna bakabilirsin). **[Tam kurulum rehberi →](docs/SETUP.md)** ortam değişkenlerini, ilk hesabın onayını ve HTTPS/Gunicorn dağıtımını içerir.
 
 > **Platform erişimi:** YouTube ve diğer platformların IP, oturum veya bot kontrolleri indirmeyi engelleyebilir. İçerik alma ve dosya hazırlama sunucuda çalışır; yalnızca tarayıcıda çalışan bir indirme motoru değildir. Her bağlantı için indirme garantisi verilmez.
 
@@ -96,26 +96,35 @@ Başlatmadan önce oturum anahtarını ve medya araçlarının yollarını ayarl
 <summary><strong>Proje yapısı ve testler</strong></summary>
 
 ```text
-app.py                 HTTP API ve hazırlama akışı
-accounts.py            Üyelikler, oturumlar ve erişim yönetimi
-extractor_worker.py    Medya bilgisi çıkarma işçisi
-job_state.py           Kalıcı işlem kayıtları ve kuyruk
-media.py               Format, kalite ve çıktı seçenekleri
-network_guard.py       Dış bağlantı doğrulamaları
-static/                Web paneli ve PWA dosyaları
-electron/              Masaüstü istemcisi
-eklenti/               Tarayıcı eklentisi
-ios-shortcut/          iPhone kestirmesi
-tests/                 Birim ve tarayıcı senaryo testleri
-docs/                  Kurulum rehberi ve ürün görselleri
+app.py                     Gunicorn/Flask WSGI giriş noktası
+manage.py                  Üyelik yönetimi CLI giriş noktası
+extractor_worker.py        Medya bilgisi çıkarma alt süreci girişi
+photo_extract.py           Fotoğraf çıkarma alt süreci girişi
+traffic_meter.py           İndirme trafiği sayaç girişi
+akis/                      Akış çekirdek Python paketi (routes/, pipeline, accounts, vb.)
+static/                    Web paneli, PWA ve paketlenmiş eklenti dosyaları
+electron/                  Masaüstü istemcisi (Windows/Linux)
+eklenti/                   Chromium tarayıcı eklentisi kaynağı
+ios-shortcut/              iPhone kestirmesi kaynağı ve doğrulama araçları
+scripts/                   Yardımcı derleme ve birleşik test çalıştırıcısı
+dashboard/                 JellyPanel sunucu kontrol merkezi uzantısı
+ops/                       Sunucu operasyonları (akis/, jellyfin/, infra/)
+tests/                     Birim, tarayıcı ve alt sistem testleri (akis/, dashboard/, ops/, js/, browser/)
+docs/                      Kurulum rehberi, mimari notlar ve ürün görselleri
 ```
 
 ```bash
-# Python testleri
-python -m unittest discover -s tests -v
+# Tüm Python birim testleri + JS sözdizimi ve Node birim testleri
+python scripts/run_tests.py
 
-# Playwright ve Chrome gerektiren tarayıcı senaryosu
-node tests/test_preparation_browser.cjs
+# Yalnızca Akış Python testleri
+python scripts/run_tests.py --suite akis
+
+# Playwright ve Chrome gerektiren tarayıcı senaryoları dahil tüm testler
+python scripts/run_tests.py --browser
+
+# Eklenti arşivini kaynaktan (eklenti/) yeniden üretme
+python scripts/build_extension_zip.py
 ```
 
 Tarayıcı testlerindeki `PLAYWRIGHT_MODULE`, Playwright modülünün kurulu olduğu konuma göre ayarlanabilir. Sahte API yanıtlarıyla çalışan arayüz testleri, gerçek platform indirmesini doğrulamaz.

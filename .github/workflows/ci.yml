@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt -r requirements-extractor.txt
+
+      - name: Run Python and Node test suites
+        run: python scripts/run_tests.py
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright Chromium
+        run: npm install --no-save playwright && npx playwright install chromium
+
+      - name: Run Playwright browser tests
+        run: |
+          node tests/browser/test_preparation_browser.cjs
+          node tests/browser/test_settings_browser.cjs
+          node tests/browser/test_desktop_ui_browser.cjs
+          node tests/browser/test_polling_browser.cjs

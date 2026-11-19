@@ -35,7 +35,7 @@ Identical tool/argument calls execute once per message. Old commands are not new
 Context lives in server memory, keyed to the login session: up to eight pairs, a 22,000-character history budget and a two-hour idle limit. Process restarts clear it; this is not persistent or cross-device chat memory. Existing request spacing, usage limits and per-session concurrency protection remain.
 
 ```sh
-python -m unittest discover -s tests -p test_assistant_dialogue.py
+python -m unittest discover -s tests/dashboard -p test_assistant_dialogue.py
 ```
 
 14 isolated tests passed on Windows and Oracle Linux. Authenticated live API conversations covered a greeting, a title query, fifth/fourth-season follow-ups, choosing the second of two titles and switching to backup status in one session. Explicit titles and season numbers take precedence over the model's guess. This is API validation, not browser UI testing.
@@ -94,8 +94,8 @@ New stage measurements are archived; legacy totals come from membership metrics.
 ## Verification and deployment
 
 ```sh
-python -m unittest discover -s tests -p test_control_center.py
-python -m unittest discover -s tests -p test_ops_alerts.py
+python -m unittest discover -s tests/dashboard -p test_control_center.py
+python -m unittest discover -s tests/ops -p test_ops_alerts.py
 node --check dashboard/ui/control-center.js
 ```
 
@@ -139,4 +139,4 @@ The toolbar lock opens active sessions and the latest 30 authentication events. 
 
 Cookies are scoped to `/dashboard`; login/logout delete the legacy root cookie. Logout and revocation require POST and an exact HTTPS Origin. Administrator scripts and additional styles require authentication; shared login CSS and PWA definitions remain public. CSP restricts scripts to the same origin while preserving existing inline styles. No VPN requirement is added.
 
-Deploy the state-directory service override and credential watcher from `ops/dashboard-security-state.conf` and `ops/dashboard-credentials.{path,service}`. Install `panel_security.py` alongside the HTTP gateway. `ops/nginx-dashboard-https.conf.example` documents the route-scoped CSP without tightening `/vpn/`. Focused tests cover storage and real local HTTP handlers. Live checks revoke only a known test session, confirm restart persistence and check CSRF/asset protection; unrelated production sessions are not revoked for testing.
+Deploy the state-directory service override and credential watcher from `ops/infra/dashboard-security-state.conf` and `ops/infra/dashboard-credentials.{path,service}`. Install `panel_security.py` alongside the HTTP gateway. `ops/infra/nginx-dashboard-https.conf.example` documents the route-scoped CSP without tightening `/vpn/`. Focused tests cover storage and real local HTTP handlers. Live checks revoke only a known test session, confirm restart persistence and check CSRF/asset protection; unrelated production sessions are not revoked for testing.

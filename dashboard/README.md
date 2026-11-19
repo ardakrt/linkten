@@ -35,7 +35,7 @@ Aynı mesajdaki aynı araç/parametre yalnız bir kez çalışır. Eski konuşma
 Bağlam giriş oturumuna bağlı sunucu belleğindedir: en fazla sekiz çift, toplam 22.000 karakter bütçesi ve iki saat hareketsizlik sınırı. Süreç yeniden başlatıldığında kaybolur; kalıcı veya cihazlar arası sohbet hafızası değildir. Mevcut istek aralığı, kullanım sınırı ve aynı oturumda eşzamanlı istek koruması sürer.
 
 ```sh
-python -m unittest discover -s tests -p test_assistant_dialogue.py
+python -m unittest discover -s tests/dashboard -p test_assistant_dialogue.py
 ```
 
 14 yalıtılmış test Windows ve Oracle Linux üzerinde geçti. Kimlik doğrulamalı canlı API sohbetinde aynı oturumda selamlaşma, dizi sorgusu, 5./4. sezon devam soruları, iki adaydan ikinciyi seçme ve yedek konusuna geçiş kontrol edildi. Açıkça yazılan başlık ve sezon numarası modelin tahmininden önceliklidir. Bu, tarayıcı arayüzü testi değildir.
@@ -94,8 +94,8 @@ Yeni işlerin aşama süreleri saklanır; eski toplamlar üyelik ölçüm tablos
 ## Doğrulama ve dağıtım
 
 ```sh
-python -m unittest discover -s tests -p test_control_center.py
-python -m unittest discover -s tests -p test_ops_alerts.py
+python -m unittest discover -s tests/dashboard -p test_control_center.py
+python -m unittest discover -s tests/ops -p test_ops_alerts.py
 node --check dashboard/ui/control-center.js
 ```
 
@@ -139,4 +139,4 @@ Doğrulama: 11 medya ve 12 kontrol merkezi testi Windows/Oracle Linux üzerinde 
 
 Çerez yolu `/dashboard` ile sınırlıdır; eski `/` çerezi giriş/çıkışta silinir. Çıkış ve oturum iptali POST + tam HTTPS Origin denetimi gerektirir. Yönetim betikleri ve ek stil dosyası oturum gerektirir; giriş sayfasının ortak CSS'i ve PWA tanımları açık kalır. CSP betikleri aynı kaynakla sınırlar; mevcut arayüzün satır içi stilleri korunur. VPN zorunluluğu yoktur.
 
-Dağıtım: `ops/dashboard-security-state.conf` dashboard servis ek yapılandırmasıdır; `ops/dashboard-credentials.{path,service}` şifre dosyası izleyicisidir. Nginx örneği `ops/nginx-dashboard-https.conf.example` içindedir; `/vpn/` üzerindeki politika sıkılaştırılmamıştır. Yeni `panel_security.py` HTTP gateway ile aynı modül dizinine kurulmalıdır. Testler: `test_panel_security.py`, `test_session_hardening.py` ve `test_control_center.py`. Canlı doğrulama yalnız test için açılan oturumun iptalini, yeniden başlatma sonrası oturumun korunmasını ve CSRF/varlık korumalarını kapsar; gerçek kullanıcıların diğer oturumları test amacıyla kapatılmaz.
+Dağıtım: `ops/infra/dashboard-security-state.conf` dashboard servis ek yapılandırmasıdır; `ops/infra/dashboard-credentials.{path,service}` şifre dosyası izleyicisidir. Nginx örneği `ops/infra/nginx-dashboard-https.conf.example` içindedir; `/vpn/` üzerindeki politika sıkılaştırılmamıştır. Yeni `panel_security.py` HTTP gateway ile aynı modül dizinine kurulmalıdır. Testler: `tests/dashboard/test_panel_security.py`, `tests/akis/test_session_hardening.py`, `tests/dashboard/test_dashboard_cookies.py` ve `tests/dashboard/test_control_center.py`. Canlı doğrulama yalnız test için açılan oturumun iptalini, yeniden başlatma sonrası oturumun korunmasını ve CSRF/varlık korumalarını kapsar; gerçek kullanıcıların diğer oturumları test amacıyla kapatılmaz.

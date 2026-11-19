@@ -6,7 +6,7 @@ Bu bileşen Jellyfin'in kendi oynatma ve Canlı TV akışını düzenler. Dashbo
 
 ### Oynatma
 
-`ops/jellyfin-playback.env.example`, Podman konteynerine `--env-file /opt/jellyfin/playback.env` ile verilen iki yerel Jellyfin ayarını içerir. Dosyayı root erişimiyle sakla. Host systemd ortam değişkenleri tek başına konteynere aktarılmaz.
+`ops/jellyfin/jellyfin-playback.env.example`, Podman konteynerine `--env-file /opt/jellyfin/playback.env` ile verilen iki yerel Jellyfin ayarını içerir. Dosyayı root erişimiyle sakla. Host systemd ortam değişkenleri tek başına konteynere aktarılmaz.
 
 - FFmpeg analiz süresi: `5M` (5 milyon mikrosaniye).
 - Probe boyutu: `16M` bayt.
@@ -17,7 +17,7 @@ Bu bileşen Jellyfin'in kendi oynatma ve Canlı TV akışını düzenler. Dashbo
 
 ### Canlı TV
 
-`ops/jellyfin_live.py`, mevcut `/opt/jellyfin/xtream.json` kimlik bilgilerini okur. Kaynak adresleri ve kimlik bilgileri çıktıya yazılmaz.
+`ops/jellyfin/jellyfin_live.py`, mevcut `/opt/jellyfin/xtream.json` kimlik bilgilerini okur. Kaynak adresleri ve kimlik bilgileri çıktıya yazılmaz.
 
 - Mevcut M3U'daki yayın adresleri ve `tvg-id` korunur; yeni bir tuner oluşturulmaz.
 - Sağlayıcıdan kanal adı, logo ve kategori yenilenir. Sayıyla başlayan adlar Jellyfin'in kanal numarası ayrıştırıcısına karşı korunur. Aynı adlı farklı yayınlar alternatif olarak tutulur.
@@ -32,17 +32,17 @@ Bu bileşen Jellyfin'in kendi oynatma ve Canlı TV akışını düzenler. Dashbo
 
 Kurulum: Python dosyasını `/opt/jellyfin/jellyfin_live.py`, unit dosyalarını `/etc/systemd/system/` altına koy. SELinux sistemlerinde `restorecon` uygula. `systemctl daemon-reload` ve `systemctl enable --now jellyfin-live.timer` ile etkinleştir. Kaynak ve rehber dosyaları `/opt/jellyfin/config/xtream-live.m3u` ile `xtream-epg.xml` olmalıdır. Önce üretim dosyalarını yedekle. Durdurmak için yalnız `jellyfin-live.timer` zamanlayıcısını devre dışı bırak; gerekirse `.previous` dosyalarından geri dön ve yerel rehber yenilemesini tetikle.
 
-Test: `python -m unittest discover -s tests -p test_jellyfin_live.py -v`.
+Test: `python -m unittest discover -s tests/ops -p test_jellyfin_live.py -v`.
 
 ## English
 
 This changes Jellyfin's native playback and Live TV maintenance, without dashboard UI changes.
 
-`ops/jellyfin-playback.env.example` contains the native `FFmpeg:analyzeduration` and `FFmpeg:probesize` settings. Pass the root-owned file into the existing Podman container with `--env-file /opt/jellyfin/playback.env`. Host environment variables alone are insufficient. The 5-million-microsecond / 16-million-byte probe bounds do not change output quality or bitrate. Existing playback permissions and transcode disk protections remain in place.
+`ops/jellyfin/jellyfin-playback.env.example` contains the native `FFmpeg:analyzeduration` and `FFmpeg:probesize` settings. Pass the root-owned file into the existing Podman container with `--env-file /opt/jellyfin/playback.env`. Host environment variables alone are insufficient. The 5-million-microsecond / 16-million-byte probe bounds do not change output quality or bitrate. Existing playback permissions and transcode disk protections remain in place.
 
 On 24 October 2026, two remote MP4/MKV samples retained the same video, audio and subtitle tracks. A TRT 1 HD source probe exceeded a 25-second test timeout with the old 200M/1G bounds and completed in approximately 0.3 seconds with 5M/16M. These are source-analysis measurements, not a guarantee of end-to-end startup time on every client. Sparse or late tracks may require restoring larger bounds and restarting Jellyfin.
 
-`ops/jellyfin_live.py` reads the existing private Xtream configuration and preserves current playlist stream URLs and `tvg-id` values. It updates names, logos and categories, assigns stable explicit channel numbers, retains distinct alternative broadcasts and removes exact source/ID duplicates only. Unexpected reductions over 5% are rejected. Existing native artwork references are preserved through a read-only database lookup, avoiding repeated remote downloads and 429 delays. This does not walk the remote metadata mount or check physical artwork integrity. No database writes or duplicate artwork files are introduced. A changed provider logo URL allows normal image refresh.
+`ops/jellyfin/jellyfin_live.py` reads the existing private Xtream configuration and preserves current playlist stream URLs and `tvg-id` values. It updates names, logos and categories, assigns stable explicit channel numbers, retains distinct alternative broadcasts and removes exact source/ID duplicates only. Unexpected reductions over 5% are rejected. Existing native artwork references are preserved through a read-only database lookup, avoiding repeated remote downloads and 429 delays. This does not walk the remote metadata mount or check physical artwork integrity. No database writes or duplicate artwork files are introduced. A changed provider logo URL allows normal image refresh.
 
 Provider-removed channels are checked in batches of at most eight. Quarantine requires three 404/410 responses separated by at least six hours and spanning at least 12 hours. Authentication failures, timeouts and server errors never hide channels. Archived entries are retained privately and restored on recovery. XMLTV must contain currently airing and future programmes. Invalid or stale data leaves existing files untouched. One previous playlist/guide set is retained. Jellyfin's native `RefreshGuide` task imports the result; an active live session or recording defers maintenance.
 

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "akis"
+version = "1.2.0"
+description = "Personal self-hosted video and audio preparation panel (YouTube, X, TikTok, Instagram, Facebook)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "Flask==3.1.3",
+  "gunicorn==26.0.0",
+]
+
+[project.optional-dependencies]
+extractor = [
+  "yt-dlp[default]==2026.8.19",
+]
+
+[tool.setuptools.packages.find]
+include = ["akis*"]

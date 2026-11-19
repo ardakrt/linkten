@@ -34,7 +34,7 @@ export DENO="$(command -v deno)"
 - `FFMPEG_DIR`: `ffmpeg` ve `ffprobe` dosyalarını içeren dizin.
 - `DENO`: Deno çalıştırılabilir dosyasının yolu.
 
-Uygulama bu değerleri işlem ortamından okur. Bir `.env` dosyası oluşturmak tek başına yeterli değildir; değişkenler başlatan süreç tarafından yüklenmelidir. Oturum anahtarlarını ve çerezleri Git'e ekleme.
+Uygulama bu değerleri işlem ortamından okur (örnek liste için `.env.example` dosyasına bak). Bir `.env` dosyası oluşturmak tek başına yeterli değildir; değişkenler başlatan süreç tarafından yüklenmelidir. Oturum anahtarlarını ve çerezleri Git'e ekleme.
 
 ### 3. Geliştirme sunucusu
 
@@ -55,7 +55,7 @@ python - <<'PY'
 import os
 import sqlite3
 from pathlib import Path
-from accounts import Accounts
+from akis.accounts import Accounts
 
 path = Path(os.environ['DATA_DIR']) / 'members.sqlite3'
 # Buraya panelde kayıt olduğun e-posta adresini yaz.

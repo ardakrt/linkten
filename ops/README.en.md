@@ -2,6 +2,12 @@
 
 # Server notifications
 
+## Directory layout
+
+- `ops/akis/`: Akış backup (`backup_akis.py`, `akis-restore`, `restore.md`), healthcheck (`healthcheck_akis.py`), Telegram alerting (`/durum` bot `telegram_ops.py`, `ops_alerts.py`), `akis-members`, and `install_ops.sh`.
+- `ops/jellyfin/`: Jellyfin indexing, Live TV, Xtream incremental sync, TMDB research/artwork workers, and their co-located `install_*.py` scripts.
+- `ops/infra/`: Nginx (`nginx-*.conf*`), WireGuard (`wg-easy-netfilter.conf`), and dashboard systemd state/credential configurations.
+
 Detailed incident/recovery messages and a private `/durum` status command through the existing Telegram bot. Uses Python's standard library without an inbound network port.
 
 ## Behavior
@@ -62,7 +68,7 @@ The existing six-hour movie/series maintenance job remains. Both jobs and the po
 ## Verification and rollback
 
 ```sh
-python -m unittest discover -s tests -p test_ops_alerts.py
+python -m unittest discover -s tests/ops -p test_ops_alerts.py
 ```
 
 Tests cover incident transitions, failed delivery, interruption, stale snapshots and unauthorized commands. Live checks separately verify accepted Telegram status delivery and polling progress. A real user sending `/durum` remains a distinct interaction check.
@@ -73,7 +79,7 @@ Deployment backups dated October 23, 2026: `/home/opc/akis-notifications-2026102
 
 `ai_tmdb.py` mirrors the Oracle research worker. A single coordinator admits at most two title-research tasks, commits results by ID and serializes admission to the existing metadata application queue. Queue IDs remain durable until completion, and saved results are reused after interruption or application failure. A process lock prevents a second coordinator. Stop drains active tasks without admitting new work; failed IDs remain resumable. The existing provider pacing, quotas, strict title/year/type match, backup guard and 8 GiB disk guard remain in effect. The former fixed eight-second per-title delay is removed. This does not parallelize Jellyfin metadata writes or guarantee a fixed speedup under shared API limits.
 
-Isolated tests: `python -m unittest discover -s tests -p test_tmdb_parallel.py`. Production imports (`tmdb_review`, `ai_provider`) and credentials remain server-side; they are not distributed by this module.
+Isolated tests: `python -m unittest discover -s tests/ops -p test_tmdb_parallel.py`. Production imports (`tmdb_review`, `ai_provider`) and credentials remain server-side; they are not distributed by this module.
 
 ### AI decision flow (v2)
 
@@ -83,7 +89,7 @@ The five dashboard counts derive from current decisions: waiting, waiting for ap
 
 ### WireGuard host netfilter preflight
 
-WG-Easy used legacy iptables inside its network namespace. After host boot, unloaded `iptable_nat`/filter/mangle modules caused `Table does not exist` and a restart loop; the container had no host `/lib/modules` directory to load them. `wg-easy-netfilter.conf` is installed as `/etc/systemd/system/wg-easy.service.d/10-netfilter.conf` and loads only the required host modules before the existing VPN command. It does not replace credentials, firewall policies or container arguments. The live repair checked the interface listen port, existing NAT rule, web panel HTTP 200 and a stable restart counter; an actual remote client tunnel was not tested.
+WG-Easy used legacy iptables inside its network namespace. After host boot, unloaded `iptable_nat`/filter/mangle modules caused `Table does not exist` and a restart loop; the container had no host `/lib/modules` directory to load them. `ops/infra/wg-easy-netfilter.conf` is installed as `/etc/systemd/system/wg-easy.service.d/10-netfilter.conf` and loads only the required host modules before the existing VPN command. It does not replace credentials, firewall policies or container arguments. The live repair checked the interface listen port, existing NAT rule, web panel HTTP 200 and a stable restart counter; an actual remote client tunnel was not tested.
 
 ### Preparing the image sizes clients actually request
 
@@ -95,7 +101,7 @@ Recently browsed titles are also prioritized by extracting at most 32 item IDs f
 
 The new worker runs under the existing `jellyfin-artwork-warm.service` every five minutes, with at most 160 requests and approximately 145 seconds per batch, and a persistent 6,000-request daily budget. It pauses during playback, above load 1.5, below 2,500 MiB available memory or below 20 GiB disk free. It also stops prefetching when Jellyfin's image cache reaches 8 GiB; this is a prefetch guard, not a hard cap on client-generated images, and does not delete artwork. Changed image tags invalidate progress; unchanged variants are revisited after seven days. Failed downloads are not marked ready; 404 retries wait a day and other errors six hours. Progress and budgets survive restarts.
 
-`python3 artwork_hotset.py --preflight` checks credentials and guards; `--plan` reads the proposed work without downloading images. Credentials remain in `/var/lib/jellyfin-artwork-warm/api-token`. Status is `/var/lib/jellyfin-artwork-warm/status.json`; the new progress database is `hotset-v2.sqlite3` in the same directory. Tests: `python -m unittest discover -s tests -p test_artwork_hotset.py`.
+`python3 artwork_hotset.py --preflight` checks credentials and guards; `--plan` reads the proposed work without downloading images. Credentials remain in `/var/lib/jellyfin-artwork-warm/api-token`. Status is `/var/lib/jellyfin-artwork-warm/status.json`; the new progress database is `hotset-v2.sqlite3` in the same directory. Tests: `python -m unittest discover -s tests/ops -p test_artwork_hotset.py`.
 
 `install_artwork_hotset.py` checks source and live-file hashes, pauses only its timer, refuses installation during an active artwork batch, and creates rollback copies in `/opt/jellyfin/maintenance-backups/artwork-hotset-*`. Jellyfin, the Drive mount, Minecraft and Akış are not restarted. To roll back, stop only the artwork timer and let an existing batch finish; restore `jellyfin-artwork-warm.py` to `/usr/local/sbin/` and `timer-override.conf` to `/etc/systemd/system/jellyfin-artwork-warm.timer.d/override.conf`, restore SELinux labels, run `systemctl daemon-reload`, and restart the timer. The new progress database can remain; the old worker does not use it.
 
@@ -105,4 +111,4 @@ The new worker runs under the existing `jellyfin-artwork-warm.service` every fiv
 
 `jellyfin-episode-source-cache.timer` runs every five minutes, offset two minutes after the resize worker, with shared locks. Limits are 120 files/145 seconds, 20,000 daily reads, 6 MiB per file and 64 MiB per batch; each isolated child read has a ten-second timeout. Playback, load1.5, available RAM2,500MiB and disk-free20GiB guards remain. Prefetch pauses when total allocated VFS cache storage reaches7GiB; the existing8GiB/seven-day rclone configuration is unchanged. Successful sources are revisited after five days, changed revisions become eligible again, and recent items share capacity with a persistent archive cursor. The full catalog is not considered ready after the initial batch.
 
-Progress/status lives only in `/var/lib/jellyfin-episode-source-cache/`. `--preflight` checks guards, `--plan` reports eligible source counts and `--max-files 8` runs a small smoke batch. Tests: `python -m unittest discover -s tests -p test_episode_source_cache.py`. `install_episode_source_cache.py --source-sha256 HASH` installs only when its new service files do not exist and records a maintenance manifest. Rollback stops/disables only the new timer and waits for any current batch to finish; applications and the existing local cache continue running.
+Progress/status lives only in `/var/lib/jellyfin-episode-source-cache/`. `--preflight` checks guards, `--plan` reports eligible source counts and `--max-files 8` runs a small smoke batch. Tests: `python -m unittest discover -s tests/ops -p test_episode_source_cache.py`. `ops/jellyfin/install_episode_source_cache.py --source-sha256 HASH` installs only when its new service files do not exist and records a maintenance manifest. Rollback stops/disables only the new timer and waits for any current batch to finish; applications and the existing local cache continue running.
