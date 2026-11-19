@@ -3,7 +3,7 @@ __pycache__/
 .venv/
 data/
 *.log
-.impeccable/
+/.impeccable/
 deploy/
 .private/
 artifacts/

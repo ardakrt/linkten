@@ -86,7 +86,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-extractor.txt
 ```
 
-Before starting, configure the session secret and media-tool paths. The **[complete setup guide (Turkish) →](docs/SETUP.md)** covers environment variables, approving the first account, and HTTPS/Gunicorn deployment.
+Before starting, configure the session secret and media-tool paths (see `.env.example` for a template). The **[complete setup guide (Turkish) →](docs/SETUP.md)** covers environment variables, approving the first account, and HTTPS/Gunicorn deployment.
 
 > **Platform access:** YouTube and other platforms may block downloads through IP, session, or bot checks. Metadata extraction and file preparation run on the server; this is not a browser-only download engine. Successful downloads cannot be guaranteed for every link.
 
@@ -96,26 +96,35 @@ Before starting, configure the session secret and media-tool paths. The **[compl
 <summary><strong>Project structure and tests</strong></summary>
 
 ```text
-app.py                 HTTP API and preparation workflow
-accounts.py            Accounts, sessions, and access management
-extractor_worker.py    Media extraction worker
-job_state.py           Persistent job records and queue
-media.py               Format, quality, and output options
-network_guard.py       Outbound connection validation
-static/                Web panel and PWA files
-electron/              Desktop client
-eklenti/               Browser extension
-ios-shortcut/          iPhone shortcut
-tests/                 Unit and browser scenario tests
-docs/                  Setup guide and product images
+app.py                     Gunicorn/Flask WSGI entrypoint
+manage.py                  Membership administration CLI entrypoint
+extractor_worker.py        Media extraction worker entrypoint
+photo_extract.py           Photo metadata extractor entrypoint
+traffic_meter.py           Download traffic byte counter entrypoint
+akis/                      Core Akış Python package (routes/, pipeline, accounts, etc.)
+static/                    Web panel, PWA, and packaged extension assets
+electron/                  Desktop client (Windows/Linux)
+eklenti/                   Chromium browser extension source
+ios-shortcut/              iPhone shortcut source and verification tools
+scripts/                   Packaging and unified test runner utilities
+dashboard/                 JellyPanel server control center extension
+ops/                       Server operations (akis/, jellyfin/, infra/)
+tests/                     Unit, browser, and subsystem suites (akis/, dashboard/, ops/, js/, browser/)
+docs/                      Setup guide, operational docs, and product images
 ```
 
 ```bash
-# Python tests
-python -m unittest discover -s tests -v
+# Python unit tests + JS syntax and Node unit tests
+python scripts/run_tests.py
 
-# Browser scenario requiring Playwright and Chrome
-node tests/test_preparation_browser.cjs
+# Akış Python suite only
+python scripts/run_tests.py --suite akis
+
+# Full run including Playwright browser scenarios
+python scripts/run_tests.py --browser
+
+# Rebuild static/akis-chrome-extension.zip from eklenti/
+python scripts/build_extension_zip.py
 ```
 
 Set `PLAYWRIGHT_MODULE` in browser tests to the location of your installed Playwright module when needed. Interface tests using mocked API responses do not verify real platform downloads.

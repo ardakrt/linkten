@@ -1,0 +1,215 @@
+"""URL validation, Facebook share SSRF-safe resolution, and cache key normalization."""
+
+import html
+import ipaddress
+import re
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+from urllib.parse import parse_qs, urljoin, urlsplit
+
+from akis.config import DOMAINS, HOSTS
+from akis.download_errors import DownloadError, TransientError
+from akis.network_guard import validate_destination as _default_validate_destination
+
+_REAL_GETADDRINFO = socket.getaddrinfo
+_host_dns_cache = {}
+_host_dns_lock = threading.Lock()
+
+
+def valid_facebook_url(host, path, query):
+    """Validate supported Facebook video/post URL paths."""
+    if host in ('fb.watch', 'www.fb.watch'):
+        return bool(re.fullmatch(r'/[A-Za-z0-9._-]+', path))
+    qs = parse_qs(query)
+    if path in ('/watch', '/watch/live', '/video.php', '/video/video.php'):
+        return bool(re.fullmatch(r'[A-Za-z0-9._-]+', (qs.get('v') or qs.get('video_id') or [''])[0]))
+    if path == '/video/embed':
+        return bool(re.fullmatch(r'[A-Za-z0-9._-]+', qs.get('video_id', [''])[0]))
+    if path in ('/permalink.php', '/story.php'):
+        return bool(re.fullmatch(r'[A-Za-z0-9._-]+', (qs.get('story_fbid') or qs.get('v') or [''])[0]))
+    return bool(re.fullmatch(
+        r'/(?:reel|reels)/[A-Za-z0-9._-]+'
+        r'|/share/(?:[rvp]/)?[A-Za-z0-9._-]+'
+        r'|/[^/]+/videos/(?:[^/]+/)?[A-Za-z0-9._-]+'
+        r'|/[^/]+/posts/[A-Za-z0-9._-]+'
+        r'|/groups/[^/]+/(?:permalink|posts)/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?'
+        r'|/events/[A-Za-z0-9._-]+(?:/posts/[A-Za-z0-9._-]+)?',
+        path,
+    ))
+
+
+def validate_url(value):
+    """Validate and classify a supported media URL and check global DNS resolution."""
+    if not isinstance(value, str) or len(value) > 2048:
+        raise ValueError('Geçerli bir video bağlantısı gir.')
+    u = urlsplit(value.strip())
+    host = (u.hostname or '').lower()
+    if u.scheme != 'https' or u.username or u.password or u.port not in (None, 443):
+        raise ValueError('https:// ile başlayan bir video bağlantısı gir.')
+    platform = next((name for domain, name in DOMAINS.items()
+                     if host == domain or host.endswith('.' + domain)), None)
+    if not platform or host not in HOSTS:
+        raise ValueError('YouTube, X, TikTok, Instagram veya Facebook bağlantısı kullan.')
+    path = u.path.rstrip('/')
+    if platform == 'YouTube':
+        valid = bool(re.fullmatch(r'/[A-Za-z0-9_-]{11}', path)) if host == 'youtu.be' else (
+            (path == '/watch' and bool(re.fullmatch(r'[A-Za-z0-9_-]{11}', parse_qs(u.query).get('v', [''])[0])))
+            or bool(re.fullmatch(r'/(shorts|embed)/[A-Za-z0-9_-]{11}', path)))
+    elif platform == 'X':
+        valid = bool(re.fullmatch(r'/(?:[^/]+/status|i/(?:web/)?status)/\d+(?:/video/\d+)?', path))
+    elif platform == 'Instagram':
+        valid = bool(re.fullmatch(r'/(p|reel|reels|tv)/[A-Za-z0-9_-]+', path))
+    elif platform == 'Facebook':
+        valid = valid_facebook_url(host, path, u.query)
+    else:
+        valid = bool(re.fullmatch(r'/[A-Za-z0-9_-]+', path)) if host in ('vm.tiktok.com', 'vt.tiktok.com') else bool(
+            re.fullmatch(r'/@[^/]+/(?:video|photo)/\d+|/t/[A-Za-z0-9_-]+', path))
+    if not valid:
+        raise ValueError('Profil veya yönlendirme yerine tek bir videonun bağlantısını kullan.')
+    use_cache = socket.getaddrinfo is _REAL_GETADDRINFO
+    now = time.monotonic()
+    if not (use_cache and _host_dns_cache.get(host, 0.0) > now):
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        if not addresses or any(not ipaddress.ip_address(a[4][0].split('%', 1)[0]).is_global for a in addresses):
+            raise ValueError('Bu bağlantıya erişilemiyor.')
+        if use_cache:
+            with _host_dns_lock:
+                _host_dns_cache[host] = now + 60.0
+    return value.strip(), platform
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _canonical_facebook_url(url):
+    u = urlsplit(url)
+    if u.path.startswith('/reels/'):
+        return u._replace(path='/reel/' + u.path[len('/reels/'):]).geturl()
+    return url
+
+
+def _facebook_share_target(html_text):
+    for pattern in (
+        r'<meta[^>]+property=["\']og:url["\'][^>]+content=["\']([^"\']+)["\']',
+        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:url["\']',
+        r'<link[^>]+rel=["\']canonical["\'][^>]+href=["\']([^"\']+)["\']',
+    ):
+        matched = re.search(pattern, html_text, re.IGNORECASE)
+        if matched:
+            return html.unescape(matched.group(1)).strip()
+    return None
+
+
+def _unwrap_facebook_redirect(nxt):
+    """Unwrap Facebook /login/?next=... redirects when valid, or report login_required."""
+    parts = urlsplit(nxt)
+    host = (parts.hostname or '').lower()
+    path = parts.path.rstrip('/')
+    if host in HOSTS and host.endswith('facebook.com'):
+        if path in ('/login', '/login.php'):
+            next_target = parse_qs(parts.query).get('next', [''])[0]
+            if next_target:
+                return next_target
+            raise DownloadError('Facebook bu gönderi için oturum doğrulaması istiyor.', 'login_required')
+        if path.startswith('/checkpoint'):
+            raise DownloadError('Facebook bu gönderi için oturum doğrulaması istiyor.', 'login_required')
+    return nxt
+
+
+def resolve_facebook_share_url(url, *, validate_destination_fn=None, validate_url_fn=None):
+    """Safely follow SSRF-checked HTTPS redirects for fb.watch and facebook.com/share/ links."""
+    check_dest = validate_destination_fn or _default_validate_destination
+    check_url = validate_url_fn or validate_url
+    current = url
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+    for _ in range(5):
+        u = urlsplit(current)
+        host = (u.hostname or '').lower()
+        needs_resolve = host in ('fb.watch', 'www.fb.watch') or u.path.startswith('/share/')
+        if not needs_resolve:
+            return _canonical_facebook_url(current)
+        check_dest(current)
+        req = urllib.request.Request(current, headers=headers, method='HEAD')
+        location = None
+        try:
+            with opener.open(req, timeout=10) as resp:
+                location = resp.headers.get('Location')
+        except urllib.error.HTTPError as exc:
+            if exc.code in (301, 302, 303, 307, 308):
+                location = exc.headers.get('Location')
+            elif exc.code in (405, 403):
+                location = ''
+            else:
+                break
+        except urllib.error.URLError as exc:
+            raise TransientError('Facebook bağlantısı şu an açılamadı. Kısa bir aradan sonra tekrar dene.', 'network') from exc
+        if not location:
+            req_get = urllib.request.Request(current, headers=headers, method='GET')
+            try:
+                with opener.open(req_get, timeout=10) as resp:
+                    location = resp.headers.get('Location')
+                    if not location and resp.status == 200:
+                        snippet = resp.read(65536).decode('utf-8', 'replace')
+                        location = _facebook_share_target(snippet)
+            except urllib.error.HTTPError as inner:
+                if inner.code in (301, 302, 303, 307, 308):
+                    location = inner.headers.get('Location')
+                else:
+                    break
+            except urllib.error.URLError as exc:
+                raise TransientError('Facebook bağlantısı şu an açılamadı. Kısa bir aradan sonra tekrar dene.', 'network') from exc
+        if not location:
+            break
+        raw_next = _unwrap_facebook_redirect(urljoin(current, location))
+        nxt = urljoin(current, raw_next)
+        check_dest(nxt)
+        canonical, platform = check_url(nxt)
+        if platform != 'Facebook':
+            raise ValueError('Paylaşılan Facebook bağlantısı farklı bir adrese yönlendiriyor.')
+        if canonical == current:
+            break
+        current = canonical
+    u = urlsplit(current)
+    host = (u.hostname or '').lower()
+    if host in ('fb.watch', 'www.fb.watch') or u.path.startswith('/share/'):
+        raise DownloadError(
+            'Paylaşılan Facebook bağlantısı doğrudan video adresine çözülemedi. Videoyu açıp tam bağlantıyı yapıştır veya eklentiyi kullan.',
+            'platform_blocked',
+        )
+    return _canonical_facebook_url(current)
+
+
+def video_key(url, platform, video_index=None):
+    """Build a canonical cache identity key for a media URL."""
+    u = urlsplit(url)
+    path = u.path.rstrip('/')
+    if platform == 'YouTube':
+        identity = parse_qs(u.query).get('v', [''])[0] if path == '/watch' else path.split('/')[-1]
+    elif platform == 'X':
+        identity = re.search(r'/status/(\d+)', path).group(1)
+        video = re.search(r'/video/(\d+)$', path)
+        idx = int(video_index) if video_index is not None else (int(video.group(1)) if video else 1)
+        identity += ':video:' + str(idx)
+    elif platform == 'Facebook':
+        qs = parse_qs(u.query)
+        host = u.hostname.lower()
+        fb_host = 'facebook.com' if (host == 'facebook.com' or host.endswith('.facebook.com')) else host
+        if path in ('/watch', '/watch/live', '/video.php', '/video/video.php', '/video/embed'):
+            vid = (qs.get('v') or qs.get('video_id') or [''])[0]
+            identity = 'v:' + vid
+        elif path in ('/permalink.php', '/story.php'):
+            story = (qs.get('story_fbid') or qs.get('v') or [''])[0]
+            page_id = qs.get('id', [''])[0]
+            identity = 'story:' + story + (':' + page_id if page_id else '')
+        else:
+            norm_path = '/reel/' + path[len('/reels/'):] if path.startswith('/reels/') else path
+            identity = fb_host + norm_path
+    else:
+        identity = u.hostname.lower() + path
+    return platform + ':' + identity
