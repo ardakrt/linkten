@@ -124,6 +124,11 @@ class GoogleEndpointTests(unittest.TestCase):
         with patch('urllib.request.urlopen', side_effect=fake_urlopen):
             res = self.client.post('/indir/api/auth/google', json={'access_token': 'ya29.valid_token_12345'})
         self.assertEqual(res.status_code, 200)
+        auth_cookies = [h for h in res.headers.getlist('Set-Cookie') if h.startswith(f'{self.app.COOKIE}=')]
+        self.assertEqual(len(auth_cookies), 1, f'Expected single non-clobbered auth cookie, got: {auth_cookies}')
+        self.assertIn('Path=/;', auth_cookies[0])
+        self.assertNotIn('Path=/indir', auth_cookies[0])
+        self.assertNotIn(f'{self.app.COOKIE}=;', auth_cookies[0])
         session = self.client.get('/indir/api/session').get_json()
         self.assertTrue(session['authenticated'])
         self.assertEqual(session['email'], 'custombtn@example.invalid')
