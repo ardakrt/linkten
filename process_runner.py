@@ -329,9 +329,17 @@ def register_process_runner(ctx):
             error = classify_download_error(
                 '\n'.join(line for line in text.splitlines() if 'ERROR:' in line or line.startswith('AKIS_ERROR ')) or text[-4000:]
             )
-            if track_progress and not ephemeral_run and '[youtube]' in text.lower() and error.code in ('platform_blocked', 'login_required', 'rate_limit'):
+            low_text = text.lower()
+            timings = ctx.jobs[job_id].setdefault('timings', {})
+            warp_rotations = int(timings.get('warp_rotations', 0) or 0)
+            is_yt_error = ('[youtube]' in low_text or '[youtube:tab]' in low_text)
+            should_rotate = (
+                error.code in ('platform_blocked', 'login_required', 'rate_limit')
+                or (error.code == 'unavailable' and warp_rotations < 1)
+            )
+            if track_progress and not ephemeral_run and is_yt_error and should_rotate:
                 if '--load-info-json' not in args and rotate_youtube_proxy(directory, job_id):
-                    ctx.jobs[job_id]['timings']['warp_rotations'] = ctx.jobs[job_id]['timings'].get('warp_rotations', 0) + 1
+                    timings['warp_rotations'] = warp_rotations + 1
                     raise ctx.TransientError(str(error), error.code)
             raise error
         return text
