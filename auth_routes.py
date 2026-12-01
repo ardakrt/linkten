@@ -92,19 +92,56 @@ def register_auth(ctx):
     def auth_google():
         payload = request.get_json() or {}
         credential = payload.get('credential')
-        if not credential or not isinstance(credential, str) or len(credential) > 4096:
+        access_token = payload.get('access_token')
+        has_cred = isinstance(credential, str) and 0 < len(credential) <= 4096
+        has_access = (
+            isinstance(access_token, str)
+            and 0 < len(access_token) <= 4096
+            and all(33 <= ord(ch) <= 126 for ch in access_token)
+        )
+        if not has_cred and not has_access:
             return jsonify(error='Geçersiz Google kimlik bilgisi.'), 400
         if ctx.accounts.limited('oauth-ip', request.remote_addr or '', 20, 300):
             return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
-        try:
-            req = ctx.urllib.request.Request(
-                'https://oauth2.googleapis.com/tokeninfo?id_token=' + quote(credential),
-                headers={'User-Agent': 'Linkten-OAuth/1.0'},
-            )
-            with ctx.urllib.request.urlopen(req, timeout=10) as resp:
-                info = json.loads(resp.read().decode('utf-8'))
-        except Exception:
-            return jsonify(error='Google kimliği doğrulanamadı. Tekrar dene.'), 400
+
+        if has_cred:
+            try:
+                req = ctx.urllib.request.Request(
+                    'https://oauth2.googleapis.com/tokeninfo?id_token=' + quote(credential),
+                    headers={'User-Agent': 'Linkten-OAuth/1.0'},
+                )
+                with ctx.urllib.request.urlopen(req, timeout=10) as resp:
+                    info = json.loads(resp.read().decode('utf-8'))
+            except Exception:
+                return jsonify(error='Google kimliği doğrulanamadı. Tekrar dene.'), 400
+        else:
+            try:
+                t_req = ctx.urllib.request.Request(
+                    'https://oauth2.googleapis.com/tokeninfo?access_token=' + quote(access_token),
+                    headers={'User-Agent': 'Linkten-OAuth/1.0'},
+                )
+                with ctx.urllib.request.urlopen(t_req, timeout=10) as resp:
+                    t_info = json.loads(resp.read().decode('utf-8'))
+                u_req = ctx.urllib.request.Request(
+                    'https://openidconnect.googleapis.com/v1/userinfo',
+                    headers={
+                        'User-Agent': 'Linkten-OAuth/1.0',
+                        'Authorization': 'Bearer ' + access_token,
+                    },
+                )
+                with ctx.urllib.request.urlopen(u_req, timeout=10) as resp:
+                    u_info = json.loads(resp.read().decode('utf-8'))
+            except Exception:
+                return jsonify(error='Google kimliği doğrulanamadı. Tekrar dene.'), 400
+            if t_info.get('sub') and u_info.get('sub') and t_info.get('sub') != u_info.get('sub'):
+                return jsonify(error='Google kullanıcı kimliği doğrulanamadı.'), 400
+            info = {
+                'aud': t_info.get('aud') or t_info.get('audience'),
+                'sub': u_info.get('sub') or t_info.get('sub'),
+                'email': u_info.get('email') or t_info.get('email'),
+                'email_verified': u_info.get('email_verified', t_info.get('email_verified')),
+                'name': u_info.get('name') or u_info.get('given_name') or '',
+            }
 
         if info.get('aud') != ctx.GOOGLE_CLIENT_ID:
             return jsonify(error='Google istemci kimliği eşleşmedi.'), 400
@@ -379,8 +416,7 @@ def register_auth(ctx):
         except ValueError as error:
             return jsonify(error=str(error)), 400
         avatar_media.delete_avatar(ctx.DATA, member_id)
-        with ctx.lock:
-            ctx.invalidate_member_jobs(member_id, True)
+        ctx.invalidate_member_jobs(member_id, True)
         return _clear_auth_cookie(ctx, jsonify(ok=True))
 
     @bp.route('/internal/video-members', methods=['GET', 'POST'])
@@ -400,12 +436,11 @@ def register_auth(ctx):
             if payload.get('action') == 'create':
                 member_id = ctx.accounts.create(payload.get('email'), payload.get('password'), approved=True)
                 return jsonify(ok=True, id=member_id), 201
-            with ctx.lock:
-                ctx.accounts.manage(payload.get('id'), payload.get('action'))
-                if payload.get('action') == 'delete':
-                    avatar_media.delete_avatar(ctx.DATA, payload['id'])
-                if payload.get('action') in ('revoke', 'delete'):
-                    ctx.invalidate_member_jobs(payload['id'], payload['action'] == 'delete')
+            ctx.accounts.manage(payload.get('id'), payload.get('action'))
+            if payload.get('action') == 'delete':
+                avatar_media.delete_avatar(ctx.DATA, payload['id'])
+            if payload.get('action') in ('revoke', 'delete'):
+                ctx.invalidate_member_jobs(payload['id'], payload['action'] == 'delete')
         except ValueError as error:
             return jsonify(error=str(error)), 400
         return jsonify(ok=True)

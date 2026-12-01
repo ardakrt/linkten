@@ -48,6 +48,8 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(stored['id'],str(selected))
 
     def setUp(self):
+        app._last_warp_rotation = None
+        app._retire_primary_extractor = False
         self.owner=app.accounts.create(self._testMethodName+'@example.invalid','pipeline-test-password',True)
         self.addCleanup(lambda:app.accounts.manage(self.owner,'delete'))
 

@@ -29,12 +29,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
   <script src="static/theme.js?v=37"></script>
-  <link rel="stylesheet" href="static/style.css?v=102">
+  <link rel="stylesheet" href="static/style.css?v=107">
   <link rel="stylesheet" href="static/result.css?v=79">
   <link rel="stylesheet" href="static/home.css?v=34">
   <script src="static/common.js?v=11" defer></script>
   <script src="static/enhancements.js?v=45" defer></script>
-  <script src="static/app.js?v=95" defer></script>
+  <script src="static/app.js?v=101" defer></script>
   <script src="static/download-options.js?v=51" defer></script>
   <script src="static/preparation.js?v=64" defer></script>
   <script src="static/extras.js?v=74" defer></script>
@@ -110,100 +110,188 @@
 
   <main id="main">
     <section id="login" class="login" hidden>
-      <div class="auth-story">
-        <h2 id="storyTitle">Bir bağlantı.<br><span>Hepsi sende.</span></h2>
-        <p id="storyDesc">YouTube, X, TikTok, Instagram ve Facebook.<br>Sevdiğin videolar, tek bir yerde.</p>
-        <div id="storyBenefits" class="story-benefits" hidden>
-          <div class="benefit-item">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-            <span><strong>45 dakikaya kadar</strong> uzun video desteği</span>
-          </div>
-          <div class="benefit-item">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-            <span><strong>2 GB dosya kotası</strong> ve en yüksek kalite</span>
-          </div>
-          <div class="benefit-item">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-            <span><strong>iPhone Kestirmeler</strong> ile tek dokunuşla indirme</span>
-          </div>
-          <div class="benefit-item">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-            <span><strong>İndirme geçmişi</strong> ve çoklu indirme sırası</span>
-          </div>
+      <div class="auth-editorial">
+        <div class="auth-editorial-head">
+          <h2 id="showcaseTitle">Tek bağlantı.<br><span>Tüm dosyaların.</span></h2>
+          <p id="showcaseDesc" class="auth-editorial-lead">Video, müzik ve fotoğraf albümlerini reklamsız, orijinal kalitede hazırla; tüm cihazlarından ulaş.</p>
         </div>
-        <div class="story-platforms" aria-label="Desteklenen platformlar">
-          <span><svg class="platform-logo" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6Z"/></svg>YouTube</span>
-          <span><svg class="platform-logo" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2.9a7.1 7.1 0 1 0 0 14.2 7.1 7.1 0 0 0 0-14.2Zm0 1.5a5.6 5.6 0 1 0 0 11.2 5.6 5.6 0 0 0 0-11.2Zm-1.8 2.7L15.1 12l-4.9 2.9Z"/></svg>YouTube Music</span>
-          <span><svg class="platform-logo" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>X</span>
-          <span><svg class="platform-logo" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M16.6 1c.4 3.2 2.2 5.1 5.4 5.3v4.1a10 10 0 0 1-5.3-1.6v7.7a7.5 7.5 0 1 1-6.4-7.4v4.2a3.4 3.4 0 1 0 2.3 3.2V1Z"/></svg>TikTok</span>
-          <span><svg class="platform-logo" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></g><circle cx="17.5" cy="6.5" r="1.2"/></svg>Instagram</span>
-          <span><svg class="platform-logo" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7h-2.5V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4H15c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12Z"/></svg>Facebook</span>
-          <span><svg class="platform-logo" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.09-.5 9.73 1.11a.62.62 0 0 1 .21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.64-1.1 8.15-.57 11.24 1.33a.78.78 0 0 1 .25 1.07Zm.11-2.84c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 1 1-.54-1.8c3.53-1.07 9.41-.86 13.12 1.34a.94.94 0 0 1-.96 1.61Z"/></svg>Spotify</span>
+
+        <div id="authQuotaDeck" class="auth-quota-deck" data-tier="member">
+          <div class="auth-quota-head">
+            <span class="auth-quota-heading">Hesap sınırları</span>
+            <div class="auth-tier-switch" role="tablist" aria-label="Sınır karşılaştırması">
+              <span class="auth-tier-thumb" aria-hidden="true"></span>
+              <button id="quotaTierGuest" class="auth-tier-btn" type="button" role="tab" aria-selected="false" data-tier="guest">Misafir</button>
+              <button id="quotaTierMember" class="auth-tier-btn" type="button" role="tab" aria-selected="true" data-tier="member">Ücretsiz üye</button>
+            </div>
+          </div>
+          <div class="auth-quota-metrics" aria-live="polite">
+            <div class="auth-quota-metric">
+              <div class="auth-quota-value">
+                <span class="nf-value" data-nf-metric="duration" data-value="45">45</span><span class="nf-unit" data-nf-unit="duration">dk</span>
+              </div>
+              <span class="auth-quota-label">Video süresi</span>
+            </div>
+            <div class="auth-quota-metric">
+              <div class="auth-quota-value">
+                <span class="nf-value" data-nf-metric="file" data-value="2">2</span><span class="nf-unit" data-nf-unit="file">GB</span>
+              </div>
+              <span class="auth-quota-label">Tek dosya</span>
+            </div>
+            <div class="auth-quota-metric">
+              <div class="auth-quota-value">
+                <span class="nf-value" data-nf-metric="space" data-value="8">8</span><span class="nf-unit" data-nf-unit="space">GB</span>
+              </div>
+              <span class="auth-quota-label">Çalışma alanı</span>
+            </div>
+          </div>
+          <p id="authQuotaCaption" class="auth-quota-caption">iPhone Kestirmesi v16, Chrome eklentisi, masaüstü ve senkron geçmiş dahil.</p>
+        </div>
+
+        <dl class="auth-ledger" aria-label="Linkten özellikleri">
+          <div class="auth-ledger-row">
+            <dt>4K MP4 · 320 kbps</dt>
+            <dd>Orijinal çözünürlükte video ve yüksek kaliteli MP3 ses</dd>
+          </div>
+          <div class="auth-ledger-row">
+            <dt>iPhone v16 · Masaüstü</dt>
+            <dd>Paylaş menüsünden Fotoğraflar’a, eklenti ve toplu kuyruk</dd>
+          </div>
+          <div class="auth-ledger-row">
+            <dt>Senkron geçmiş · Linkten+</dt>
+            <dd>Cihazlar arası özel indirme arşivi ve ücretsiz üyelik</dd>
+          </div>
+        </dl>
+
+        <div class="auth-platforms" aria-label="Desteklenen platformlar">
+          <span><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6Z"/></svg>YouTube</span>
+          <span><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2.9a7.1 7.1 0 1 0 0 14.2 7.1 7.1 0 0 0 0-14.2Zm0 1.5a5.6 5.6 0 1 0 0 11.2 5.6 5.6 0 0 0 0-11.2Zm-1.8 2.7L15.1 12l-4.9 2.9Z"/></svg>YT Music</span>
+          <span><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.09-.5 9.73 1.11a.62.62 0 0 1 .21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.64-1.1 8.15-.57 11.24 1.33a.78.78 0 0 1 .25 1.07Zm.11-2.84c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 1 1-.54-1.8c3.53-1.07 9.41-.86 13.12 1.34a.94.94 0 0 1-.96 1.61Z"/></svg>Spotify</span>
+          <span><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></g><circle cx="17.5" cy="6.5" r="1.2"/></svg>Instagram</span>
+          <span><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M16.6 1c.4 3.2 2.2 5.1 5.4 5.3v4.1a10 10 0 0 1-5.3-1.6v7.7a7.5 7.5 0 1 1-6.4-7.4v4.2a3.4 3.4 0 1 0 2.3 3.2V1Z"/></svg>TikTok</span>
+          <span><svg class="platform-logo" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill-rule="evenodd" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>X</span>
+          <span><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7h-2.5V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4H15c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12Z"/></svg>Facebook</span>
         </div>
       </div>
 
-      <div class="auth-surface glass">
-        <h1 id="authTitle">Tekrar hoş geldin.</h1>
-        <p id="authIntro" class="intro">E-posta adresin ve şifrenle devam et.</p>
-        <div class="oauth-section">
-          <div id="googleBtnWrapper"></div>
-          <div class="auth-divider"><span>veya</span></div>
-        </div>
-        <form id="loginForm" class="auth-form">
-          <div id="registerVerifyBar" class="auth-verify-bar" hidden>
-            <div class="auth-verify-copy">
-              <span>Doğrulama adresi</span>
-              <strong id="registerVerifyEmail"></strong>
-            </div>
-            <button id="registerEditBtn" type="button" class="quiet">Düzenle</button>
-          </div>
-          <div id="emailGroup" class="auth-field-group">
-            <label for="email">E-posta adresi</label>
-            <div class="email-input-wrap">
-              <input id="email" type="email" autocomplete="username" inputmode="email" maxlength="254" required>
-              <button id="sendCodeButton" type="button" class="button-code" hidden>Kod Gönder</button>
+      <div class="auth-column">
+        <div id="authSheet" class="auth-surface auth-sheet glass">
+          <span class="auth-sheet-handle" aria-hidden="true"></span>
+          <div class="auth-sheet-head">
+            <div class="auth-head-brand">
+              <img src="static/linkten.svg?v=1" width="28" height="28" alt="" aria-hidden="true">
+              <div class="auth-head-copy">
+                <h1 id="authTitle">Linkten’e giriş yap</h1>
+                <p id="authIntro" class="intro">Kaldığın yerden devam et.</p>
+              </div>
             </div>
           </div>
-          <div id="codeGroup" hidden>
-            <div class="code-label-row">
-              <label for="authCode">Doğrulama kodu</label>
-              <button id="registerResendCode" type="button" class="quiet code-resend-btn" hidden>Tekrar Gönder</button>
+
+          <div id="authModeTabs" class="auth-segmented" role="tablist" aria-label="Hesap işlemi">
+            <button id="authTabLogin" class="auth-segment" type="button" role="tab" aria-selected="true">Giriş yap</button>
+            <button id="authTabRegister" class="auth-segment" type="button" role="tab" aria-selected="false">Kayıt ol</button>
+          </div>
+
+          <form id="loginForm" class="auth-form">
+            <div id="registerVerifyBar" class="auth-verify-bar" hidden>
+              <div class="auth-verify-copy">
+                <span>Doğrulama adresi</span>
+                <strong id="registerVerifyEmail"></strong>
+              </div>
+              <button id="registerEditBtn" type="button" class="quiet">Düzenle</button>
             </div>
-            <input id="authCode" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code" aria-describedby="codeHint">
-            <p class="hint" id="codeHint">E-postana gelen 6 haneli güvenlik kodunu gir.</p>
+
+            <div id="authCapsule" class="auth-fields">
+              <div id="emailGroup" class="auth-field">
+                <label for="email" class="auth-field-label">E-posta</label>
+                <div class="auth-input-shell email-input-wrap">
+                  <input id="email" type="email" autocomplete="username" inputmode="email" maxlength="254" placeholder="ornek@alanadi.com" required>
+                  <button id="sendCodeButton" type="button" class="button-code" hidden>Kod gönder</button>
+                </div>
+              </div>
+
+              <div id="passwordGroup" class="auth-field">
+                <div class="auth-field-label-row">
+                  <label for="password" id="passwordLabel" class="auth-field-label">Şifre</label>
+                  <button id="forgotPasswordBtn" type="button" class="quiet forgot-link">Şifremi unuttum</button>
+                </div>
+                <div class="auth-input-shell">
+                  <input id="password" type="password" autocomplete="current-password" maxlength="128" placeholder="Şifreni gir" required>
+                </div>
+              </div>
+
+              <div id="confirmGroup" class="auth-field" hidden>
+                <label for="confirmPassword" class="auth-field-label">Şifre tekrarı</label>
+                <div class="auth-input-shell">
+                  <input id="confirmPassword" type="password" autocomplete="new-password" maxlength="128" placeholder="Şifreni tekrar gir">
+                </div>
+              </div>
+            </div>
+
+            <div id="registerPwMeter" class="auth-pw-meter" hidden aria-live="polite" data-step="0">
+              <div class="auth-pw-segments" aria-hidden="true">
+                <span class="auth-pw-seg"></span>
+                <span class="auth-pw-seg"></span>
+                <span class="auth-pw-seg"></span>
+                <span class="auth-pw-seg"></span>
+              </div>
+              <span id="registerPwFill" class="sr-only"></span>
+              <span id="registerPwLabel" class="auth-pw-label">0/10</span>
+            </div>
+
+            <div id="codeGroup" class="auth-code-group" hidden>
+              <div class="code-label-row">
+                <label for="authCode">Doğrulama kodu</label>
+                <button id="registerResendCode" type="button" class="quiet code-resend-btn" hidden>Tekrar gönder</button>
+              </div>
+              <input id="authCode" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code" aria-describedby="codeHint">
+              <p class="hint" id="codeHint">E-postana gelen 6 haneli güvenlik kodunu gir.</p>
+            </div>
+
+            <div id="loginActionsRow" class="login-actions-row">
+              <label id="rememberGroup" class="remember" title="Çıkış yapana kadar bu cihazda oturumun açık kalsın.">
+                <input id="remember" type="checkbox">
+                <span>Bu cihazda beni hatırla</span>
+              </label>
+            </div>
+
+            <button id="loginButton" type="submit" class="auth-submit-btn">
+              <span class="btn-label">Giriş yap</span>
+              <svg class="auth-submit-arrow" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
+            </button>
+          </form>
+
+          <p id="authNotice" class="auth-notice" role="status" hidden></p>
+
+          <div class="oauth-section">
+            <div class="auth-divider"><span>veya</span></div>
+            <button id="googleSignInBtn" type="button" class="google-auth-btn">
+              <svg class="google-auth-icon" viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+              </svg>
+              <span class="btn-label">Google ile devam et</span>
+            </button>
           </div>
-          <div id="passwordGroup" class="auth-field-group">
-            <label for="password" id="passwordLabel">Şifre</label>
-            <input id="password" type="password" autocomplete="current-password" maxlength="128" required>
-          </div>
-          <div id="confirmGroup" hidden>
-            <label for="confirmPassword">Şifreni tekrar gir</label>
-            <input id="confirmPassword" type="password" autocomplete="new-password" maxlength="128">
-            <p class="hint">En az 10 karakter kullan.</p>
-          </div>
-          <div id="loginActionsRow" class="login-actions-row">
-            <label id="rememberGroup" class="remember" title="Çıkış yapana kadar bu cihazda oturumun açık kalsın.">
-              <input id="remember" type="checkbox">
-              <span>Beni hatırla</span>
-            </label>
-            <button id="forgotPasswordBtn" type="button" class="quiet forgot-link">Şifremi unuttum</button>
-          </div>
-          <button id="loginButton" type="submit"><span class="btn-label">Giriş yap</span> <span aria-hidden="true">→</span></button>
-        </form>
-        <p id="authNotice" class="auth-notice" role="status" hidden></p>
-        <p id="forgotBackRow" class="auth-switch" hidden>
-          <button id="forgotBack" type="button" class="quiet">← Giriş ekranına dön</button>
-        </p>
-        <div class="auth-foot-links">
-          <p class="auth-switch">
-            <span id="authSwitchHint">Hesabın yok mu?</span>
-            <button id="authSwitch" type="button" class="quiet">Üyelik oluştur</button>
+
+          <p id="forgotBackRow" class="auth-forgot-back" hidden>
+            <button id="forgotBack" type="button" class="quiet">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+              Giriş ekranına dön
+            </button>
           </p>
-          <p class="auth-switch">
-            <button id="authBack" type="button" class="quiet">← Misafir devam et</button>
-          </p>
+
+          <p class="auth-legal hint">Devam ederek <a href="kullanim-sartlari" target="_blank" rel="noopener">Kullanım Şartları</a> ve <a href="gizlilik" target="_blank" rel="noopener">Gizlilik Politikası</a>’nı kabul etmiş olursun.</p>
         </div>
-        <p class="auth-legal hint">Devam ederek <a href="kullanim-sartlari" target="_blank" rel="noopener">Kullanım Şartları</a> ve <a href="gizlilik" target="_blank" rel="noopener">Gizlilik Politikası</a>'nı kabul etmiş olursun.</p>
+
+        <div class="auth-stage-foot">
+          <button id="authBack" type="button" class="quiet auth-guest-back">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+            Misafir olarak devam et
+          </button>
+        </div>
       </div>
     </section>
 

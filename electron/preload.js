@@ -4,6 +4,7 @@ const LOCAL_PROGRESS_CHANNEL = 'akis:local-progress';
 
 contextBridge.exposeInMainWorld('akisDesktop', {
   isDesktop: true,
+  startGoogleAuth: () => ipcRenderer.invoke('akis:start-google-auth'),
   startLocalDownload: (opts) => ipcRenderer.invoke('akis:start-local-download', opts),
   cancelLocalDownload: (id) => ipcRenderer.invoke('akis:cancel-local-download', id),
   onLocalProgress: (callback) => {

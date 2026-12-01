@@ -1,7 +1,8 @@
 const BASE_ORIGIN = 'https://linkten.app';
 const BASE_URL = BASE_ORIGIN;
 const API_BASE = BASE_URL + '/api/';
-const COOKIE_NAME = 'video_member';
+const COOKIE_NAME = 'video_auth';
+const LEGACY_COOKIE_NAME = 'video_member';
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
 const PLATFORM_COOKIE_DOMAINS = {
   YouTube: ['youtube.com'],
@@ -141,7 +142,7 @@ async function syncBrowserCookie(token, remember = true) {
       url: BASE_URL + '/',
       name: COOKIE_NAME,
       value: token,
-      path: '/indir',
+      path: '/',
       secure: true,
       httpOnly: true,
       sameSite: 'strict'
@@ -157,11 +158,13 @@ async function syncBrowserCookie(token, remember = true) {
 
 async function clearSessionToken() {
   await chrome.storage.local.remove(['sessionToken']);
-  try {
-    await chrome.cookies.remove({ url: BASE_URL + '/', name: COOKIE_NAME });
-  } catch {
-    // Ignore
+  const removals = [];
+  for (const url of [BASE_URL + '/', BASE_URL + '/indir']) {
+    for (const name of [COOKIE_NAME, LEGACY_COOKIE_NAME]) {
+      removals.push(Promise.resolve().then(() => chrome.cookies.remove({ url, name })).catch(() => {}));
+    }
   }
+  await Promise.allSettled(removals);
 }
 
 async function apiRequest(path, body) {
