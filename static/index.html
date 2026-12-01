@@ -29,12 +29,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
   <script src="static/theme.js?v=37"></script>
-  <link rel="stylesheet" href="static/style.css?v=108">
+  <link rel="stylesheet" href="static/style.css?v=109">
   <link rel="stylesheet" href="static/result.css?v=80">
-  <link rel="stylesheet" href="static/home.css?v=34">
+  <link rel="stylesheet" href="static/home.css?v=35">
   <script src="static/platforms.js?v=1" defer></script>
   <script src="static/common.js?v=12" defer></script>
-  <script src="static/enhancements.js?v=46" defer></script>
+  <script src="static/enhancements.js?v=47" defer></script>
   <script src="static/app.js?v=102" defer></script>
   <script src="static/download-options.js?v=51" defer></script>
   <script src="static/preparation.js?v=65" defer></script>
@@ -304,6 +304,36 @@
         </div>
       </div>
 
+      <div class="platforms-picker">
+        <button id="platformsToggle" class="quiet platforms-trigger" type="button" aria-expanded="false" aria-controls="supportedPlatformsPanel">
+          <svg class="platforms-trigger-plus" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Desteklenen platformlar</span>
+          <svg class="platforms-trigger-chevron" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
+        <div id="supportedPlatformsPanel" class="platforms-popover glass" role="region" aria-label="Desteklenen platformlar" hidden>
+          <div class="platforms-popover-head">
+            <span class="platforms-popover-title">Video, ses, fotoğraf ve listeler</span>
+            <span class="platforms-popover-count">14 kaynak</span>
+          </div>
+          <div class="platforms" aria-label="Desteklenen platformlar listesi">
+            <span data-platform="youtube"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6Z"/></svg>YouTube</span>
+            <span data-platform="ytmusic"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2.9a7.1 7.1 0 1 0 0 14.2 7.1 7.1 0 0 0 0-14.2Zm0 1.5a5.6 5.6 0 1 0 0 11.2 5.6 5.6 0 0 0 0-11.2Zm-1.8 2.7L15.1 12l-4.9 2.9Z"/></svg>YouTube Music</span>
+            <span data-platform="x"><svg class="platform-logo" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>X</span>
+            <span data-platform="tiktok"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M16.6 1c.4 3.2 2.2 5.1 5.4 5.3v4.1a10 10 0 0 1-5.3-1.6v7.7a7.5 7.5 0 1 1-6.4-7.4v4.2a3.4 3.4 0 1 0 2.3 3.2V1Z"/></svg>TikTok</span>
+            <span data-platform="instagram"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></g><circle cx="17.5" cy="6.5" r="1.2"/></svg>Instagram</span>
+            <span data-platform="facebook"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7h-2.5V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4H15c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12Z"/></svg>Facebook</span>
+            <span data-platform="spotify"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.09-.5 9.73 1.11a.62.62 0 0 1 .21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.64-1.1 8.15-.57 11.24 1.33a.78.78 0 0 1 .25 1.07Zm.11-2.84c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 1 1-.54-1.8c3.53-1.07 9.41-.86 13.12 1.34a.94.94 0 0 1-.96 1.61Z"/></svg>Spotify</span>
+            <span data-platform="reddit"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="14.5" rx="7" ry="5"/><path d="M12 9.5 13.4 4.8l3.6.8"/><circle cx="18.5" cy="5.8" r="1.3"/><path d="M9.6 16.5c1.5.9 3.3.9 4.8 0"/></g><circle cx="9.6" cy="13.6" r="1.05"/><circle cx="14.4" cy="13.6" r="1.05"/></svg>Reddit</span>
+            <span data-platform="soundcloud"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12.7 6.8a5.2 5.2 0 0 1 5 3.6 3.5 3.5 0 0 1 1.8 6.8H12V6.85c.23-.03.46-.05.7-.05ZM9.2 8.7h1.4v8.5H9.2V8.7Zm-2.7 2h1.4v6.5H6.5v-6.5Zm-2.7 1.6h1.4v4.9H3.8v-4.9ZM1.2 14h1.3v3.2H1.2V14Z"/></svg>SoundCloud</span>
+            <span data-platform="twitch"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M4.3 2 3 5.5v13.2h4.6V22l3.3-3.3h2.9l6.2-6.2V2H4.3Zm14 9.7-2.6 2.6h-4l-2.6 2.6v-2.6H5.7V3.7h12.6v8Zm-5-4.4v4.3h1.7V7.3h-1.7Zm-4.2 0v4.3h1.7V7.3H9.1Z"/></svg>Twitch</span>
+            <span data-platform="pinterest"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M12 2a10 10 0 0 0-3.64 19.31c-.05-.83-.01-1.83.21-2.73l1.56-6.6s-.39-.77-.39-1.92c0-1.8 1.04-3.14 2.34-3.14 1.1 0 1.64.83 1.64 1.82 0 1.11-.71 2.77-1.07 4.31-.31 1.29.65 2.34 1.92 2.34 2.3 0 3.85-2.95 3.85-6.45 0-2.66-1.79-4.65-5.05-4.65-3.68 0-5.98 2.75-5.98 5.82 0 1.06.31 1.81.8 2.39.22.27.26.37.17.68l-.26 1.04c-.09.33-.35.45-.65.33-1.82-.74-2.67-2.74-2.67-4.98 0-3.7 3.12-8.14 9.31-8.14 4.97 0 8.24 3.6 8.24 7.46 0 5.11-2.84 8.93-7.03 8.93-1.41 0-2.73-.76-3.18-1.62l-.89 3.53c-.32 1.17-.95 2.33-1.51 3.24A10 10 0 1 0 12 2Z"/></svg>Pinterest</span>
+            <span data-platform="threads"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 11.2c-.3-4.6-3.5-7.4-7.5-7.4C7.3 3.8 4 7.3 4 12s3.3 8.2 8 8.2c3.1 0 5.5-1.3 6.8-3.6"/><path d="M15.6 12.3c0 2.1-1.3 3.4-3.3 3.4-1.8 0-3.1-1.2-3.1-2.9 0-1.8 1.3-3 3.2-3 1.5 0 2.6.8 3.1 2.1.3-2.5-.8-4.1-3.3-4.1-1.4 0-2.5.5-3.3 1.3"/></g></svg>Threads</span>
+            <span data-platform="bluesky"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12 10.8C9.8 6.6 5 3.6 3.2 5c-1.5 1.1-.8 5.9.1 7.6.8 1.5 3.1 2.2 5.4 1.9-2.8.5-5.3 2-3.4 4.9 1.8 2.8 5.2-.3 6.7-3.4 1.5 3.1 4.9 6.2 6.7 3.4 1.9-2.9-.6-4.4-3.4-4.9 2.3.3 4.6-.4 5.4-1.9.9-1.7 1.6-6.5.1-7.6-1.8-1.4-6.6 1.6-8.8 5.8Z"/></svg>Bluesky</span>
+            <span data-platform="vimeo"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M21.5 7.4c-.1 2.2-1.6 5.2-4.6 9-3 3.9-5.6 5.8-7.7 5.8-1.3 0-2.4-1.2-3.3-3.6l-1.8-6.6c-.7-2.4-1.4-3.6-2.2-3.6-.2 0-.8.3-1.8 1L0 8.1c1.2-1 2.3-2 3.4-3C5 3.8 6.2 3.1 7 3c1.8-.2 2.9 1.1 3.3 3.8.5 3 .8 4.9 1 5.6.5 2.4 1.1 3.6 1.8 3.6.5 0 1.3-.8 2.4-2.5 1.1-1.7 1.6-3 1.7-3.9.2-1.5-.4-2.2-1.7-2.2-.6 0-1.2.1-1.9.4 1.3-4.1 3.7-6.1 7.3-6 2.6.1 3.9 1.8 3.6 5.6Z"/></svg>Vimeo</span>
+          </div>
+        </div>
+      </div>
+
       <div class="workspace glass">
         <span class="workspace-link-feedback" aria-hidden="true"><span></span></span>
         <form id="linkForm">
@@ -324,22 +354,6 @@
           </div>
           <p id="linkHint" class="sr-only">Desteklenen bir bağlantıyı yapıştırdığında kullanılabilir seçenekler yüklenir.</p>
         </form>
-        <div class="platforms" aria-label="Desteklenen platformlar">
-          <span data-platform="youtube"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6Z"/></svg>YouTube</span>
-          <span data-platform="ytmusic"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2.9a7.1 7.1 0 1 0 0 14.2 7.1 7.1 0 0 0 0-14.2Zm0 1.5a5.6 5.6 0 1 0 0 11.2 5.6 5.6 0 0 0 0-11.2Zm-1.8 2.7L15.1 12l-4.9 2.9Z"/></svg>YouTube Music</span>
-          <span data-platform="x"><svg class="platform-logo" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>X</span>
-          <span data-platform="tiktok"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M16.6 1c.4 3.2 2.2 5.1 5.4 5.3v4.1a10 10 0 0 1-5.3-1.6v7.7a7.5 7.5 0 1 1-6.4-7.4v4.2a3.4 3.4 0 1 0 2.3 3.2V1Z"/></svg>TikTok</span>
-          <span data-platform="instagram"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></g><circle cx="17.5" cy="6.5" r="1.2"/></svg>Instagram</span>
-          <span data-platform="facebook"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7h-2.5V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4H15c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12Z"/></svg>Facebook</span>
-          <span data-platform="spotify"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.09-.5 9.73 1.11a.62.62 0 0 1 .21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.64-1.1 8.15-.57 11.24 1.33a.78.78 0 0 1 .25 1.07Zm.11-2.84c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 1 1-.54-1.8c3.53-1.07 9.41-.86 13.12 1.34a.94.94 0 0 1-.96 1.61Z"/></svg>Spotify</span>
-          <span data-platform="reddit"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="14.5" rx="7" ry="5"/><path d="M12 9.5 13.4 4.8l3.6.8"/><circle cx="18.5" cy="5.8" r="1.3"/><path d="M9.6 16.5c1.5.9 3.3.9 4.8 0"/></g><circle cx="9.6" cy="13.6" r="1.05"/><circle cx="14.4" cy="13.6" r="1.05"/></svg>Reddit</span>
-          <span data-platform="soundcloud"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12.7 6.8a5.2 5.2 0 0 1 5 3.6 3.5 3.5 0 0 1 1.8 6.8H12V6.85c.23-.03.46-.05.7-.05ZM9.2 8.7h1.4v8.5H9.2V8.7Zm-2.7 2h1.4v6.5H6.5v-6.5Zm-2.7 1.6h1.4v4.9H3.8v-4.9ZM1.2 14h1.3v3.2H1.2V14Z"/></svg>SoundCloud</span>
-          <span data-platform="twitch"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M4.3 2 3 5.5v13.2h4.6V22l3.3-3.3h2.9l6.2-6.2V2H4.3Zm14 9.7-2.6 2.6h-4l-2.6 2.6v-2.6H5.7V3.7h12.6v8Zm-5-4.4v4.3h1.7V7.3h-1.7Zm-4.2 0v4.3h1.7V7.3H9.1Z"/></svg>Twitch</span>
-          <span data-platform="pinterest"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M12 2a10 10 0 0 0-3.64 19.31c-.05-.83-.01-1.83.21-2.73l1.56-6.6s-.39-.77-.39-1.92c0-1.8 1.04-3.14 2.34-3.14 1.1 0 1.64.83 1.64 1.82 0 1.11-.71 2.77-1.07 4.31-.31 1.29.65 2.34 1.92 2.34 2.3 0 3.85-2.95 3.85-6.45 0-2.66-1.79-4.65-5.05-4.65-3.68 0-5.98 2.75-5.98 5.82 0 1.06.31 1.81.8 2.39.22.27.26.37.17.68l-.26 1.04c-.09.33-.35.45-.65.33-1.82-.74-2.67-2.74-2.67-4.98 0-3.7 3.12-8.14 9.31-8.14 4.97 0 8.24 3.6 8.24 7.46 0 5.11-2.84 8.93-7.03 8.93-1.41 0-2.73-.76-3.18-1.62l-.89 3.53c-.32 1.17-.95 2.33-1.51 3.24A10 10 0 1 0 12 2Z"/></svg>Pinterest</span>
-          <span data-platform="threads"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 11.2c-.3-4.6-3.5-7.4-7.5-7.4C7.3 3.8 4 7.3 4 12s3.3 8.2 8 8.2c3.1 0 5.5-1.3 6.8-3.6"/><path d="M15.6 12.3c0 2.1-1.3 3.4-3.3 3.4-1.8 0-3.1-1.2-3.1-2.9 0-1.8 1.3-3 3.2-3 1.5 0 2.6.8 3.1 2.1.3-2.5-.8-4.1-3.3-4.1-1.4 0-2.5.5-3.3 1.3"/></g></svg>Threads</span>
-          <span data-platform="bluesky"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12 10.8C9.8 6.6 5 3.6 3.2 5c-1.5 1.1-.8 5.9.1 7.6.8 1.5 3.1 2.2 5.4 1.9-2.8.5-5.3 2-3.4 4.9 1.8 2.8 5.2-.3 6.7-3.4 1.5 3.1 4.9 6.2 6.7 3.4 1.9-2.9-.6-4.4-3.4-4.9 2.3.3 4.6-.4 5.4-1.9.9-1.7 1.6-6.5.1-7.6-1.8-1.4-6.6 1.6-8.8 5.8Z"/></svg>Bluesky</span>
-          <span data-platform="vimeo"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M21.5 7.4c-.1 2.2-1.6 5.2-4.6 9-3 3.9-5.6 5.8-7.7 5.8-1.3 0-2.4-1.2-3.3-3.6l-1.8-6.6c-.7-2.4-1.4-3.6-2.2-3.6-.2 0-.8.3-1.8 1L0 8.1c1.2-1 2.3-2 3.4-3C5 3.8 6.2 3.1 7 3c1.8-.2 2.9 1.1 3.3 3.8.5 3 .8 4.9 1 5.6.5 2.4 1.1 3.6 1.8 3.6.5 0 1.3-.8 2.4-2.5 1.1-1.7 1.6-3 1.7-3.9.2-1.5-.4-2.2-1.7-2.2-.6 0-1.2.1-1.9.4 1.3-4.1 3.7-6.1 7.3-6 2.6.1 3.9 1.8 3.6 5.6Z"/></svg>Vimeo</span>
-        </div>
       </div>
 
       <p id="message" role="alert" hidden></p>
