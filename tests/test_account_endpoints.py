@@ -32,7 +32,7 @@ class AccountEndpointTests(unittest.TestCase):
             self.assertIn(text, body)
             self.assertIn('static/linkten.svg?v=1', body)
             self.assertIn('static/theme.js?v=37', body)
-            self.assertIn('static/style.css?v=107', body)
+            self.assertIn('static/style.css?v=108', body)
             self.assertIn('static/legal.js?v=2', body)
             self.assertIn('data-theme-toggle', body)
             self.assertIn('property="og:image"', body)

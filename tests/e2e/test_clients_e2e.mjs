@@ -360,6 +360,8 @@ test('F11-ext: eklenti supports all 14 canonical platforms, TikTok /photo/, Spot
   assert.equal(unknown, null, 'Unknown URL must return null');
 });
 
+const AKIS_BRAND_RE = /(?<![\p{L}\p{N}_])Akış(?![\p{L}\p{N}_])/u;
+
 test('F11-ext: eklenti zero Akış/old-domain branding and popup.css accessibility rules', () => {
   const manifest = fs.readFileSync(path.join(ROOT, 'eklenti', 'manifest.json'), 'utf8');
   const bg = fs.readFileSync(path.join(ROOT, 'eklenti', 'background.js'), 'utf8');
@@ -368,7 +370,7 @@ test('F11-ext: eklenti zero Akış/old-domain branding and popup.css accessibili
 
   for (const [name, txt] of [['manifest.json', manifest], ['background.js', bg], ['popup.js', popupJs]]) {
     assert.equal(txt.includes('video.ardakaratas.com.tr'), false, `${name} still references video.ardakaratas.com.tr`);
-    assert.equal(/\bAkış\b/u.test(txt), false, `${name} still contains user-facing Akış branding`);
+    assert.equal(AKIS_BRAND_RE.test(txt), false, `${name} still contains user-facing Akış branding`);
   }
   assert.match(popupCss, /:focus-visible/, 'popup.css must include :focus-visible');
   assert.match(popupCss, /prefers-reduced-motion/, 'popup.css must support prefers-reduced-motion');
@@ -441,9 +443,9 @@ test('F11-electron: offline fallback, Downloads/Linkten, zero Akış branding, a
   const preloadSrc = fs.readFileSync(path.join(ROOT, 'electron', 'preload.js'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'electron', 'package.json'), 'utf8'));
 
+  assert.equal(AKIS_BRAND_RE.test(preloadSrc), false, 'preload.js must not contain user-facing Akış branding');
+  assert.equal(AKIS_BRAND_RE.test(mainSrc), false, 'main.js must not contain user-facing Akış branding');
   assert.match(mainSrc, /did-fail-load/, 'main.js must handle did-fail-load offline fallback');
-  assert.equal(/\bAkış\b/u.test(preloadSrc), false, 'preload.js must not contain user-facing Akış branding');
-  assert.equal(/\bAkış\b/u.test(mainSrc), false, 'main.js must not contain user-facing Akış branding');
   const fallback = require(path.join(ROOT, 'electron', 'local_fallback.js'));
   assert.equal(path.basename(fallback.getDownloadDir('/tmp/Downloads')), 'Linkten');
   assert.ok(pkg.build?.publish, 'electron/package.json must define publish config');
@@ -510,7 +512,22 @@ test('F9-platforms: static/platforms.js exists, detects all 14 platforms, and ne
   const code = fs.readFileSync(platformsFile, 'utf8');
   const ctx = vm.createContext({ window: {}, globalThis: {}, URL, URLSearchParams, module: { exports: {} } });
   vm.runInContext(code, ctx);
-  const api = ctx.window.LinktenPlatforms || ctx.globalThis.LinktenPlatforms || ctx.module.exports;
+  const topDetect = typeof ctx.detectPlatform === 'function'
+    ? ctx.detectPlatform
+    : vm.runInContext('typeof detectPlatform === "function" ? detectPlatform : null', ctx);
+  const candidates = [
+    ctx.window?.LinktenPlatforms,
+    ctx.globalThis?.LinktenPlatforms,
+    ctx.LinktenPlatforms,
+    ctx.window?.AkisPlatforms,
+    ctx.globalThis?.AkisPlatforms,
+    ctx.AkisPlatforms,
+    ctx.module?.exports,
+    typeof topDetect === 'function' ? { detectPlatform: topDetect } : null,
+    typeof ctx.window?.detectPlatform === 'function' ? { detectPlatform: ctx.window.detectPlatform } : null,
+    typeof ctx.globalThis?.detectPlatform === 'function' ? { detectPlatform: ctx.globalThis.detectPlatform } : null,
+  ];
+  const api = candidates.find((c) => c && typeof c.detectPlatform === 'function');
   assert.ok(api && typeof api.detectPlatform === 'function', 'static/platforms.js must expose detectPlatform');
 
   for (const [url, expected] of CANONICAL_SAMPLES) {

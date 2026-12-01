@@ -23,21 +23,22 @@
   <meta name="twitter:title" content="Linkten — Linki bırak. Dosyanı al.">
   <meta name="twitter:description" content="Video, müzik, fotoğraf ve çalma listeleri için indirme seçeneklerini gör.">
   <meta name="twitter:image" content="https://linkten.app/static/og-cover.jpg?v=3">
-  <link rel="manifest" href="static/manifest.webmanifest?v=35">
+  <link rel="manifest" href="static/manifest.webmanifest?v=36">
   <link rel="apple-touch-icon" href="static/icon-192.png?v=34">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
   <script src="static/theme.js?v=37"></script>
-  <link rel="stylesheet" href="static/style.css?v=107">
-  <link rel="stylesheet" href="static/result.css?v=79">
+  <link rel="stylesheet" href="static/style.css?v=108">
+  <link rel="stylesheet" href="static/result.css?v=80">
   <link rel="stylesheet" href="static/home.css?v=34">
-  <script src="static/common.js?v=11" defer></script>
-  <script src="static/enhancements.js?v=45" defer></script>
-  <script src="static/app.js?v=101" defer></script>
+  <script src="static/platforms.js?v=1" defer></script>
+  <script src="static/common.js?v=12" defer></script>
+  <script src="static/enhancements.js?v=46" defer></script>
+  <script src="static/app.js?v=102" defer></script>
   <script src="static/download-options.js?v=51" defer></script>
-  <script src="static/preparation.js?v=64" defer></script>
-  <script src="static/extras.js?v=74" defer></script>
+  <script src="static/preparation.js?v=65" defer></script>
+  <script src="static/extras.js?v=75" defer></script>
   <script src="static/home.js?v=19" defer></script>
   <!-- akis-home-data -->
 </head>
@@ -331,6 +332,13 @@
           <span data-platform="instagram"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></g><circle cx="17.5" cy="6.5" r="1.2"/></svg>Instagram</span>
           <span data-platform="facebook"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7h-2.5V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4H15c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12Z"/></svg>Facebook</span>
           <span data-platform="spotify"><svg class="platform-logo" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.09-.5 9.73 1.11a.62.62 0 0 1 .21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.64-1.1 8.15-.57 11.24 1.33a.78.78 0 0 1 .25 1.07Zm.11-2.84c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 1 1-.54-1.8c3.53-1.07 9.41-.86 13.12 1.34a.94.94 0 0 1-.96 1.61Z"/></svg>Spotify</span>
+          <span data-platform="reddit">Reddit</span>
+          <span data-platform="soundcloud">SoundCloud</span>
+          <span data-platform="twitch">Twitch</span>
+          <span data-platform="pinterest">Pinterest</span>
+          <span data-platform="threads">Threads</span>
+          <span data-platform="bluesky">Bluesky</span>
+          <span data-platform="vimeo">Vimeo</span>
         </div>
       </div>
 
@@ -383,10 +391,20 @@
                     <svg class="preview-toggle-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                     <span id="previewFileLabel">Önizle</span>
                   </button>
+                  <button id="shareJobButton" class="quiet share-job-btn" type="button" hidden>
+                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.7 15.4 6.8m-6.8 6.5 6.8 3.9"/></svg>
+                    <span>24s Paylaş</span>
+                  </button>
+                  <a id="subtitleFileButton" class="quiet" href="#" hidden>Altyazıyı indir</a>
                   <div id="desktopCompletedActions" class="desktop-completed-actions" hidden>
                     <button id="desktopOpenFile" class="button" type="button">Videoyu aç</button>
                     <button id="desktopShowFolder" class="quiet" type="button">Klasörde göster</button>
                   </div>
+                </div>
+                <div id="shareLinkBox" class="share-link-box" hidden>
+                  <input id="shareLinkInput" type="text" readonly aria-label="24 saatlik paylaşım bağlantısı">
+                  <button id="copyShareLinkButton" class="quiet" type="button">Kopyala</button>
+                  <button id="revokeShareLinkButton" class="quiet" type="button">İptal et</button>
                 </div>
                 <p id="size" class="hint"></p>
               </div>
@@ -453,7 +471,63 @@
               </label>
             </div>
           </div>
+          <div id="chapterWrap" class="chapter-wrap" hidden>
+            <span class="power-section-label">Bölümler (Tıklayarak kırpma aralığı seç)</span>
+            <div id="chapterList" class="chapter-list" aria-label="Video bölümleri"></div>
+          </div>
           <div id="qualityOptions" class="quality-options" aria-describedby="qualityHint"></div>
+          <div id="powerOptions" class="power-options-grid">
+            <div id="trimControls" class="power-trim-row">
+              <div class="power-field">
+                <label for="clipStart">Başlangıç (sn)</label>
+                <input id="clipStart" name="clip_start" data-option="clip_start" type="number" min="0" step="1" placeholder="0" inputmode="decimal">
+              </div>
+              <div class="power-field">
+                <label for="clipEnd">Bitiş (sn)</label>
+                <input id="clipEnd" name="clip_end" data-option="clip_end" type="number" min="1" step="1" placeholder="Son" inputmode="decimal">
+              </div>
+            </div>
+            <div id="subtitleControls" class="power-group">
+              <div class="power-field">
+                <label for="subtitleModeSelect">Altyazı</label>
+                <select id="subtitleModeSelect" name="subtitle_mode" data-option="subtitle_mode">
+                  <option value="none">Altyazı yok</option>
+                  <option value="embed">Videoya göm (MP4)</option>
+                  <option value="srt">Ayrı SRT indir</option>
+                  <option value="vtt">Ayrı VTT indir</option>
+                </select>
+              </div>
+              <div class="power-field" id="subtitleLangField" hidden>
+                <label for="subtitleLangSelect">Altyazı dili</label>
+                <select id="subtitleLangSelect" name="subtitle_lang" data-option="subtitle_lang"></select>
+              </div>
+            </div>
+            <div id="sponsorblockRow" class="power-group power-check-row" hidden>
+              <label class="power-toggle">
+                <input id="sponsorblockToggle" name="sponsorblock" data-option="sponsorblock" type="checkbox" disabled>
+                <span>Sponsor bölümlerini atla (SponsorBlock)</span>
+              </label>
+            </div>
+            <div id="audioAdvancedControls" class="power-group" hidden>
+              <div class="power-field">
+                <label for="audioFormatSelect">Ses biçimi</label>
+                <select id="audioFormatSelect" name="audio_format" data-option="audio_format">
+                  <option value="mp3">MP3</option>
+                  <option value="m4a">M4A · AAC</option>
+                  <option value="opus">OPUS</option>
+                  <option value="flac">FLAC · Kayıpsız</option>
+                </select>
+              </div>
+              <label class="power-toggle">
+                <input id="loudnormToggle" name="loudnorm" data-option="loudnorm" type="checkbox">
+                <span>Ses seviyesini eşitle</span>
+              </label>
+              <label class="power-toggle">
+                <input id="embedCoverToggle" name="embed_cover" data-option="embed_cover" type="checkbox">
+                <span>Kare kapak ekle</span>
+              </label>
+            </div>
+          </div>
           <div class="quality-footer">
             <details id="fileOptions" class="file-options">
               <summary>Dosya adını özelleştir</summary>
@@ -533,6 +607,11 @@
         <a href="ayarlar#baglantilar">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></svg>
           iPhone kestirmesi
+          <svg class="connection-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+        </a>
+        <a id="desktopCard" data-desktop-card href="https://github.com/ardakrt/video-downloader/releases/latest" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+          Masaüstü uygulaması
           <svg class="connection-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
         </a>
         <p id="homeConnectionAccess" class="hint" hidden>Kurulum için hesabına giriş yap.</p>

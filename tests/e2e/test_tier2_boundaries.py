@@ -223,32 +223,49 @@ class TestTier2F4TrimBoundaries(unittest.TestCase):
         cls.server = E2EServer().start()
         cls.client = cls.server.client()
         assert cls.client.login_google(credential='valid-f4bound').status == 200
-        cls.jid, _ = cls.client.inspect_and_wait('https://www.youtube.com/watch?v=TRIMBOUND01')
+        cls._url_seq = 0
 
     @classmethod
     def tearDownClass(cls):
         cls.server.stop()
 
+    def setUp(self):
+        self.client.post('/indir/api/queue/clear', {'include_ready': True})
+
+    def _post_download_fresh(self, payload: dict):
+        self.client.post('/indir/api/queue/clear', {'include_ready': True})
+        type(self)._url_seq += 1
+        vid = f'TRIMBND{type(self)._url_seq:04d}'
+        jid, ready = self.client.inspect_and_wait(f'https://www.youtube.com/watch?v={vid}')
+        self.assertEqual(ready.get('status'), 'ready', f'Precondition failed: expected ready job, got {ready}')
+        r = self.client.post(f'/indir/api/jobs/{jid}/download', payload)
+        if r.status == 400:
+            after = self.client.get(f'/indir/api/jobs/{jid}').json()
+            self.assertEqual(after.get('status'), 'ready', f'400 must come from boundary validation, not status={after.get("status")}')
+        elif r.status == 202:
+            self.client.wait_for_job(jid, statuses=('complete', 'error'))
+        return r
+
     def test_f4_b01_negative_clip_start_rejected_400(self):
-        r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'video', 'quality': 720, 'clip_start': -5, 'clip_end': 20})
+        r = self._post_download_fresh({'mode': 'video', 'quality': 720, 'clip_start': -5, 'clip_end': 20})
         self.assertEqual(r.status, 400)
 
     def test_f4_b02_clip_end_le_clip_start_rejected_400(self):
-        r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'video', 'quality': 720, 'clip_start': 30, 'clip_end': 30})
+        r = self._post_download_fresh({'mode': 'video', 'quality': 720, 'clip_start': 30, 'clip_end': 30})
         self.assertEqual(r.status, 400)
 
     def test_f4_b03_clip_shorter_than_one_second_rejected_400(self):
-        r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'video', 'quality': 720, 'clip_start': 10.0, 'clip_end': 10.5})
+        r = self._post_download_fresh({'mode': 'video', 'quality': 720, 'clip_start': 10.0, 'clip_end': 10.5})
         self.assertEqual(r.status, 400)
 
     def test_f4_b04_clip_end_exceeding_duration_rejected_400(self):
-        r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'video', 'quality': 720, 'clip_start': 10, 'clip_end': 9999})
+        r = self._post_download_fresh({'mode': 'video', 'quality': 720, 'clip_start': 10, 'clip_end': 9999})
         self.assertEqual(r.status, 400)
 
     def test_f4_b05_non_numeric_or_partial_clip_bounds_rejected_400(self):
-        r1 = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'video', 'quality': 720, 'clip_start': 'abc', 'clip_end': 20})
+        r1 = self._post_download_fresh({'mode': 'video', 'quality': 720, 'clip_start': 'abc', 'clip_end': 20})
         self.assertEqual(r1.status, 400)
-        r2 = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'video', 'quality': 720, 'clip_start': 10})
+        r2 = self._post_download_fresh({'mode': 'video', 'quality': 720, 'clip_start': 10})
         self.assertEqual(r2.status, 400)
 
 
@@ -260,22 +277,39 @@ class TestTier2F5SubtitleBoundaries(unittest.TestCase):
         cls.server = E2EServer().start()
         cls.client = cls.server.client()
         assert cls.client.login_google(credential='valid-f5bound').status == 200
-        cls.jid, _ = cls.client.inspect_and_wait('https://www.youtube.com/watch?v=SUBBOUND001')
+        cls._url_seq = 0
 
     @classmethod
     def tearDownClass(cls):
         cls.server.stop()
 
+    def setUp(self):
+        self.client.post('/indir/api/queue/clear', {'include_ready': True})
+
+    def _post_download_fresh(self, payload: dict):
+        self.client.post('/indir/api/queue/clear', {'include_ready': True})
+        type(self)._url_seq += 1
+        vid = f'SUBBND{type(self)._url_seq:05d}'
+        jid, ready = self.client.inspect_and_wait(f'https://www.youtube.com/watch?v={vid}')
+        self.assertEqual(ready.get('status'), 'ready', f'Precondition failed: expected ready job, got {ready}')
+        r = self.client.post(f'/indir/api/jobs/{jid}/download', payload)
+        if r.status == 400:
+            after = self.client.get(f'/indir/api/jobs/{jid}').json()
+            self.assertEqual(after.get('status'), 'ready', f'400 must come from boundary validation, not status={after.get("status")}')
+        elif r.status == 202:
+            self.client.wait_for_job(jid, statuses=('complete', 'error'))
+        return r
+
     def test_f5_b01_invalid_subtitle_lang_traversal_or_injection_rejected_400(self):
         for bad in ('../../etc/passwd', 'en;rm -rf', '1234', 'a' * 20):
-            r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {
+            r = self._post_download_fresh({
                 'mode': 'video', 'quality': 720, 'subtitle_lang': bad, 'subtitle_mode': 'srt',
             })
             self.assertEqual(r.status, 400, f'Bad subtitle_lang {bad!r} must return 400')
 
     def test_f5_b02_invalid_subtitle_mode_rejected_400(self):
         for bad_mode in ('ass', 'burn', 'exec'):
-            r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {
+            r = self._post_download_fresh({
                 'mode': 'video', 'quality': 720, 'subtitle_lang': 'en', 'subtitle_mode': bad_mode,
             })
             self.assertEqual(r.status, 400, f'Bad subtitle_mode {bad_mode!r} must return 400')
@@ -286,7 +320,7 @@ class TestTier2F5SubtitleBoundaries(unittest.TestCase):
         self.assertIn(r.status, (404, 409))
 
     def test_f5_b04_embed_subtitle_with_audio_mode_rejected_400(self):
-        r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {
+        r = self._post_download_fresh({
             'mode': 'audio', 'quality': 320, 'subtitle_lang': 'en', 'subtitle_mode': 'embed',
         })
         self.assertEqual(r.status, 400)
@@ -368,30 +402,47 @@ class TestTier2F7AudioBoundaries(unittest.TestCase):
         cls.server = E2EServer().start()
         cls.client = cls.server.client()
         assert cls.client.login_google(credential='valid-f7bound').status == 200
-        cls.jid, _ = cls.client.inspect_and_wait('https://youtu.be/jNQXAC9IVRw')
+        cls._url_seq = 0
 
     @classmethod
     def tearDownClass(cls):
         cls.server.stop()
 
+    def setUp(self):
+        self.client.post('/indir/api/queue/clear', {'include_ready': True})
+
+    def _post_download_fresh(self, payload: dict):
+        self.client.post('/indir/api/queue/clear', {'include_ready': True})
+        type(self)._url_seq += 1
+        vid = f'AUDBND{type(self)._url_seq:05d}'
+        jid, ready = self.client.inspect_and_wait(f'https://www.youtube.com/watch?v={vid}')
+        self.assertEqual(ready.get('status'), 'ready', f'Precondition failed: expected ready job, got {ready}')
+        r = self.client.post(f'/indir/api/jobs/{jid}/download', payload)
+        if r.status == 400:
+            after = self.client.get(f'/indir/api/jobs/{jid}').json()
+            self.assertEqual(after.get('status'), 'ready', f'400 must come from boundary validation, not status={after.get("status")}')
+        elif r.status == 202:
+            self.client.wait_for_job(jid, statuses=('complete', 'error'))
+        return r
+
     def test_f7_b01_invalid_audio_format_rejected_400(self):
         for bad in ('wav', 'exe', 'mp3;id', ''):
-            r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {
+            r = self._post_download_fresh({
                 'mode': 'audio', 'quality': 320, 'audio_format': bad,
             })
             self.assertEqual(r.status, 400, f'Invalid audio_format {bad!r} must return 400')
 
     def test_f7_b02_invalid_audio_quality_rejected_400(self):
         for bad_q in (9999, -128, 'high'):
-            r = self.client.post(f'/indir/api/jobs/{self.jid}/download', {
+            r = self._post_download_fresh({
                 'mode': 'audio', 'quality': bad_q, 'audio_format': 'mp3',
             })
             self.assertEqual(r.status, 400)
 
     def test_f7_b03_non_boolean_loudnorm_and_embed_cover_rejected_400(self):
-        r1 = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'audio', 'quality': 320, 'loudnorm': 'yes'})
+        r1 = self._post_download_fresh({'mode': 'audio', 'quality': 320, 'loudnorm': 'yes'})
         self.assertEqual(r1.status, 400)
-        r2 = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'audio', 'quality': 320, 'embed_cover': 1})
+        r2 = self._post_download_fresh({'mode': 'audio', 'quality': 320, 'embed_cover': 1})
         self.assertEqual(r2.status, 400)
 
     def test_f7_b04_reuse_key_isolates_audio_format_and_loudnorm(self):
@@ -405,9 +456,9 @@ class TestTier2F7AudioBoundaries(unittest.TestCase):
         self.assertNotEqual(r2.json()['id'], j1)
 
     def test_f7_b05_download_name_path_traversal_and_reserved_name_rejected(self):
-        r1 = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'audio', 'quality': 320, 'download_name': '../evil'})
+        r1 = self._post_download_fresh({'mode': 'audio', 'quality': 320, 'download_name': '../evil'})
         self.assertEqual(r1.status, 400)
-        r2 = self.client.post(f'/indir/api/jobs/{self.jid}/download', {'mode': 'audio', 'quality': 320, 'download_name': 'CON'})
+        r2 = self._post_download_fresh({'mode': 'audio', 'quality': 320, 'download_name': 'CON'})
         self.assertEqual(r2.status, 400)
 
 

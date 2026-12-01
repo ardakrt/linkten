@@ -19,6 +19,20 @@ class JobState:
             db.execute('PRAGMA journal_mode=WAL')
             db.execute('PRAGMA synchronous=NORMAL')
             db.execute('CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('''CREATE TABLE IF NOT EXISTS share_links (
+                token TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL,
+                owner TEXT NOT NULL,
+                title TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                media_type TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                ext TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                expires_at REAL NOT NULL,
+                created REAL NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0
+            )''')
         Path(self.path).chmod(0o600)
 
     @contextmanager
@@ -62,6 +76,50 @@ class JobState:
     def load(self):
         with self.db() as db:
             return [json.loads(row[0]) for row in db.execute('SELECT body FROM snapshots')]
+
+    def create_share(self, token, job_id, owner, *, title, platform, media_type, mode, ext, size, expires_at):
+        now = time.time()
+        with self.db() as db:
+            db.execute(
+                '''INSERT INTO share_links
+                (token, job_id, owner, title, platform, media_type, mode, ext, size, expires_at, created, revoked)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,0)''',
+                (
+                    token, job_id, owner, str(title or 'Dosya')[:180], str(platform or 'Medya')[:40],
+                    str(media_type or 'video')[:16], str(mode or 'video')[:16], str(ext or 'mp4')[:12],
+                    int(size or 0), float(expires_at), now,
+                ),
+            )
+
+    def get_share(self, token):
+        now = time.time()
+        with self.db() as db:
+            row = db.execute(
+                'SELECT token, job_id, owner, title, platform, media_type, mode, ext, size, expires_at, created, revoked '
+                'FROM share_links WHERE token=?',
+                (token,),
+            ).fetchone()
+        if not row:
+            return None
+        keys = ('token', 'job_id', 'owner', 'title', 'platform', 'media_type', 'mode', 'ext', 'size', 'expires_at', 'created', 'revoked')
+        data = dict(zip(keys, row))
+        if data['revoked'] or data['expires_at'] <= now:
+            return None
+        return data
+
+    def revoke_share(self, token, owner):
+        with self.db() as db:
+            row = db.execute('SELECT owner, revoked FROM share_links WHERE token=?', (token,)).fetchone()
+            if not row:
+                return 'missing'
+            if row[0] != owner:
+                return 'forbidden'
+            db.execute('UPDATE share_links SET revoked=1 WHERE token=?', (token,))
+        return 'ok'
+
+    def purge_expired_shares(self):
+        with self.db() as db:
+            db.execute('DELETE FROM share_links WHERE revoked=1 OR expires_at<=?', (time.time(),))
 
 
 class JobQueue(queue.Queue):

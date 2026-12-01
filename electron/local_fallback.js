@@ -25,6 +25,10 @@ function normalizeVideoUrl(raw) {
       const sm = cleanPath.match(/^\/(shorts|embed)\/([A-Za-z0-9_-]{11})$/);
       return sm ? `https://www.youtube.com/${sm[1]}/${sm[2]}` : null;
     }
+    if (['open.spotify.com', 'play.spotify.com'].includes(host)) {
+      const sp = cleanPath.match(/^(?:\/intl-[a-z]{2}(?:-[a-z]{2})?)?\/(track|playlist|album)\/([A-Za-z0-9]{10,32})$/);
+      return sp ? `https://open.spotify.com/${sp[1]}/${sp[2]}` : null;
+    }
     if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
       const xm = cleanPath.match(/^\/((?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/video\/\d+)?)/);
       return xm ? `https://x.com/${xm[1]}` : null;
@@ -34,7 +38,7 @@ function normalizeVideoUrl(raw) {
       return im ? `https://www.instagram.com/${im[1]}/${im[2]}/` : null;
     }
     if (['tiktok.com', 'www.tiktok.com', 'm.tiktok.com'].includes(host)) {
-      const tm = cleanPath.match(/^(\/@[\w.-]+\/video\/\d+|\/t\/[A-Za-z0-9_-]+)/);
+      const tm = cleanPath.match(/^(\/@[\w.-]+\/(?:video|photo)\/\d+|\/t\/[A-Za-z0-9_-]+)/);
       return tm ? `https://www.tiktok.com${tm[1]}` : null;
     }
     if (['vm.tiktok.com', 'vt.tiktok.com'].includes(host)) {
@@ -60,6 +64,39 @@ function normalizeVideoUrl(raw) {
       const fwm = cleanPath.match(/^\/([A-Za-z0-9_-]+)/);
       return fwm ? `https://fb.watch/${fwm[1]}/` : null;
     }
+    if (host === 'v.redd.it' && /^\/[A-Za-z0-9]+$/.test(cleanPath)) return raw.trim();
+    if (['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'np.reddit.com'].includes(host)
+      && /^\/(?:r\/[^/]+\/(?:comments|s)|user\/[^/]+\/comments|comments)\/[A-Za-z0-9]+(?:\/[^/]+)*$/.test(cleanPath)) {
+      return raw.trim();
+    }
+    if ((host === 'on.soundcloud.com' && /^\/[A-Za-z0-9_-]+$/.test(cleanPath))
+      || (['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(host)
+        && /^\/[A-Za-z0-9_.-]+\/(?:sets\/)?[A-Za-z0-9_.-]+$/.test(cleanPath))) {
+      return raw.trim();
+    }
+    if ((host === 'clips.twitch.tv' && /^\/[A-Za-z0-9_-]+$/.test(cleanPath))
+      || (['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(host)
+        && /^\/(?:[A-Za-z0-9_]+\/clip\/[A-Za-z0-9_-]+|videos\/\d+)$/.test(cleanPath))) {
+      return raw.trim();
+    }
+    if ((host === 'pin.it' && /^\/[A-Za-z0-9_-]+$/.test(cleanPath))
+      || (['pinterest.com', 'www.pinterest.com', 'tr.pinterest.com'].includes(host)
+        && /^\/pin\/[A-Za-z0-9_-]+$/.test(cleanPath))) {
+      return raw.trim();
+    }
+    if (['threads.net', 'www.threads.net', 'threads.com', 'www.threads.com'].includes(host)
+      && /^\/(?:@[^/]+\/post\/[A-Za-z0-9_-]+(?:\/media)?|t\/[A-Za-z0-9_-]+)$/.test(cleanPath)) {
+      return raw.trim();
+    }
+    if (['bsky.app', 'www.bsky.app'].includes(host)
+      && /^\/profile\/[^/]+\/post\/[A-Za-z0-9_-]+$/.test(cleanPath)) {
+      return raw.trim();
+    }
+    if ((host === 'player.vimeo.com' && /^\/video\/\d+$/.test(cleanPath))
+      || (['vimeo.com', 'www.vimeo.com'].includes(host)
+        && /^\/(?:\d+(?:\/[A-Za-z0-9]+)?|channels\/[^/]+\/\d+)$/.test(cleanPath))) {
+      return raw.trim();
+    }
     return null;
   } catch {
     return null;
@@ -68,12 +105,23 @@ function normalizeVideoUrl(raw) {
 
 function detectPlatform(rawUrl) {
   try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
-    if (host === 'youtu.be' || host.endsWith('youtube.com')) return 'YouTube';
-    if (host.endsWith('x.com') || host.endsWith('twitter.com')) return 'X';
-    if (host.endsWith('instagram.com')) return 'Instagram';
-    if (host.endsWith('tiktok.com')) return 'TikTok';
-    if (host.endsWith('facebook.com') || host.endsWith('fb.watch')) return 'Facebook';
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return '';
+    const host = u.hostname.toLowerCase();
+    if (host === 'music.youtube.com') return 'YouTube Music';
+    if (host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com')) return 'YouTube';
+    if (host === 'open.spotify.com' || host === 'play.spotify.com') return 'Spotify';
+    if (host === 'x.com' || host.endsWith('.x.com') || host === 'twitter.com' || host.endsWith('.twitter.com')) return 'X';
+    if (host === 'instagram.com' || host.endsWith('.instagram.com')) return 'Instagram';
+    if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) return 'TikTok';
+    if (host === 'facebook.com' || host.endsWith('.facebook.com') || host === 'fb.watch' || host.endsWith('.fb.watch')) return 'Facebook';
+    if (host === 'v.redd.it' || host === 'reddit.com' || host.endsWith('.reddit.com')) return 'Reddit';
+    if (host === 'soundcloud.com' || host.endsWith('.soundcloud.com')) return 'SoundCloud';
+    if (host === 'twitch.tv' || host.endsWith('.twitch.tv')) return 'Twitch';
+    if (host === 'pin.it' || host === 'pinterest.com' || host.endsWith('.pinterest.com')) return 'Pinterest';
+    if (host === 'threads.net' || host.endsWith('.threads.net') || host === 'threads.com' || host.endsWith('.threads.com')) return 'Threads';
+    if (host === 'bsky.app' || host.endsWith('.bsky.app')) return 'Bluesky';
+    if (host === 'vimeo.com' || host.endsWith('.vimeo.com')) return 'Vimeo';
     return '';
   } catch {
     return '';

@@ -86,7 +86,9 @@ function selectQuality(quality){
   if(bytes>2*1024**3){message('Bu kalite için tahmini boyut 2 GB sınırını aşıyor. Daha düşük bir kalite seç.');return;}
   selectedQuality=quality;
   for(const button of $('qualityOptions').children)button.setAttribute('aria-pressed','false');
-  const index=(outputMode==='audio'?[320,192,128]:['best',...[...new Set((source?.qualities||[]).filter(v=>typeof v==='number'))].sort((a,b)=>b-a)]).indexOf(quality);
+  const audioFmt=$('audioFormatSelect')?.value||'mp3';
+  const audioList=audioFmt==='flac'?['lossless',320,192,128]:[320,192,128];
+  const index=(outputMode==='audio'?audioList:['best',...[...new Set((source?.qualities||[]).filter(v=>typeof v==='number'))].sort((a,b)=>b-a)]).indexOf(quality);
   $('qualityOptions').children[index]?.setAttribute('aria-pressed','true');
   prepare(quality);
 }
@@ -105,6 +107,27 @@ function renderCompletedMedia(job){
   const photos=job.media_type==='image';
   $('result').classList.toggle('is-photo',photos);$('result').setAttribute('aria-label',photos?'Fotoğraf gönderisi':'Video işlemi');
   $('file').hidden=photos;$('previewFile').hidden=photos;
+  const shareBtn=$('shareJobButton');
+  if(shareBtn){
+    shareBtn.hidden=photos||!document.body.classList.contains('authenticated');
+    shareBtn.disabled=false;
+  }
+  const shareBox=$('shareLinkBox');
+  if(shareBox&&shareBox.dataset.jobId!==jobId){
+    shareBox.hidden=true;
+    if($('shareLinkInput'))$('shareLinkInput').value='';
+    delete shareBox.dataset.token;
+    shareBox.dataset.jobId=jobId||'';
+  }
+  const subBtn=$('subtitleFileButton');
+  if(subBtn){
+    const hasSidecar=!photos&&['srt','vtt'].includes(job.subtitle_mode);
+    subBtn.hidden=!hasSidecar;
+    if(hasSidecar){
+      subBtn.href='api/jobs/'+jobId+'/subtitles';
+      subBtn.textContent='Altyazı ('+String(job.subtitle_mode).toUpperCase()+')';
+    }
+  }
   setPreviewButtonLabel(!$('filePreview').hidden&&!photos);
   $('chosenQuality').textContent=photos?job.image_count+' fotoğraf':qualityLabel(job);
   if(photos){
@@ -661,3 +684,55 @@ function renderPhotoGallery(job){
   }
   $('previewContent').append(gallery);
 }
+
+$('subtitleModeSelect')?.addEventListener('change',()=>{
+  if(typeof syncPowerOptionVisibility==='function')syncPowerOptionVisibility(outputMode,inspectedJob);
+});
+$('audioFormatSelect')?.addEventListener('change',()=>{
+  if(typeof renderQualities==='function'&&readyForSelection&&inspectedJob)renderQualities(activeEntrySource(inspectedJob)?.qualities||[]);
+});
+$('shareJobButton')?.addEventListener('click',async()=>{
+  if(!jobId)return;
+  const btn=$('shareJobButton');
+  btn.disabled=true;
+  try{
+    const res=await api('jobs/'+jobId+'/share',{});
+    const fullUrl=new URL(res.url.replace(/^\/indir\//,''),location.href).href;
+    if($('shareLinkInput'))$('shareLinkInput').value=fullUrl;
+    if($('shareLinkBox')){
+      $('shareLinkBox').dataset.token=res.token;
+      $('shareLinkBox').dataset.jobId=jobId;
+      $('shareLinkBox').hidden=false;
+    }
+    try{await navigator.clipboard?.writeText?.(fullUrl);}catch{}
+    window.AkisCommon?.toast?.('24 saatlik paylaşım bağlantısı hazır','Bağlantı panoya kopyalandı.');
+  }catch(e){
+    message(e.message);
+  }finally{
+    btn.disabled=false;
+  }
+});
+$('copyShareLinkButton')?.addEventListener('click',async()=>{
+  const val=$('shareLinkInput')?.value||'';
+  if(!val)return;
+  try{
+    await navigator.clipboard.writeText(val);
+    window.AkisCommon?.toast?.('Kopyalandı','Paylaşım bağlantısı panoya kopyalandı.');
+  }catch{
+    $('shareLinkInput')?.select();
+  }
+});
+$('revokeShareLinkButton')?.addEventListener('click',async()=>{
+  const box=$('shareLinkBox'),tok=box?.dataset?.token;
+  if(!tok)return;
+  try{
+    const resp=await fetch('api/shares/'+encodeURIComponent(tok),{method:'DELETE',credentials:'same-origin'});
+    if(!resp.ok)throw new Error('Paylaşım iptal edilemedi.');
+    box.hidden=true;
+    delete box.dataset.token;
+    if($('shareLinkInput'))$('shareLinkInput').value='';
+    window.AkisCommon?.toast?.('Paylaşım iptal edildi','Bağlantı artık erişilebilir değil.');
+  }catch(e){
+    message(e.message);
+  }
+});

@@ -20,9 +20,6 @@ def _set_auth_cookie(ctx, token, max_age, response=None):
         if ctx.is_extension_request():
             body['session_token'] = token
         response = jsonify(**body)
-    response.delete_cookie(ctx.COOKIE, path=ctx.BASE, secure=True, httponly=True, samesite='Strict')
-    response.delete_cookie('video_member', path='/', secure=True, httponly=True, samesite='Strict')
-    response.delete_cookie('video_member', path=ctx.BASE, secure=True, httponly=True, samesite='Strict')
     response.set_cookie(
         ctx.COOKIE,
         token,
@@ -32,6 +29,9 @@ def _set_auth_cookie(ctx, token, max_age, response=None):
         samesite='Strict',
         path='/',
     )
+    response.delete_cookie(ctx.COOKIE, path=ctx.BASE, secure=True, httponly=True, samesite='Strict')
+    response.delete_cookie('video_member', path='/', secure=True, httponly=True, samesite='Strict')
+    response.delete_cookie('video_member', path=ctx.BASE, secure=True, httponly=True, samesite='Strict')
     return response
 
 

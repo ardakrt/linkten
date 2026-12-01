@@ -408,12 +408,14 @@ class FeatureTests(unittest.TestCase):
         self.assertIn(b'static/common.js',response.data);response.close()
 
 
-    def test_download_ignores_retired_clip_fields_and_saves_name(self):
+    def test_download_validates_clip_fields_and_saves_name(self):
         key,job=self.job();job.update(duration=19)
-        response=self.client.post('/indir/api/jobs/'+key+'/download',json={'quality':720,'download_name':'Video','clip_start':10,'clip_end':25})
+        bad=self.client.post('/indir/api/jobs/'+key+'/download',json={'quality':720,'download_name':'Video','clip_start':10,'clip_end':25})
+        self.assertEqual(bad.status_code,400)
+        response=self.client.post('/indir/api/jobs/'+key+'/download',json={'quality':720,'download_name':'Video','clip_start':5,'clip_end':15})
         self.assertEqual(response.status_code,202)
         self.assertEqual(job['download_name'],'Video')
-        self.assertNotIn('clip_start',job);self.assertNotIn('clip_end',job)
+        self.assertEqual(job['clip_start'],5.0);self.assertEqual(job['clip_end'],15.0)
 
     def test_named_history_reprepare_is_private_and_prepares_full_audio(self):
         key,job=self.job('complete');job.update(mode='audio',quality=192,download_name='Audio',clip_start=2,clip_end=6)

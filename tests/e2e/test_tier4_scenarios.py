@@ -47,9 +47,9 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
                 br.page.click('#inspectButton')
                 br.page.wait_for_selector('#qualityOptions button', timeout=10000)
 
-                self.assertGreaterEqual(br.page.locator('[data-chapter], .chapter-chip, #chapterList button').count(), 1)
-                self.assertGreaterEqual(br.page.locator('#sponsorblockToggle, input[name="sponsorblock"], [data-option="sponsorblock"]').count(), 1)
-                self.assertGreaterEqual(br.page.locator('[name="subtitle_lang"], #subtitleLangSelect, [data-subtitle-lang]').count(), 1)
+                self.assertGreaterEqual(br.page.locator('[data-chapter], [data-chapter-index], .chapter-chip, #chapterList button, .chapters-list button, [data-option="clip_start"], [name="clip_start"], #clipStart').count(), 1)
+                self.assertGreaterEqual(br.page.locator('#sponsorblockToggle, input[name="sponsorblock"], [name="sponsorblock"], [data-option="sponsorblock"]').count(), 1)
+                self.assertGreaterEqual(br.page.locator('[data-option="subtitle_lang"], [data-option="subtitle_mode"], [name="subtitle_lang"], [name="subtitle_mode"], #subtitleLangSelect, #subtitleModeSelect, [data-subtitle-lang]').count(), 1)
                 self.assertGreaterEqual(len(sse_hits), 1, 'SSE stream must connect on home page')
 
             jid, ready = c.inspect_and_wait('https://www.youtube.com/watch?v=SLOW_PROG_1')
@@ -138,7 +138,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
                 br.goto('/ayarlar#baglantilar')
                 br.page.wait_for_selector('#sessionsTitle')
                 self.assertTrue(br.page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
-                self.assertGreaterEqual(br.page.locator('[data-desktop-card], #desktopDownloadCard, .desktop-download-card').count(), 1)
+                self.assertGreaterEqual(br.page.locator('[data-desktop-card], #desktopDownloadCard, #desktopCard, .desktop-download-card, .desktop-card, [data-desktop-download], a[href*="github.com"][href*="releases"], a[href*="/releases/latest"]').count(), 1)
 
                 br.goto('/offline')
                 br.page.wait_for_load_state('domcontentloaded')

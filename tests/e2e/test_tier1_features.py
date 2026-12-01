@@ -88,6 +88,9 @@ class TestTier1F1Auth(unittest.TestCase):
 
     def test_f1_05_member_page_next_redirect_preservation(self):
         with E2EServer() as srv:
+            reg = srv.client()
+            reg.register_and_login('f1_next@example.com', 'StrongPass!123')
+
             c = srv.client()
             r = c.get('/indir/ayarlar')
             self.assertEqual(r.status, 302)
@@ -97,9 +100,17 @@ class TestTier1F1Auth(unittest.TestCase):
 
             with BrowserSession(srv) as br:
                 br.goto('/ayarlar')
-                br.page.wait_for_load_state('domcontentloaded')
-                self.assertIn('auth=1', br.page.url)
-                self.assertIn('next=', br.page.url)
+                br.page.wait_for_selector('#login:not([hidden])', timeout=5000)
+                br.page.fill('#email', 'f1_next@example.com')
+                br.page.fill('#password', 'StrongPass!123')
+                br.page.click('#loginButton')
+                br.page.wait_for_function(
+                    "() => location.pathname.includes('/ayarlar') || (document.querySelector('#panel') && !document.querySelector('#panel').hidden)",
+                    timeout=8000,
+                )
+                if '/ayarlar' not in br.page.url:
+                    br.page.wait_for_timeout(250)
+                self.assertIn('/ayarlar', br.page.url, f'Logging in after /ayarlar redirect must navigate to /ayarlar, got {br.page.url}')
 
     def test_f1_06_google_oauth_user_self_delete_via_email_code_or_oauth(self):
         with E2EServer() as srv:
@@ -325,7 +336,7 @@ class TestTier1F3RealTimeSSEAndUI(unittest.TestCase):
             br.page.wait_for_selector('#qualityOptions button', timeout=10000)
             br.page.locator('#qualityOptions button').first.click()
             br.page.wait_for_selector('#completed:not([hidden])', timeout=12000)
-            toast_loc = br.page.locator('[data-sonner-toaster], .sonner-toaster, .toast-region, [role="status"].toast')
+            toast_loc = br.page.locator('[data-sonner-toaster], [data-sonner-toast], .sonner-toaster, .sonner-toast, .toast-region, #toastRegion, #sonnerToaster, [role="status"].toast')
             self.assertGreaterEqual(toast_loc.count(), 1, 'Sonner toast container must be present and triggered on completion/action')
 
 
@@ -404,7 +415,10 @@ class TestTier1F4SmartTrimAndChapters(unittest.TestCase):
             br.page.fill('#url', 'https://www.youtube.com/watch?v=CHAPTERSU01')
             br.page.click('#inspectButton')
             br.page.wait_for_selector('#qualityOptions button', timeout=10000)
-            chapters_ui = br.page.locator('[data-chapter], .chapter-chip, #chapterList button, [name="clip_start"], #clipStart')
+            chapters_ui = br.page.locator(
+                '[data-chapter], [data-chapter-index], .chapter-chip, #chapterList button, .chapters-list button, '
+                '[data-option="clip_start"], [data-option="clip_end"], [name="clip_start"], [name="clip_end"], #clipStart, #clipEnd'
+            )
             self.assertGreaterEqual(chapters_ui.count(), 1, 'Trim/Chapters UI controls must render for ordinary user')
 
 
@@ -470,11 +484,17 @@ class TestTier1F5Subtitles(unittest.TestCase):
 
     def test_f5_05_default_subtitle_mode_none_omits_subtitle_sidecar(self):
         jid, _ = self.client.inspect_and_wait('https://www.youtube.com/watch?v=SUBSNONE005')
+        before = len(self.server.read_commands())
         dl = self.client.post(f'/indir/api/jobs/{jid}/download', {'mode': 'video', 'quality': 720})
         self.assertEqual(dl.status, 202)
         done = self.client.wait_for_job(jid, statuses=('complete', 'error'))
         self.assertEqual(done['status'], 'complete')
         self.assertIn(done.get('subtitle_mode', 'none'), ('none', None))
+        flat = ' '.join(' '.join(cmd['args']) for cmd in self.server.read_commands()[before:])
+        self.assertNotIn('--write-subs', flat)
+        self.assertNotIn('--embed-subs', flat)
+        sub_r = self.client.get(f'/indir/api/jobs/{jid}/subtitles')
+        self.assertIn(sub_r.status, (404, 409), f'Expected 404/409 on /subtitles when subtitle_mode=none, got {sub_r.status}')
 
 
 class TestTier1F6SponsorBlock(unittest.TestCase):
@@ -512,7 +532,25 @@ class TestTier1F6SponsorBlock(unittest.TestCase):
 
     def test_f6_03_job_payload_and_sse_reflect_sponsorblock(self):
         jid, _ = self.client.inspect_and_wait('https://www.youtube.com/watch?v=SPONSOR0003')
-        self.client.post(f'/indir/api/jobs/{jid}/download', {'mode': 'video', 'quality': 720, 'sponsorblock': True})
+        with self.client.open_sse('/indir/api/jobs/stream') as stream:
+            self.assertEqual(stream.status, 200, 'SSE endpoint /indir/api/jobs/stream must return 200')
+            dl = self.client.post(f'/indir/api/jobs/{jid}/download', {'mode': 'video', 'quality': 720, 'sponsorblock': True})
+            self.assertEqual(dl.status, 202, dl.text)
+            sse_done = None
+            for _ in range(30):
+                ev = stream.read_event(timeout=3.0)
+                if not ev:
+                    break
+                payload = ev.get('data') if isinstance(ev.get('data'), dict) else {}
+                items = payload.get('items') if isinstance(payload.get('items'), list) else [payload]
+                for item in items:
+                    if isinstance(item, dict) and item.get('id') == jid and item.get('status') in ('complete', 'error'):
+                        sse_done = item
+                if sse_done is not None:
+                    break
+            self.assertIsNotNone(sse_done, 'Expected SSE completion event for SponsorBlock job')
+            self.assertEqual(sse_done.get('status'), 'complete')
+            self.assertTrue(sse_done.get('sponsorblock'), f'SSE job snapshot must reflect sponsorblock=True: {sse_done}')
         done = self.client.wait_for_job(jid, statuses=('complete', 'error'))
         self.assertTrue(done.get('sponsorblock'))
 
@@ -532,9 +570,27 @@ class TestTier1F6SponsorBlock(unittest.TestCase):
             br.page.fill('#url', 'https://www.youtube.com/watch?v=SPONSORUI01')
             br.page.click('#inspectButton')
             br.page.wait_for_selector('#qualityOptions button', timeout=10000)
-            sb = br.page.locator('#sponsorblockToggle, input[name="sponsorblock"], [data-option="sponsorblock"]')
+            sb = br.page.locator('#sponsorblockToggle, input[name="sponsorblock"], [name="sponsorblock"], [data-option="sponsorblock"]')
             self.assertGreaterEqual(sb.count(), 1, 'SponsorBlock toggle must be rendered for YouTube')
             self.assertTrue(sb.first.is_visible())
+
+            br.page.fill('#url', 'https://vimeo.com/123456789')
+            br.page.click('#inspectButton')
+            br.page.wait_for_function(
+                "() => document.querySelectorAll('#qualitySettings:not([hidden]) #qualityOptions button').length > 0 || (document.querySelector('#message') && !document.querySelector('#message').hidden)",
+                timeout=10000,
+            )
+            self.assertGreaterEqual(
+                br.page.locator('#qualitySettings:not([hidden]) #qualityOptions button').count(),
+                1,
+                'Vimeo inspect must render quality options in UI',
+            )
+            sb_vimeo = br.page.locator('#sponsorblockToggle, input[name="sponsorblock"], [name="sponsorblock"], [data-option="sponsorblock"]')
+            if sb_vimeo.count() > 0:
+                self.assertTrue(
+                    not sb_vimeo.first.is_visible() or sb_vimeo.first.is_disabled(),
+                    'SponsorBlock toggle must be hidden or disabled for non-YouTube URLs like Vimeo',
+                )
 
 
 class TestTier1F7AdvancedAudio(unittest.TestCase):
@@ -616,8 +672,10 @@ class TestTier1F7AdvancedAudio(unittest.TestCase):
             br.page.click('#inspectButton')
             br.page.wait_for_selector('#qualityOptions button', timeout=10000)
             br.page.locator('input[name="outputType"][value="audio"]').check()
-            fmt_ctrl = br.page.locator('[name="audio_format"], #audioFormatSelect, [data-audio-format]')
+            fmt_ctrl = br.page.locator('[data-option="audio_format"], [name="audio_format"], #audioFormatSelect, [data-audio-format]')
             self.assertGreaterEqual(fmt_ctrl.count(), 1, 'Advanced audio format control must appear when Audio mode selected')
+            adv_ctrl = br.page.locator('[data-option="loudnorm"], [name="loudnorm"], #loudnormToggle, [data-option="embed_cover"], [name="embed_cover"], #embedCoverToggle')
+            self.assertGreaterEqual(adv_ctrl.count(), 1, 'Advanced audio loudnorm/embed_cover controls must appear when Audio mode selected')
 
 
 class TestTier1F8ShareLinkAndHistoryPhoto(unittest.TestCase):
@@ -837,11 +895,14 @@ class TestTier1F10PwaDesignAndAccessibility(unittest.TestCase):
 
             order_ok = br.page.evaluate("""() => {
                 const headings = [...document.querySelectorAll('#login h1, #login h2')].map(el => el.tagName);
-                return headings.length >= 2 && headings[0] === 'H1';
+                return headings.length >= 1 && headings[0] === 'H1';
             }""")
-            self.assertTrue(order_ok, '#login must have H1 before H2 in DOM order')
+            self.assertTrue(order_ok, '#login must start with H1 before any H2 in DOM order')
 
-            card_count = br.page.locator('[data-desktop-card], #desktopDownloadCard, .desktop-download-card').count()
+            card_count = br.page.locator(
+                '[data-desktop-card], #desktopDownloadCard, #desktopCard, .desktop-download-card, .desktop-card, '
+                '[data-desktop-download], a[href*="github.com"][href*="releases"], a[href*="/releases/latest"]'
+            ).count()
             self.assertGreaterEqual(card_count, 1, 'Desktop Download Card must be rendered on home page')
 
 

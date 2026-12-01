@@ -53,7 +53,7 @@ from reuse import reuse_images, reuse_metadata, reuse_output
 from url_rules import register_url_rules
 
 JOB_ID_RE = re.compile(r'^[a-f0-9]{32}$')
-SAFE_ARTIFACT_RE = re.compile(r'^(video\.(?:mp4|mp3)|photo-[0-9]+\.jpg|sample(?:-[0-9]+)?\.mp3)$')
+SAFE_ARTIFACT_RE = re.compile(r'^(video\.(?:mp4|mp3|m4a|opus|flac)|subtitle\.(?:srt|vtt)|photo-[0-9]+\.jpg|sample(?:-[0-9]+)?\.mp3)$')
 
 
 class _MemoryState:
@@ -373,6 +373,17 @@ def _serialize_job(ctx, job):
         'total_bytes': job.get('total_bytes'),
         'title': job.get('title'),
         'duration': job.get('duration'),
+        'chapters': job.get('chapters'),
+        'subtitles': job.get('subtitles'),
+        'clip_start': job.get('clip_start'),
+        'clip_end': job.get('clip_end'),
+        'subtitle_lang': job.get('subtitle_lang'),
+        'subtitle_mode': job.get('subtitle_mode'),
+        'subtitle_file': job.get('subtitle_file'),
+        'sponsorblock': job.get('sponsorblock'),
+        'audio_format': job.get('audio_format'),
+        'loudnorm': job.get('loudnorm'),
+        'embed_cover': job.get('embed_cover'),
         'thumbnail': job.get('thumbnail'),
         'qualities': job.get('qualities'),
         'quality_labels': job.get('quality_labels'),
@@ -437,10 +448,17 @@ def _serialize_job(ctx, job):
                     sidecars[key] = val
             if sidecars:
                 out['sidecars'] = sidecars
-        elif action == 'download' and job.get('status') == 'complete' and not job.get('_oci_uploaded'):
-            fname = 'video.' + extension(job)
-            if (folder / fname).is_file():
-                out['artifacts'] = [fname]
+        elif action == 'download' and job.get('status') == 'complete':
+            arts = []
+            if not job.get('_oci_uploaded'):
+                fname = 'video.' + extension(job)
+                if (folder / fname).is_file():
+                    arts.append(fname)
+            sub_fname = job.get('subtitle_file')
+            if isinstance(sub_fname, str) and SAFE_ARTIFACT_RE.fullmatch(sub_fname) and (folder / sub_fname).is_file():
+                arts.append(sub_fname)
+            if arts:
+                out['artifacts'] = arts
         elif action in ('inspect', 'photos') and job.get('status') == 'complete' and job.get('media_type') == 'image':
             names = [f"photo-{it['index']}.jpg" for it in (job.get('items') or []) if (folder / f"photo-{it['index']}.jpg").is_file()]
             if names:

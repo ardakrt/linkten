@@ -43,7 +43,9 @@ def reuse_output(job, jobs, data, expired, extension, ttl):
             continue
         if any(job.get(field, default) != other.get(field, default) for field, default in
                [('quality', None), ('mode', 'video'), ('ios_compatible', False), ('watermark', False),
-                ('clip_start', None), ('clip_end', None), ('selected_video', 1)]):
+                ('clip_start', None), ('clip_end', None), ('subtitle_lang', None), ('subtitle_mode', 'none'),
+                ('sponsorblock', False), ('audio_format', 'mp3'), ('loudnorm', False), ('embed_cover', False),
+                ('selected_video', 1)]):
             continue
         source = data / other['id'] / ('video.' + extension(other))
         target = data / job['id'] / ('video.' + extension(job))
@@ -52,6 +54,10 @@ def reuse_output(job, jobs, data, expired, extension, ttl):
                 os.link(source, target)
                 result = dict(size=target.stat().st_size,
                               _expires_at=other.get('_expires_at', other['updated'] + ttl))
+                sub_name = other.get('subtitle_file')
+                if isinstance(sub_name, str) and sub_name.startswith('subtitle.') and (data / other['id'] / sub_name).is_file():
+                    os.link(data / other['id'] / sub_name, data / job['id'] / sub_name)
+                    result['subtitle_file'] = sub_name
                 if job.get('platform') == 'Spotify':
                     result['spotify_source'] = other.get('spotify_source')
                 return result
