@@ -368,6 +368,48 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(app.jobs[job_id]['timings'].get('warp_rotations'), 1)
         self.assertFalse((directory / 'source.info.json').exists())
 
+    def test_youtube_unavailable_rotates_warp_once_then_fails_permanently(self):
+        job_id = 'a' * 32
+        directory = app.DATA / job_id
+        directory.mkdir(exist_ok=True)
+        self.addCleanup(lambda: (app.jobs.pop(job_id, None), __import__('shutil').rmtree(directory, ignore_errors=True)))
+        app.jobs[job_id] = {
+            'id': job_id, 'owner': 'guest:test', 'url': 'https://music.youtube.com/watch?v=pTzlvJ65BRo',
+            'platform': 'YouTube', 'status': 'inspecting', 'phase': 'inspecting', 'progress': 0,
+            'cancel_requested': False, 'timings': {},
+        }
+        fake_warp = directory / 'warp-cli'
+        fake_warp.write_text('')
+        ips = iter(['104.28.229.14', '104.28.229.13'])
+        class DummyProc:
+            pid = 99999
+            returncode = 1
+            def poll(self): return 1
+            def wait(self): return 1
+        def fake_popen(args, stdout=None, **kwargs):
+            stdout.write(b"ERROR: [youtube] pTzlvJ65BRo: Video unavailable\n")
+            stdout.flush()
+            return DummyProc()
+        class StatusResult:
+            returncode = 0
+            stdout = 'Status update: Connected\n'
+        with patch.object(app, 'YOUTUBE_PROXY', 'socks5://127.0.0.1:40000'), \
+             patch.object(app, 'WARP_CLI', str(fake_warp)), \
+             patch.object(app, 'YTDLP_WORKER_PYTHON', ''), \
+             patch.object(app, 'warp_exit_ip', side_effect=lambda h, p: next(ips)), \
+             patch.object(app.subprocess, 'Popen', side_effect=fake_popen), \
+             patch.object(app.subprocess, 'run', return_value=StatusResult()), \
+             patch.object(app.os, 'killpg', create=True), \
+             patch.object(app.signal, 'SIGKILL', 9, create=True), \
+             patch.object(app.time, 'sleep'):
+            with self.assertRaises(app.TransientError):
+                app.run_process([app.YTDLP, '--dump-single-json', '--', app.jobs[job_id]['url']], directory, 10, job_id)
+            self.assertEqual(app.jobs[job_id]['timings'].get('warp_rotations'), 1)
+            with self.assertRaises(app.DownloadError) as ctx_err:
+                app.run_process([app.YTDLP, '--dump-single-json', '--', app.jobs[job_id]['url']], directory, 10, job_id)
+            self.assertEqual(ctx_err.exception.code, 'unavailable')
+            self.assertEqual(app.jobs[job_id]['timings'].get('warp_rotations'), 1)
+
     def test_photo_inspect_hits_completed_image_cache_without_reextracting(self):
         import shutil
         url = 'https://www.instagram.com/p/DedvoaAiS7y/'
