@@ -125,3 +125,23 @@ document.getElementById('clearUrlButton')?.addEventListener('click',()=>{
   input.dispatchEvent(new Event('input',{bubbles:true}));
   input.focus();
 });
+
+const platformsToggle=document.getElementById('platformsToggle');
+const supportedPlatformsPanel=document.getElementById('supportedPlatformsPanel');
+if(platformsToggle&&supportedPlatformsPanel){
+  const setPlatformsOpen=open=>{
+    supportedPlatformsPanel.hidden=!open;
+    platformsToggle.setAttribute('aria-expanded',open?'true':'false');
+  };
+  platformsToggle.addEventListener('click',()=>setPlatformsOpen(supportedPlatformsPanel.hidden));
+  document.addEventListener('click',e=>{
+    if(supportedPlatformsPanel.hidden)return;
+    if(!e.target?.closest?.('.platforms-picker'))setPlatformsOpen(false);
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!supportedPlatformsPanel.hidden){
+      setPlatformsOpen(false);
+      platformsToggle.focus();
+    }
+  });
+}
