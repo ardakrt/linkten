@@ -1,10 +1,23 @@
 """Opt-in iPhone Photos output, preserving the downloaded resolution."""
 import base64
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
 from urllib.parse import parse_qs, urlparse
+
+
+def _ffmpeg_threads():
+    """Bound FFmpeg threads for 2-core ARM64 fairness while allowing explicit env overrides."""
+    raw = str(os.environ.get('IOS_FFMPEG_THREADS', '2')).strip()
+    try:
+        value = int(raw)
+        if 0 <= value <= 8:
+            return str(value)
+    except ValueError:
+        pass
+    return '2'
 
 
 def _url_efg(fmt):
@@ -85,8 +98,9 @@ def native_format(info):
 
     Keep the originally selected audio stream for split formats, or pick an
     equivalent SDR H264+AAC muxed/split option for single muxed non-H264 picks.
-    Missing metadata, HDR, and lower-resolution/FPS variants retain the original
-    choice. IDs are validated before using them in yt-dlp's format syntax.
+    Providers that never populate `dynamic_range` (TikTok, Instagram, X, Facebook)
+    match same-geometry H264 streams without transcoding while YouTube-style explicit
+    dynamic_range metadata retains strict SDR + FPS checks.
     """
     selected = info.get('requested_formats') or ([info] if info.get('vcodec') else [])
     videos = [f for f in selected if f.get('vcodec') not in (None, 'none')]
@@ -99,25 +113,47 @@ def native_format(info):
         return None
     if _is_h264(video):
         return None
-    if video.get('dynamic_range') != 'SDR':
-        return None
-    dimensions = ('width', 'height', 'fps')
-    if not all(isinstance(video.get(k), (int, float)) and video[k] > 0 for k in dimensions):
-        if isinstance(video.get('width'), (int, float)) and isinstance(video.get('height'), (int, float)) and video['width'] > 0 and video['height'] > 0:
-            return _instagram_progressive_720(info, int(video['height']))
-        return None
+    formats = info.get('formats') or []
+    explicit_dr = any(f.get('dynamic_range') is not None for f in formats) or video.get('dynamic_range') is not None
+    if explicit_dr:
+        if video.get('dynamic_range') != 'SDR':
+            return None
+        dimensions = ('width', 'height', 'fps')
+        if not all(isinstance(video.get(k), (int, float)) and video[k] > 0 for k in dimensions):
+            if (isinstance(video.get('width'), (int, float)) and isinstance(video.get('height'), (int, float))
+                    and video['width'] > 0 and video['height'] > 0):
+                return _instagram_progressive_720(info, int(video['height']))
+            return None
 
-    def same_video_geometry(fmt):
-        return (
-            _is_h264(fmt)
-            and fmt.get('ext') == 'mp4'
-            and fmt.get('dynamic_range') == 'SDR'
-            and fmt.get('width') == video['width']
-            and fmt.get('height') == video['height']
-            and _fps_matches(fmt.get('fps'), video['fps'])
-        )
+        def same_video_geometry(fmt):
+            return (
+                _is_h264(fmt)
+                and fmt.get('ext') == 'mp4'
+                and fmt.get('dynamic_range') == 'SDR'
+                and fmt.get('width') == video['width']
+                and fmt.get('height') == video['height']
+                and _fps_matches(fmt.get('fps'), video['fps'])
+            )
+    else:
+        if not (isinstance(video.get('width'), (int, float)) and video['width'] > 0
+                and isinstance(video.get('height'), (int, float)) and video['height'] > 0):
+            return None
+        v_fps = video.get('fps')
+        has_v_fps = isinstance(v_fps, (int, float)) and v_fps > 0
 
-    formats = info.get('formats', [])
+        def same_video_geometry(fmt):
+            if not (_is_h264(fmt) and fmt.get('ext') == 'mp4'
+                    and fmt.get('dynamic_range') in ('SDR', None)
+                    and fmt.get('width') == video['width']
+                    and fmt.get('height') == video['height']):
+                return False
+            c_fps = fmt.get('fps')
+            if has_v_fps and isinstance(c_fps, (int, float)) and c_fps > 0:
+                return _fps_matches(c_fps, v_fps)
+            if has_v_fps and v_fps > 35:
+                return False
+            return not (isinstance(c_fps, (int, float)) and c_fps > 35 and not has_v_fps)
+
     if len(audios) == 1:
         alternatives = [f for f in formats if same_video_geometry(f) and f.get('acodec') == 'none']
         if not alternatives:
@@ -157,6 +193,26 @@ def native_format_for_height(info, max_height):
     if muxed:
         return _join_format_ids([muxed[-1].get('format_id')])
     return _instagram_progressive_720(info, target_h)
+
+
+def instant_qualities(info, qualities):
+    """Return subset of qualities that skip CPU transcoding when mixed with transcode-bound ones."""
+    selected = info.get('requested_formats') or ([info] if info.get('vcodec') else [])
+    videos = [f for f in selected if f.get('vcodec') not in (None, 'none')]
+    audios = [f for f in selected if f.get('vcodec') == 'none']
+    best_native = bool(
+        (len(videos) == 1 and _is_h264(videos[0])
+         and (all(_is_aac(a) for a in audios) if audios else _is_aac(videos[0])))
+        or native_format(info)
+    )
+    heights = [q for q in qualities if isinstance(q, int)]
+    instant = (['best'] if best_native else []) + [
+        h for h in heights if native_format_for_height(info, h) is not None
+    ]
+    total = (1 if 'best' in qualities else 0) + len(heights)
+    if not instant or len(instant) >= total:
+        return []
+    return instant
 
 
 def inspect_streams(file, tools):
@@ -199,47 +255,104 @@ def photos_compatible(streams):
             and all(s.get('codec_name') == 'aac' for s in audio))
 
 
-def prepare_photos(file, tools, run, platform=None):
+def _record_stream_duration(streams, probed_out):
+    if not isinstance(probed_out, dict):
+        return
+    for s in streams:
+        try:
+            dur = float(s.get('duration') or 0)
+            if dur > 0:
+                probed_out['duration'] = dur
+                return
+        except (TypeError, ValueError):
+            continue
+
+
+WATERMARK_PNG = Path(__file__).resolve().parent / 'static' / 'watermark-linkten.png'
+
+
+def prepare_photos(file, tools, run, platform=None, probed_out=None, watermark=False, watermark_path=None):
     """Use the application's cancellable worker runner, then atomically replace.
 
-    Compatible files pass through without re-encoding. The original survives
-    any encoder or validation failure. Only opt-in shortcut jobs call this.
+    Compatible files pass through without re-encoding unless `watermark=True` is
+    explicitly requested. When watermarking, odd-dimension padding, H.264 yuv420p
+    conversion, and responsive bottom-right Linkten badge overlay execute in a single pass.
     """
     streams = inspect_streams(file, tools)
-    if photos_compatible(streams):
+    if not watermark and photos_compatible(streams):
+        _record_stream_duration(streams, probed_out)
         return False
     video = next((s for s in streams if s.get('codec_type') == 'video'), None)
     if not video:
         raise ValueError('Dosyada iPhone için hazırlanabilecek video bulunamadı.')
+    audio = [s for s in streams if s.get('codec_type') == 'audio']
+    audio_options = (['-c:a', 'copy'] if all(s.get('codec_name') == 'aac' for s in audio)
+                     else ['-c:a', 'aac', '-b:a', '192k'])
     temporary = file.with_name('iphone-ready.mp4')
+    threads = _ffmpeg_threads()
     try:
-        # Keep already-compatible streams bit-for-bit. In particular, AAC from
-        # Instagram does not need another lossy audio encode.
-        if video.get('codec_name') == 'h264' and video.get('pix_fmt') == 'yuv420p':
-            video_options = ['-c:v', 'copy']
+        if watermark:
+            wm_file = Path(watermark_path) if watermark_path else WATERMARK_PNG
+            if not wm_file.is_file():
+                raise ValueError('Filigran görseli sunucuda bulunamadı.')
+            vw = int(video.get('width') or 1080)
+            vh = int(video.get('height') or 1080)
+            short_edge = max(240, min(vw, vh))
+            ratio = short_edge / 1080.0
+            target_h = max(32, round(82 * ratio))
+            target_h += target_h % 2
+            margin_x = max(10, round(28 * ratio))
+            margin_y = max(12, round(32 * ratio))
+            odd_dims = (vw % 2 != 0) or (vh % 2 != 0)
+            base_chain = '[0:v:0]pad=ceil(iw/2)*2:ceil(ih/2)*2[base];' if odd_dims else ''
+            base_ref = '[base]' if odd_dims else '[0:v:0]'
+            filter_graph = (
+                f'{base_chain}'
+                f'[1:v:0]scale=-2:{target_h}:flags=lanczos,format=yuva420p[wm];'
+                f'{base_ref}[wm]overlay=W-w-{margin_x}:H-h-{margin_y}:format=yuv420[vout]'
+            )
+            video_encode = [
+                '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+                '-coder', '1', '-deblock', '0:0',
+                *_rate_cap_options(video, file),
+                '-pix_fmt', 'yuv420p', '-threads', threads,
+            ]
+            run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-threads', threads,
+                 '-i', str(file), '-i', str(wm_file),
+                 '-filter_complex', filter_graph,
+                 '-map', '[vout]', '-map', '0:a:0?', '-map_metadata', '-1',
+                 *video_encode, *audio_options, '-movflags', '+faststart', str(temporary)])
         else:
-            odd_dims = (video.get('width') or 0) % 2 != 0 or (video.get('height') or 0) % 2 != 0
-            vf = ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2'] if odd_dims else []
-            # Start from ultrafast (zero B-frames/lookahead, diamond ME) and restore CABAC +
-            # deblocking for ~20% faster 2-core ARM encodes at >=0.98 SSIM and compact size.
-            video_options = [*vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-                             '-coder', '1', '-deblock', '0:0',
-                             *_rate_cap_options(video, file),
-                             '-pix_fmt', 'yuv420p', '-threads', '0']
-        audio = [s for s in streams if s.get('codec_type') == 'audio']
-        audio_options = (['-c:a', 'copy'] if all(s.get('codec_name') == 'aac' for s in audio)
-                         else ['-c:a', 'aac', '-b:a', '192k'])
-        run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-threads', '0', '-i', str(file),
-             '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1',
-             *video_options, *audio_options, '-movflags', '+faststart', str(temporary)])
+            if video.get('codec_name') == 'h264' and video.get('pix_fmt') == 'yuv420p':
+                video_options = ['-c:v', 'copy']
+            else:
+                odd_dims = (video.get('width') or 0) % 2 != 0 or (video.get('height') or 0) % 2 != 0
+                vf = ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2'] if odd_dims else []
+                # Start from ultrafast (zero B-frames/lookahead, diamond ME) and restore CABAC +
+                # deblocking for fast 2-core ARM encodes at >=0.98 SSIM and compact size.
+                video_options = [*vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+                                 '-coder', '1', '-deblock', '0:0',
+                                 *_rate_cap_options(video, file),
+                                 '-pix_fmt', 'yuv420p', '-threads', threads]
+            run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-threads', threads, '-i', str(file),
+                 '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1',
+                 *video_options, *audio_options, '-movflags', '+faststart', str(temporary)])
         if not temporary.is_file() or not temporary.stat().st_size:
             raise ValueError('iPhone için video hazırlanamadı.')
         converted = inspect_streams(temporary, tools)
         if not photos_compatible(converted):
             raise ValueError('iPhone video biçimi doğrulanamadı.')
         output_video = next(s for s in converted if s.get('codec_type') == 'video')
-        if any(abs(output_video[k]-video[k]) > 1 for k in ('width','height')):
+        if watermark:
+            in_dims = sorted((int(video['width']), int(video['height'])))
+            out_dims = sorted((int(output_video['width']), int(output_video['height'])))
+            if any(abs(out_dims[idx] - in_dims[idx]) > 2 for idx in (0, 1)):
+                raise ValueError('Filigranlı videonun çözünürlüğü doğrulanamadı.')
+        elif any(abs(output_video[k]-video[k]) > 1 for k in ('width','height')):
             raise ValueError('iPhone videosunun çözünürlüğü doğrulanamadı.')
+        _record_stream_duration(converted, probed_out)
+        if 'duration' not in (probed_out or {}):
+            _record_stream_duration(streams, probed_out)
         temporary.replace(file)
         return True
     finally:

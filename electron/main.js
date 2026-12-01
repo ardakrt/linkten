@@ -28,7 +28,7 @@ const {
   killProcessTree
 } = require('./local_fallback');
 
-const APP_URL = 'https://video.ardakaratas.com.tr/indir/';
+const APP_URL = 'https://linkten.app/';
 
 let mainWindow = null;
 let tray = null;
@@ -36,10 +36,17 @@ let isQuitting = false;
 let manualUpdateCheck = false;
 const activeLocalRuns = new Map();
 
+function isTrustedOrigin(targetUrl) {
+  return (
+    targetUrl.startsWith('https://linkten.app') ||
+    targetUrl.startsWith('https://video.ardakaratas.com.tr')
+  );
+}
+
 function isTrustedSender(event) {
   try {
     const senderUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || '';
-    return senderUrl.startsWith('https://video.ardakaratas.com.tr/indir');
+    return isTrustedOrigin(senderUrl);
   } catch {
     return false;
   }
@@ -69,8 +76,8 @@ function setupPermissionsAndDownloads() {
 
   ses.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
     if (
-      requestingOrigin.startsWith('https://video.ardakaratas.com.tr') &&
-      ['clipboard-read', 'clipboard-sanitized-write'].includes(permission)
+      isTrustedOrigin(requestingOrigin) &&
+      ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write'].includes(permission)
     ) {
       return true;
     }
@@ -80,8 +87,8 @@ function setupPermissionsAndDownloads() {
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const origin = details.requestingUrl || '';
     if (
-      origin.startsWith('https://video.ardakaratas.com.tr') &&
-      ['clipboard-read', 'clipboard-sanitized-write'].includes(permission)
+      isTrustedOrigin(origin) &&
+      ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write'].includes(permission)
     ) {
       callback(true);
       return;
@@ -107,7 +114,7 @@ function setupPermissionsAndDownloads() {
       if (state === 'completed' && Notification.isSupported()) {
         const savePath = item.getSavePath();
         const notif = new Notification({
-          title: 'Akış · İndirme tamamlandı',
+          title: 'Linkten · İndirme tamamlandı',
           body: item.getFilename(),
           icon: path.join(__dirname, 'assets', 'icon.png')
         });
@@ -137,7 +144,7 @@ function isNewerVersion(remote, current) {
   return false;
 }
 
-const RELEASE_FEED_URL = 'https://video.ardakaratas.com.tr/indir/static/releases';
+const RELEASE_FEED_URL = 'https://linkten.app/static/releases';
 
 async function fallbackCheckGitHubRelease(manual) {
   try {
@@ -213,7 +220,7 @@ function setupAutoUpdater() {
     });
     if (Notification.isSupported() && (!mainWindow || !mainWindow.isFocused())) {
       const notif = new Notification({
-        title: `Akış v${info?.version || ''} hazır`,
+        title: `Linkten v${info?.version || ''} hazır`,
         body: 'Uygulamayı yeniden başlatarak yeni sürüme geçebilirsin.',
         icon: path.join(__dirname, 'assets', 'icon.png')
       });
@@ -251,11 +258,11 @@ function createTray() {
       process.platform === 'win32' ? 'icon.ico' : 'tray.png'
     );
     tray = new Tray(nativeImage.createFromPath(iconPath));
-    tray.setToolTip('Akış');
+    tray.setToolTip('Linkten');
 
     const menu = Menu.buildFromTemplate([
       {
-        label: 'Akış Penceresini Aç',
+        label: 'Linkten Penceresini Aç',
         click: () => showAndFocusWindow()
       },
       {
@@ -303,7 +310,7 @@ function createWindow() {
     minWidth: 780,
     minHeight: 560,
     backgroundColor: '#08090b',
-    title: 'Akış',
+    title: 'Linkten',
     icon: path.join(
       __dirname,
       'assets',
@@ -326,7 +333,7 @@ function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://video.ardakaratas.com.tr/')) {
+    if (isTrustedOrigin(url)) {
       return { action: 'allow' };
     }
     shell.openExternal(url);
@@ -531,7 +538,7 @@ ipcMain.handle('akis:start-local-download', async (event, opts = {}) => {
         const stat = fs.statSync(capturedFile);
         if (Notification.isSupported()) {
           const notif = new Notification({
-            title: 'Akış · Yerel indirme tamamlandı',
+            title: 'Linkten · Yerel indirme tamamlandı',
             body: path.basename(capturedFile),
             icon: path.join(__dirname, 'assets', 'icon.png')
           });
@@ -597,7 +604,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    app.setAppUserModelId('tr.com.ardakaratas.akis');
+    app.setAppUserModelId('app.linkten.desktop');
     setupPermissionsAndDownloads();
     createWindow();
     createTray();

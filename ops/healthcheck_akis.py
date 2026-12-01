@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Akış health checks with throttled Telegram alerts and optional dead-man ping."""
+"""Linkten health checks with throttled Telegram alerts and optional dead-man ping."""
 import argparse
 import datetime as dt
 import json
@@ -20,8 +20,8 @@ STATE = STATE_DIR / 'health-state.json'
 BACKUP_STATUS = STATE_DIR / 'backup-status.json'
 SERVICE = 'video-downloader'
 LOCAL_URL = 'http://127.0.0.1:8188/indir/api/session'
-PUBLIC_URL = 'https://video.ardakaratas.com.tr/indir/api/session'
-CERT_HOST = 'video.ardakaratas.com.tr'
+PUBLIC_URL = os.environ.get('AKIS_PUBLIC_URL', 'https://video.ardakaratas.com.tr/indir/api/session')
+CERT_HOST = os.environ.get('AKIS_CERT_HOST', 'video.ardakaratas.com.tr')
 MIN_FREE_BYTES = 3 * 1024 ** 3
 MAX_BACKUP_AGE_HOURS = 26
 CERT_MIN_DAYS = 14
@@ -206,7 +206,7 @@ def ping(suffix=''):
 
 def compose(checks, failed):
     lines = [
-        f'Akış sağlık kontrolü: {"SORUN VAR" if failed else "SAĞLIKLI"}',
+        f'Linkten sağlık kontrolü: {"SORUN VAR" if failed else "SAĞLIKLI"}',
         f'Zaman: {utc_now().isoformat()}',
         '',
     ]
@@ -223,10 +223,10 @@ def send_alert(subject, body):
 
 def test_telegram():
     body = (
-        'Bu, Akış yedek ve sağlık izleme sisteminin test mesajıdır.\n'
+        'Bu, Linkten yedek ve sağlık izleme sisteminin test mesajıdır.\n'
         'Bir sorun yok; Telegram alarm kanalı çalışıyor.\n'
     )
-    return 0 if send_alert('[Akış] Sağlık alarmı testi', body) else 1
+    return 0 if send_alert('[Linkten] Sağlık alarmı testi', body) else 1
 
 
 def main():
@@ -248,8 +248,8 @@ def main():
     now = utc_now()
     observed={('akis_backup' if key=='backup' else key):
               ('ok' if item['ok'] else 'critical' if key=='disk' else 'error',item['detail'],1)
-              for key,item in checks.items() if key!='disk'}
-    incidents=publish('Akış',observed,STATE_DIR/'alerts-v2.json',notify,
+              for key,item in checks.items()}
+    incidents=publish('Linkten',observed,STATE_DIR/'alerts-v2.json',notify,
                       now.timestamp(),THROTTLE_SECONDS)
     sent=[i.get('last_sent') for i in incidents['checks'].values() if i.get('last_sent')]
     last_alert=dt.datetime.fromtimestamp(max(sent),dt.timezone.utc) if sent else None

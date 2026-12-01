@@ -5,7 +5,7 @@ const path=require('node:path'),assert=require('node:assert/strict');
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
   const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
-  const id='a'.repeat(32),otherId='b'.repeat(32);let started=false,requests=0,individual=0,status='downloading',progress=25;
+  const id='a'.repeat(32),otherId='b'.repeat(32);let started=false,requests=0,individual=0,status='downloading',progress=25,failStatus=false;
   const job=()=>({id,url:'https://www.youtube.com/watch?v=jNQXAC9IVRw',status,title:'Polling fixture',platform:'YouTube',progress,duration:19,quality:720,mode:'video'});
   await page.route('**/*',async route=>{
    const u=new URL(route.request().url());
@@ -16,6 +16,7 @@ const path=require('node:path'),assert=require('node:assert/strict');
     else if(u.pathname.endsWith('/cancel')){status='cancelled';data={ok:true};}
     else if(u.pathname.endsWith('/jobs')){
      requests++;await new Promise(resolve=>setTimeout(resolve,40));
+     if(failStatus)return route.fulfill({status:503,json:{error:'Temporary outage'}});
      data={items:started?[job(),{...job(),id:otherId,title:'Background fixture'}]:[]};
     }else if(u.pathname.endsWith('/jobs/'+id)){individual++;data=job();}
     return route.fulfill({json:data});
@@ -38,6 +39,14 @@ const path=require('node:path'),assert=require('node:assert/strict');
   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event('visibilitychange'));});
   await page.locator('#percent').filter({hasText:'80%'}).waitFor();
   assert.equal(requests-beforeResume,1,'Foreground refresh must be shared');
+  failStatus=true;
+  await page.locator('#pollNotice').waitFor({state:'visible'});
+  assert.equal(await page.locator('#percent').innerText(),'80%');
+  assert(await page.locator('#busy').isVisible());
+  failStatus=false;
+  progress=92;
+  await page.locator('#percent').filter({hasText:'92%'}).waitFor();
+  assert(await page.locator('#pollNotice').isHidden());
   await page.locator('#cancelButton').click();
   await page.locator('#chosenQuality').filter({hasText:'İşlem iptal edildi.'}).waitFor();
   assert.deepEqual(errors,[]);

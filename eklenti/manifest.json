@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Akış · Video ve Ses İndirici",
-  "short_name": "Akış",
-  "version": "1.2.0",
-  "description": "YouTube, X, TikTok, Instagram ve Facebook videolarını Akış üzerinden tek tıkla MP4 veya MP3 olarak hazırlayın ve indirin.",
+  "name": "Linkten · Video ve Ses İndirici",
+  "short_name": "Linkten",
+  "version": "1.3.0",
+  "description": "YouTube, X, TikTok, Instagram ve Facebook videolarını Linkten üzerinden tek tıkla MP4 veya MP3 olarak hazırlayın ve indirin.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -12,7 +12,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Akış",
+    "default_title": "Linkten",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
@@ -34,6 +34,7 @@
     "scripting"
   ],
   "host_permissions": [
+    "https://linkten.app/*",
     "https://video.ardakaratas.com.tr/*",
     "https://*.youtube.com/*",
     "https://youtu.be/*",
@@ -68,7 +69,7 @@
       "suggested_key": {
         "default": "Alt+Shift+A"
       },
-      "description": "Akış indirme penceresini aç"
+      "description": "Linkten indirme penceresini aç"
     }
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoUxhhcgp8C1Dwb0Of9JASpaMIddtIYs7klztv8qqm7D4TodGDZpow1s6TRhQrU88NxkrESHy2F713gXJgGwq3Z+RtYUjSCFyiJ41TLyO719lWuzJmTYQmzT9gLvyLVrbES31hwMUEAJibH24WbUfflhRhl+g5Bij/1o7zIy4BBp4DhoOIoGx8sZZdN6uAi+7x/jWfAeP05/kMEkzIzcipEPXAihMZthrd/KttSux5/wvKhIFtuI/5j4Ml47U/FCE7bDIFHu1a7TUisVJbD598ASek+rgvDPPGyrSnv1yMD3C3L8qIpQ2KcKlf1wGBqrhKNTNL/XEwVpMUn5zVxzmiQIDAQAB"

@@ -1,86 +1,252 @@
-"""Apple Shortcuts API key, job orchestration, and item delivery routes for Akış."""
+"""Apple Shortcuts API key, job orchestration, and item delivery routes for Linkten."""
 
 import base64
+import zipfile
 
 from flask import Blueprint, g, jsonify, request
 
-from shortcut_details import alternatives, quality_options, resolve_quality, stage_details
+from accounts import LATEST_SHORTCUT_VERSION
+from shortcut_details import (
+    AUDIO_CHOICE_LABEL,
+    WATERMARK_CHOICE_LABEL,
+    alternatives,
+    clean_download_filename,
+    instant_menu_choices,
+    parse_short_edge_choice,
+    quality_options,
+    resolve_shortcut_choice,
+    shortcut_menu_options,
+    shortcut_menu_prompt,
+    stage_details,
+)
+
+
+def _build_shortcut_job_dict(ctx, job_id, job):
+    """Build canonical Shortcut state payload (used by GET /jobs/<id> and v14+ inline_state responses)."""
+    client_ver = int(job.get('_client_version') or 13)
+    update_available = client_ver < LATEST_SHORTCUT_VERSION
+    if (job.get('_instant_menu') and not job.get('_deferred_choice')
+            and not job.get('auto_prepare')
+            and job['status'] in ('queued', 'inspecting')):
+        fast_choices = instant_menu_choices(job.get('platform'), client_version=client_ver)
+        return dict(
+            id=job_id,
+            status='ready',
+            title=job.get('title', ''),
+            choices=fast_choices,
+            progress=0,
+            error='',
+            menu_choices=fast_choices,
+            menu_prompt=shortcut_menu_prompt(job),
+            quality_options=[
+                dict(
+                    label=c,
+                    value='best' if c in ('En yüksek kalite', WATERMARK_CHOICE_LABEL) else (320 if c == AUDIO_CHOICE_LABEL else int(c[:-1])),
+                    display=c,
+                    estimated_bytes=None,
+                    over_limit=False,
+                )
+                for i, c in enumerate(fast_choices)
+            ],
+            stage_key='ready',
+            stage_message='Kalite seçimi bekleniyor',
+            recovery_choices=[],
+            error_kind=None,
+            error_code=None,
+            retryable=False,
+            retry_count=0,
+            downloaded_bytes=None,
+            total_bytes=None,
+            eta=None,
+            media_type='video',
+            download_filename=clean_download_filename(job, 'mp4'),
+            items=[],
+            image_count=0,
+            latest_client_version=LATEST_SHORTCUT_VERSION,
+            update_available=update_available,
+        )
+    choices = [
+        str(q) + 'p'
+        for q in sorted((q for q in job.get('qualities', []) if type(q) is int), reverse=True)
+    ]
+    if job.get('quality_labels'):
+        choices = sorted(job['quality_labels'], key=lambda label: int(label[:-1]), reverse=True)
+    if job['status'] == 'ready':
+        choices = ['En yüksek kalite'] + choices
+    options = quality_options(job, ctx.MAX_BYTES)
+    menu_opts = shortcut_menu_options(job, ctx.MAX_BYTES)
+    if job.get('photo_post'):
+        choices = [o['display'] for o in menu_opts]
+    stage_key, stage_message = stage_details(job)
+    recovery = []
+    if job['status'] == 'error' and not job.get('_action') and job.get('manual_retries', 0) < 2:
+        if job.get('error_kind') == 'transient':
+            recovery = ['Tekrar dene']
+        elif job.get('error_kind') == 'size_limit':
+            recovery = alternatives(job, ctx.MAX_BYTES, job.get('quality'))
+    if recovery:
+        recovery.append('Vazgeç')
+    ext = 'mp3' if job.get('mode') == 'audio' else 'mp4'
+    media_type = job.get('media_type', 'video')
+    if media_type != 'image' and client_ver >= 14 and job.get('mode') == 'audio':
+        media_type = 'audio'
+    return dict(
+        id=job_id,
+        status=job['status'],
+        title=job.get('title', ''),
+        choices=choices,
+        progress=job.get('progress', 0),
+        error=job.get('error', ''),
+        menu_choices=[o['display'] for o in menu_opts],
+        menu_prompt=shortcut_menu_prompt(job),
+        quality_options=options,
+        stage_key=stage_key,
+        stage_message=stage_message,
+        recovery_choices=recovery,
+        error_kind=job.get('error_kind'),
+        error_code=job.get('error_code'),
+        retryable=job.get('retryable', False),
+        retry_count=job.get('retry_count', 0),
+        downloaded_bytes=job.get('downloaded_bytes'),
+        total_bytes=job.get('total_bytes'),
+        eta=job.get('eta'),
+        media_type=media_type,
+        download_filename=clean_download_filename(job, ext),
+        items=job.get('items', []),
+        image_count=job.get('image_count', 0),
+        latest_client_version=LATEST_SHORTCUT_VERSION,
+        update_available=update_available,
+    )
 
 
 def register_shortcuts(ctx):
     """Register shortcut API key and Shortcuts-compatible job endpoints on ctx.app."""
     base = ctx.BASE
     bp = Blueprint('shortcuts', __name__)
+    ctx.build_shortcut_job_dict = lambda job_id, job: _build_shortcut_job_dict(ctx, job_id, job)
 
     @bp.route(base + '/api/shortcut-key', methods=['GET', 'POST'])
     def shortcut_key():
         member_id = g.video_user['id']
         if request.method == 'GET':
             return jsonify(ctx.accounts.shortcut_status(member_id))
-        action = request.get_json().get('action')
+        payload = request.get_json() or {}
+        action = payload.get('action')
+        if action == 'mode':
+            if ctx.accounts.limited('shortcut-mode', member_id, 30, 300):
+                return jsonify(error='Çok fazla değişiklik. Biraz sonra tekrar dene.'), 429
+            try:
+                ctx.accounts.set_shortcut_mode(member_id, payload.get('quality_mode'))
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            return jsonify(ok=True, **ctx.accounts.shortcut_status(member_id))
         if action not in ('create', 'revoke'):
             return jsonify(error='Geçerli bir kestirme işlemi seç.'), 400
         if ctx.accounts.limited('shortcut-key', member_id, 10, 300):
             return jsonify(error='Çok fazla değişiklik. 5 dakika sonra tekrar dene.'), 429
         if action == 'revoke':
             ctx.accounts.revoke_shortcut(member_id)
-            return jsonify(ok=True, enabled=False)
+            return jsonify(ok=True, **ctx.accounts.shortcut_status(member_id))
         token = ctx.accounts.rotate_shortcut(member_id)
-        return jsonify(ok=True, enabled=True, token=token)
+        return jsonify(ok=True, token=token, **ctx.accounts.shortcut_status(member_id))
 
     @bp.post(base + '/api/shortcut/inspect')
     def shortcut_inspect():
-        body = dict(request.get_json())
-        # Explicit opt-in keeps older shortcuts on automatic best quality.
-        body.update(quality=None if body.get('select_quality') is True else 'best', mode='video')
-        return ctx.enqueue_inspection(body)
+        body = dict(request.get_json() or {})
+        inline_state = body.pop('inline_state', None) is True
+        raw_ver = body.pop('client_version', None)
+        try:
+            parsed_ver = int(raw_ver) if raw_ver is not None and not isinstance(raw_ver, bool) else 0
+        except (ValueError, TypeError):
+            parsed_ver = 0
+        if 14 <= parsed_ver <= 99:
+            body['_client_version'] = parsed_ver
+        select_req = body.get('select_quality') is True
+        pref = (g.video_user or {}).get('shortcut_mode', 'ask') if select_req else 'ask'
+        if select_req and pref == 'best':
+            body.update(quality='best', select_quality=False, mode='video')
+        else:
+            # Explicit opt-in keeps older shortcuts on automatic best quality.
+            body.update(quality=None if select_req else 'best', mode='video')
+            if select_req and pref in ('smart', '720'):
+                body['_shortcut_auto_mode'] = pref
+            elif select_req and pref == 'exact':
+                body['_shortcut_exact_menu'] = True
+        resp = ctx.app.make_response(ctx.enqueue_inspection(body))
+        if not inline_state or resp.status_code != 202:
+            return resp
+        payload = resp.get_json(silent=True) or {}
+        job_id = payload.get('id')
+        if not job_id:
+            return resp
+        if hasattr(ctx, 'wait_for_shortcut_job'):
+            ctx.wait_for_shortcut_job(job_id, timeout=getattr(ctx, 'SHORTCUT_INLINE_WAIT', 12.0))
+        with ctx.lock:
+            job = ctx.owned_job(job_id)
+            if not job or ctx.job_expired(job):
+                return resp
+            state_dict = _build_shortcut_job_dict(ctx, job_id, job)
+            for k in ('cached', 'reused'):
+                if k in payload:
+                    state_dict[k] = payload[k]
+            return jsonify(state_dict), 202
 
     @bp.get(base + '/api/shortcut/jobs/<job_id>')
     def shortcut_job(job_id):
+        if hasattr(ctx, 'wait_for_shortcut_job'):
+            try:
+                req_v = int(request.args.get('v') or 0)
+            except ValueError:
+                req_v = 0
+            with ctx.lock:
+                cur = ctx.owned_job(job_id)
+                client_v = int((cur or {}).get('_client_version') or 0)
+            wait_t = getattr(ctx, 'SHORTCUT_INLINE_WAIT', 12.0) if max(req_v, client_v) >= 14 else None
+            ctx.wait_for_shortcut_job(job_id, timeout=wait_t)
         with ctx.lock:
             job = ctx.owned_job(job_id)
             if not job or ctx.job_expired(job):
                 return jsonify(error='İşlem bulunamadı veya süresi doldu.'), 404
-            choices = [
-                str(q) + 'p'
-                for q in sorted((q for q in job.get('qualities', []) if type(q) is int), reverse=True)
-            ]
-            if job.get('quality_labels'):
-                choices = sorted(job['quality_labels'], key=lambda label: int(label[:-1]), reverse=True)
-            if job['status'] == 'ready':
-                choices = ['En yüksek kalite'] + choices
-            options = quality_options(job, ctx.MAX_BYTES)
-            stage_key, stage_message = stage_details(job)
-            recovery = []
-            if job['status'] == 'error' and not job.get('_action') and job.get('manual_retries', 0) < 2:
-                if job.get('error_kind') == 'transient':
-                    recovery = ['Tekrar dene']
-                elif job.get('error_kind') == 'size_limit':
-                    recovery = alternatives(job, ctx.MAX_BYTES, job.get('quality'))
-            if recovery:
-                recovery.append('Vazgeç')
-            return jsonify(
-                id=job_id,
-                status=job['status'],
-                title=job.get('title', ''),
-                choices=choices,
-                progress=job.get('progress', 0),
-                error=job.get('error', ''),
-                menu_choices=[o['display'] for o in options],
-                quality_options=options,
-                stage_key=stage_key,
-                stage_message=stage_message,
-                recovery_choices=recovery,
-                error_kind=job.get('error_kind'),
-                error_code=job.get('error_code'),
-                retryable=job.get('retryable', False),
-                retry_count=job.get('retry_count', 0),
-                downloaded_bytes=job.get('downloaded_bytes'),
-                total_bytes=job.get('total_bytes'),
-                eta=job.get('eta'),
-                media_type=job.get('media_type', 'video'),
-                items=job.get('items', []),
-                image_count=job.get('image_count', 0),
+            return jsonify(_build_shortcut_job_dict(ctx, job_id, job))
+
+    @bp.get(base + '/api/jobs/<job_id>/archive')
+    @bp.get(base + '/api/shortcut/jobs/<job_id>/archive')
+    def shortcut_archive(job_id):
+        with ctx.lock:
+            job = ctx.owned_job(job_id)
+            if not job or ctx.job_expired(job) or job['status'] != 'complete' or job.get('media_type') != 'image':
+                return jsonify(error='Fotoğraflar bulunamadı veya henüz hazır değil.'), 404
+            items = job.get('items') or []
+            count = len(items)
+            if not 1 <= count <= 20:
+                return jsonify(error='Fotoğraf listesi geçersiz.'), 404
+            job_dir = ctx.DATA / job_id
+            photos = [job_dir / f'photo-{idx}.jpg' for idx in range(count)]
+            if not all(p.is_file() for p in photos):
+                return jsonify(error='Fotoğrafların süresi doldu.'), 404
+            zip_path = job_dir / 'photos.zip'
+            if not zip_path.is_file() or zip_path.stat().st_size == 0:
+                tmp_zip = job_dir / 'photos.zip.tmp'
+                with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_STORED) as zf:
+                    for idx, p in enumerate(photos, start=1):
+                        zf.write(p, arcname=f'LINKTEN-{idx:02d}.jpg')
+                tmp_zip.chmod(0o640)
+                tmp_zip.replace(zip_path)
+                if hasattr(ctx, '_grant_nginx_access'):
+                    ctx._grant_nginx_access(job_dir, zip_path)
+            if request.method == 'GET' and g.video_user and not job.get('_history_recorded'):
+                job['_history_recorded'] = True
+                job.setdefault('size', zip_path.stat().st_size)
+                ctx.accounts.record_download(g.video_user['id'], job_id, job)
+            download_name = f'LINKTEN-{job_id}.zip'
+            return ctx.send_media_file(
+                ctx,
+                f'/_video_files/{job_id}/photos.zip',
+                zip_path,
+                'application/zip',
+                False,
+                download_name,
+                cache_control='private, no-store',
             )
 
     @bp.get(base + '/api/jobs/<job_id>/items/<int:index>/file')
@@ -96,17 +262,18 @@ def register_shortcuts(ctx):
             if not target.is_file():
                 return jsonify(error='Fotoğrafın süresi doldu.'), 404
             inline = request.args.get('inline') == '1'
-            if request.method == 'GET' and not inline and g.video_user:
+            if request.method == 'GET' and not inline and g.video_user and not job.get('_history_recorded'):
+                job['_history_recorded'] = True
                 ctx.accounts.record_download(g.video_user['id'], job_id, job)
             if request.args.get('encoding') == 'base64':
                 # Opt-in text transport avoids native Shortcuts HTTP image coercion.
                 # Keep the existing authenticated JPEG download unchanged.
                 return jsonify(
                     content_base64=base64.b64encode(target.read_bytes()).decode('ascii'),
-                    filename='AKIS-' + str(index + 1) + '.jpg',
+                    filename='LINKTEN-' + str(index + 1) + '.jpg',
                     mime_type='image/jpeg',
                 )
-            filename = 'AKIS-' + str(index + 1) + '.jpg'
+            filename = 'LINKTEN-' + str(index + 1) + '.jpg'
             return ctx.send_media_file(
                 ctx,
                 f'/_video_files/{job_id}/photo-{index}.jpg',
@@ -117,31 +284,85 @@ def register_shortcuts(ctx):
                 cache_control='private, no-store',
             )
 
+    def _finish_download_response(job_id, inline_state):
+        if inline_state and hasattr(ctx, 'wait_for_shortcut_job'):
+            ctx.wait_for_shortcut_job(job_id, timeout=getattr(ctx, 'SHORTCUT_INLINE_WAIT', 12.0))
+            with ctx.lock:
+                job = ctx.owned_job(job_id)
+                if job and not ctx.job_expired(job):
+                    return jsonify(ok=True, accepted='yes', **_build_shortcut_job_dict(ctx, job_id, job)), 202
+        return jsonify(ok=True, accepted='yes'), 202
+
     @bp.post(base + '/api/shortcut/jobs/<job_id>/download')
     def shortcut_download(job_id):
-        body = dict(request.get_json())
+        body = dict(request.get_json() or {})
+        inline_state = body.pop('inline_state', None) is True
         quality = body.get('quality')
+        deferred_ack = False
+        mixed_photos_resp = None
         with ctx.lock:
             job = ctx.owned_job(job_id)
             if not job or ctx.job_expired(job):
                 return jsonify(error='İşlem bulunamadı veya süresi doldu.'), 404
-            try:
-                body['quality'] = resolve_quality(job, quality, ctx.MAX_BYTES)
-            except ValueError as error:
-                return jsonify(error=str(error)), 400
-            chosen = next(o for o in quality_options(job, ctx.MAX_BYTES) if o['value'] == body['quality'])
-            if body.get('quality_feedback') is True and chosen['over_limit']:
-                return jsonify(
-                    ok=False,
-                    accepted='no',
-                    needs_quality=True,
-                    error='Tahmini kaynak boyutu 2 GB sınırını aşıyor. Daha düşük bir kalite seç.',
-                    suggested_choices=alternatives(job, ctx.MAX_BYTES, body['quality']),
-                )
-        body['mode'] = 'video'
+            if job.get('_instant_menu') and job['status'] in ('queued', 'inspecting'):
+                try:
+                    short_val = parse_short_edge_choice(quality)
+                except ValueError as error:
+                    return jsonify(error=str(error)), 400
+                job['_deferred_choice'] = True
+                if short_val == 'audio':
+                    job['_deferred_mode'] = 'audio'
+                    job['_deferred_shortcut_short'] = 320
+                    job['_deferred_watermark'] = False
+                elif short_val == 'best_watermarked':
+                    job['_deferred_mode'] = 'video'
+                    job['_deferred_shortcut_short'] = 'best'
+                    job['_deferred_watermark'] = True
+                else:
+                    job['_deferred_mode'] = 'video'
+                    job['_deferred_shortcut_short'] = short_val
+                    job['_deferred_watermark'] = False
+                job['updated'] = ctx.time.time()
+                ctx.state.save(job)
+                deferred_ack = True
+            elif job.get('_instant_menu') and job['status'] == 'error':
+                return _finish_download_response(job_id, inline_state)
+            else:
+                try:
+                    choice = resolve_shortcut_choice(job, quality, ctx.MAX_BYTES)
+                except ValueError as error:
+                    return jsonify(error=str(error)), 400
+                if choice['kind'] == 'photos':
+                    mixed_photos_resp = ctx.app.make_response(ctx.start_mixed_photos_download(job_id))
+                else:
+                    chosen = choice['option']
+                    target_entry = choice['entry']
+                    body['quality'] = choice['quality']
+                    body['mode'] = 'audio' if choice['kind'] == 'audio' else 'video'
+                    body['watermark'] = bool(choice.get('watermark'))
+                    if choice['video_index'] is not None:
+                        body['video_index'] = choice['video_index']
+                    if body['mode'] == 'video' and body.get('quality_feedback') is True and chosen['over_limit']:
+                        sug = alternatives(target_entry, ctx.MAX_BYTES, body['quality'])
+                        if choice['video_index'] is not None:
+                            sug = [f"{choice['video_index']}. Video · {item}" for item in sug]
+                        return jsonify(
+                            ok=False,
+                            accepted='no',
+                            needs_quality=True,
+                            status=job['status'],
+                            error='Tahmini kaynak boyutu 2 GB sınırını aşıyor. Daha düşük bir kalite seç.',
+                            suggested_choices=sug,
+                        )
+        if deferred_ack:
+            return _finish_download_response(job_id, inline_state)
+        if mixed_photos_resp is not None:
+            if mixed_photos_resp.status_code == 202:
+                return _finish_download_response(job_id, inline_state)
+            return mixed_photos_resp
         response = ctx.app.make_response(ctx.download_job(job_id, payload=body))
         if response.status_code == 202:
-            return jsonify(ok=True, accepted='yes'), 202
+            return _finish_download_response(job_id, inline_state)
         return response
 
     @bp.get(base + '/api/shortcut/jobs/<job_id>/file')

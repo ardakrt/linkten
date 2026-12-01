@@ -177,6 +177,7 @@ function createHarness({ initialAuthenticated = false } = {}) {
   vm.runInContext(HOME_JS, context);
 
   return {
+    section: elements.get('homeRecent'),
     list: elements.get('homeRecentList'),
     notice: elements.get('homeRecentNotice'),
     allLink,
@@ -299,7 +300,7 @@ test('clears rows immediately on logout and aborts in-flight authenticated fetch
   await settle();
 
   assert.equal(secondFetch.aborted, true);
+  assert.equal(h.section.hidden, true);
   assert.equal(h.allLink.hidden, true);
-  assert.equal(h.list.children.length, 1);
-  assert.equal(h.list.children[0].className, 'home-empty');
+  assert.equal(h.list.children.length, 0);
 });

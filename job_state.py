@@ -14,6 +14,7 @@ class JobState:
         self.path = str(path)
         self._lock = threading.RLock()
         self._conn = None
+        self.on_change = None
         with self.db() as db:
             db.execute('PRAGMA journal_mode=WAL')
             db.execute('PRAGMA synchronous=NORMAL')
@@ -49,10 +50,14 @@ class JobState:
         with self.db() as db:
             db.execute('INSERT INTO snapshots VALUES (?,?) ON CONFLICT(id) DO UPDATE '
                        'SET body=excluded.body WHERE snapshots.body!=excluded.body', (job['id'], body))
+        if self.on_change:
+            self.on_change()
 
     def delete(self, key):
         with self.db() as db:
             db.execute('DELETE FROM snapshots WHERE id=?', (key,))
+        if self.on_change:
+            self.on_change()
 
     def load(self):
         with self.db() as db:
@@ -60,7 +65,7 @@ class JobState:
 
 
 class JobQueue(queue.Queue):
-    def __init__(self, jobs, state, maximum=12):
+    def __init__(self, jobs, state, maximum=120):
         super().__init__(maximum)
         self.jobs, self.state = jobs, state
         self.last_owner = None

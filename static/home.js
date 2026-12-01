@@ -6,7 +6,6 @@
   let inFlight = false;
   let lastCompletedAt = 0;
   let lastSignature = '';
-  let sessionResolved = document.body.classList.contains('authenticated');
   const icon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3Z"/></svg>';
 
   function empty(title, description, retry = false) {
@@ -43,27 +42,40 @@
     const copy = document.createElement('div'); copy.className = 'home-recent-copy';
     const title = document.createElement('h3'); title.textContent = item.title; title.title = item.title;
     const meta = document.createElement('p');
-    const quality = item.mode === 'audio' ? `MP3 · ${item.quality} kbps` : item.quality === 'best' ? 'Kaynak kalitesi' : `${item.quality}p`;
+    const isImage = item.media_type === 'image';
+    const quality = isImage ? 'Fotoğraf' : item.mode === 'audio' ? `MP3 · ${item.quality} kbps` : item.quality === 'best' ? 'Kaynak kalitesi' : `${item.quality}p`;
     const date = new Date(item.downloaded * 1000);
-    meta.textContent = [item.platform, quality, Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' }).format(date) : ''].filter(Boolean).join(' · ');
+    const metaText = [item.platform, quality, Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' }).format(date) : ''].filter(Boolean).join(' · ');
+    const platSvg = typeof createPlatformSvg === 'function' ? createPlatformSvg(item.platform, item.url || '', 12) : null;
+    if (platSvg) meta.append(platSvg, document.createTextNode(metaText));
+    else meta.textContent = metaText;
     copy.append(title, meta);
     const action = document.createElement(item.available ? 'a' : 'button');
     action.className = 'quiet';
     action.textContent = item.available ? 'Tekrar indir' : 'Yeniden hazırla';
     action.setAttribute('aria-label', `${item.title}: ${action.textContent}`);
-    if (item.available) action.href = `api/jobs/${encodeURIComponent(item.job_id)}/file`;
+    if (item.available) action.href = isImage ? `api/jobs/${encodeURIComponent(item.job_id)}/archive` : `api/jobs/${encodeURIComponent(item.job_id)}/file`;
     else {
       action.type = 'button';
       action.addEventListener('click', async () => {
         if (action.disabled) return;
         action.disabled = true;
+        const notice = document.getElementById('homeRecentNotice');
+        if (notice) notice.textContent = '';
         try {
           await api(`history/${encodeURIComponent(item.job_id)}/prepare`, {});
-          location.href = './#queue';
-          // Reload also restores the queue when the fragment was already selected.
-          location.reload();
+          const downloadList = document.getElementById('downloadList');
+          if (downloadList) downloadList.open = true;
+          if (typeof restoreQueue === 'function') await restoreQueue(true);
+          if (typeof announce === 'function') announce('Kayıtlı kalite ve seçeneklerle yeniden hazırlanıyor.');
+          const batchQueue = document.getElementById('batchQueue');
+          if (batchQueue && !batchQueue.hidden) {
+            const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+            batchQueue.scrollIntoView({ block: 'nearest', behavior: reduced ? 'instant' : 'smooth' });
+          }
         } catch (error) {
-          document.getElementById('homeRecentNotice').textContent = error.message;
+          if (notice) notice.textContent = error.message;
+        } finally {
           action.disabled = false;
         }
       });
@@ -103,18 +115,49 @@
     });
   }
 
+  function renderItems(items) {
+    const nextSignature = items.length ? `items:${JSON.stringify(items)}` : 'empty';
+    const matchingState = items.length
+      ? list.children.length === items.length && Boolean(list.children[0]?.dataset?.renderKey)
+      : lastSignature === 'empty' && list.children.length === 1;
+    if (nextSignature === lastSignature && matchingState) return;
+    lastSignature = nextSignature;
+    if (items.length) syncItems(items);
+    else empty('İlk videonla başla.', 'Bağlantıyı yukarıya yapıştır. İndirdiğin son üç dosya burada görünecek.');
+  }
+
+  async function waitForInitialHome(queue) {
+    if (document.body.getAttribute('data-home-pending') === null) return;
+    const avatar = document.querySelector?.('#accountMenuToggle img.avatar-img');
+    const tasks = [];
+    if (typeof avatar?.decode === 'function') tasks.push(avatar.decode());
+    if (queue) tasks.push(queue);
+    if (!tasks.length) return;
+    let deadline;
+    try {
+      await Promise.race([
+        Promise.allSettled(tasks),
+        new Promise(resolve => { deadline = setTimeout(resolve, 650); }),
+      ]);
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
+
+  function revealRecent() {
+    section.hidden = false;
+    document.body.removeAttribute('data-home-pending');
+  }
+
   async function refresh(trigger) {
     const force = Boolean(
       trigger && (trigger === true || trigger.force || trigger.type === 'akis:session' || trigger.type === 'click')
     );
     const authenticated = document.body.classList.contains('authenticated');
     const allLink = section.querySelector('a');
-    if (!authenticated && !sessionResolved) {
-      if (allLink) allLink.hidden = true;
-      return;
-    }
     const notice = document.getElementById('homeRecentNotice');
     if (!authenticated) {
+      section.hidden = true;
       ++requestVersion;
       controller?.abort();
       controller = null;
@@ -122,10 +165,8 @@
       if (allLink) allLink.hidden = true;
       notice.textContent = '';
       list.removeAttribute('aria-busy');
-      if (lastSignature !== 'guest' || !list.children.length) {
-        lastSignature = 'guest';
-        empty('İndirdiklerin elinin altında.', 'Hesabına giriş yaptığında son indirmelerini burada bulabilirsin.');
-      }
+      lastSignature = '';
+      if (list.children.length) list.replaceChildren();
       return;
     }
     if (!force && (document.hidden || inFlight || (Date.now() - lastCompletedAt < 500))) {
@@ -133,28 +174,26 @@
     }
     const version = ++requestVersion;
     controller?.abort();
-    controller = new AbortController();
+    const requestController = new AbortController();
+    controller = requestController;
     inFlight = true;
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      requestController.abort();
+    }, 8000);
     if (allLink) allLink.hidden = false;
     if (!hasRenderedItems()) list.setAttribute('aria-busy', 'true');
     try {
-      const response = await fetch('api/history?offset=0', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw new Error('Geçmiş yüklenemedi.');
-      const data = await response.json();
+      const response = await fetch('api/history?offset=0', { credentials: 'same-origin', cache: 'no-store', signal: requestController.signal });
+      const data = window.AkisCommon ? await window.AkisCommon.parseJsonSafe(response) : await response.json();
+      if (!response.ok) throw new Error(data.error || 'Geçmiş yüklenemedi.');
       if (version !== requestVersion || !document.body.classList.contains('authenticated')) return;
       lastCompletedAt = Date.now();
       notice.textContent = '';
-      const items = (data.items || []).slice(0, 3);
-      const nextSignature = items.length ? `items:${JSON.stringify(items)}` : 'empty';
-      const matchingState = items.length
-        ? list.children.length === items.length && Boolean(list.children[0]?.dataset?.renderKey)
-        : lastSignature === 'empty' && list.children.length === 1;
-      if (nextSignature === lastSignature && matchingState) return;
-      lastSignature = nextSignature;
-      if (items.length) syncItems(items);
-      else empty('İlk videonla başla.', 'Bağlantıyı yukarıya yapıştır. İndirdiğin son üç dosya burada görünecek.');
+      renderItems((data.items || []).slice(0, 3));
     } catch (error) {
-      if (version !== requestVersion || error?.name === 'AbortError' || !document.body.classList.contains('authenticated')) return;
+      if (version !== requestVersion || (error?.name === 'AbortError' && !timedOut) || !document.body.classList.contains('authenticated')) return;
       if (hasRenderedItems()) {
         notice.textContent = 'Son indirmeler güncellenemedi.';
         return;
@@ -162,28 +201,66 @@
       lastSignature = 'error';
       empty('Geçmişe ulaşılamadı.', 'Bağlantını kontrol edip yeniden deneyebilirsin.', true);
     } finally {
+      clearTimeout(timeout);
+      if (version === requestVersion && document.body.classList.contains('authenticated')) {
+        await waitForInitialHome();
+      }
       if (version === requestVersion) {
         inFlight = false;
         controller = null;
         list.removeAttribute('aria-busy');
+        if (document.body.classList.contains('authenticated')) revealRecent();
       }
     }
   }
 
-  const sessionFallbackTimer = sessionResolved ? null : setTimeout(() => {
-    if (!sessionResolved) {
-      sessionResolved = true;
-      refresh();
+  window.addEventListener('akis:session', async (event) => {
+    const items = event.detail?.items;
+    if (!Array.isArray(items)) return refresh(event);
+    const version = ++requestVersion;
+    lastCompletedAt = Date.now();
+    const allLink = section.querySelector('a');
+    if (allLink) allLink.hidden = false;
+    renderItems(items);
+    if (version === requestVersion && document.body.classList.contains('authenticated')) revealRecent();
+  });
+  document.querySelector?.('.home-connections')?.addEventListener('click', (event) => {
+    const link = event.target.closest('a');
+    if (!link) return;
+    if (document.getElementById('homeConnectionAccess')?.hidden === false && typeof openLoginPanel === 'function') {
+      event.preventDefault();
+      openLoginPanel(false, 'iPhone kestirmesi ve Chrome eklentisi kurulumuna erişmek için hesabına giriş yap veya ücretsiz kayıt ol.');
     }
-  }, 2500);
-  if (typeof sessionFallbackTimer?.unref === 'function') sessionFallbackTimer.unref();
-
-  window.addEventListener('akis:session', (event) => {
-    clearTimeout(sessionFallbackTimer);
-    sessionResolved = true;
-    refresh(event);
   });
   window.addEventListener('focus', refresh);
   document.getElementById('file')?.addEventListener('click', () => setTimeout(() => refresh({ force: true }), 1500));
   refresh();
+
+  // Gate cover-art ambient fade-in until image pixels are decoded so it never snaps in abruptly.
+  const pageAmbientImg = document.getElementById('pageAmbientImg');
+  if (pageAmbientImg && typeof MutationObserver === 'function' && typeof requestAnimationFrame === 'function') {
+    let revealToken = 0;
+    const revealCover = () => {
+      const token = ++revealToken;
+      if (!pageAmbientImg.getAttribute('src') || pageAmbientImg.hidden) {
+        pageAmbientImg.classList.remove('is-ready');
+        return;
+      }
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (token === revealToken && !pageAmbientImg.hidden && pageAmbientImg.getAttribute('src')) {
+          pageAmbientImg.classList.add('is-ready');
+        }
+      }));
+    };
+    const syncCoverState = () => {
+      ++revealToken;
+      pageAmbientImg.classList.remove('is-ready');
+      if (!pageAmbientImg.getAttribute('src') || pageAmbientImg.hidden) return;
+      if (pageAmbientImg.complete && pageAmbientImg.naturalWidth > 0) revealCover();
+    };
+    pageAmbientImg.addEventListener('load', revealCover);
+    pageAmbientImg.addEventListener('error', () => { ++revealToken; pageAmbientImg.classList.remove('is-ready'); });
+    new MutationObserver(syncCoverState).observe(pageAmbientImg, { attributes: true, attributeFilter: ['src', 'hidden'] });
+    syncCoverState();
+  }
 })();

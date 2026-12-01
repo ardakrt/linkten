@@ -65,3 +65,17 @@ class EmailVerificationTests(unittest.TestCase):
             self.store.login(email, 'oldpassword123', False)
         token = self.store.login(email, 'newpassword123', False)
         self.assertTrue(token)
+
+    def test_invalid_password_does_not_consume_verification_code(self):
+        email = 'keepcode@example.com'
+        reg_code = self.store.create_email_code(email, 'register')
+        with self.assertRaises(ValueError):
+            self.store.create(email, 'short', approved=False, ip='1.2.3.5', code=reg_code)
+        # Same valid code must still work once the user fixes their password.
+        uid = self.store.create(email, 'valid-password-123', approved=False, ip='1.2.3.5', code=reg_code)
+        self.assertTrue(self.store.exists(uid))
+
+        reset_code = self.store.create_email_code(email, 'reset')
+        with self.assertRaises(ValueError):
+            self.store.reset_password(email, reset_code, 'short')
+        self.assertTrue(self.store.reset_password(email, reset_code, 'new-valid-password-123'))

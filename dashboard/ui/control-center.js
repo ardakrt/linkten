@@ -3,12 +3,12 @@
   Object.assign(sections,{
     notifications:['Bildirim merkezi.','Açık sorunlar, incelemeler ve düzelen olaylar.'],
     resources:['Kaynak geçmişi.','Panel kapalıyken de kaydedilen gerçek sunucu ölçümleri.'],
-    akis:['Akış yönetimi.','Hazırlanan dosyalar, kuyruk ve platformlara göre performans.'],
+    akis:['Linkten yönetimi.','Hazırlanan dosyalar, kuyruk ve platformlara göre performans.'],
     activity:['Yönetim geçmişi.','Kim, ne zaman, hangi işlemi yaptı?'],
     maintenance:['Bakım modu.','Kontrolleri durdurmadan bildirimleri süreli sustur.']
   });
   const state={busy:{},cache:{},range:'1h',metric:'cpu',auditPage:1};
-  const titles={server:'Sunucu',akis:'Akış',jellyfin:'Jellyfin',minecraft:'Minecraft',drive:'Google Drive',disk:'Disk',all:'Tüm kontroller'};
+  const titles={server:'Sunucu',akis:'Linkten',jellyfin:'Jellyfin',minecraft:'Minecraft',drive:'Google Drive',disk:'Disk',all:'Tüm kontroller'};
   const statusNames={queued:'Kuyrukta',inspecting:'Bilgiler alınıyor',ready:'Kalite bekliyor',downloading:'Hazırlanıyor',cancelling:'İptal ediliyor',complete:'Hazır',error:'Hata',cancelled:'İptal edildi'};
   const phaseNames={inspect:'Bilgi alma',download:'İndirme',iphone:'iPhone dönüşümü',verify:'Doğrulama',queued:'Kuyruk',complete:'Hazır'};
   const levelNames={critical:'Kritik',error:'Hata',warning:'Uyarı'};
@@ -80,6 +80,48 @@
     $('cc-akis-platforms').innerHTML=result.platforms.length?result.platforms.map(row=>`<p><strong>${esc(row.platform)}</strong><small>${count(row.completed)} hazır / ${count(row.total)} iş · sonuçlananlarda %${fmt(row.error_rate)} hata<br>Ortalama hazırlık: ${time(row.avg_seconds)}</small></p>`).join(''):empty('Son 7 günlük platform kaydı bulunamadı.');
     const recentOpen=$('cc-akis-recent').querySelector('details')?.open;$('cc-akis-active').innerHTML=jobsTable(result.active,true);$('cc-akis-recent').innerHTML=jobsTable(result.recent,false);if(recentOpen)$('cc-akis-recent').querySelector('details')?.setAttribute('open','');set('cc-akis-note',result.note);
     set('cc-akis-stamp','İş kayıtları · '+date(result.at));
+    void loadAkisMembers();
+  }
+  function renderAkisMembers(){
+    const list=$('cc-akis-members-list');if(!list)return;
+    const rows=state.akisMembers||[];
+    const q=($('cc-akis-member-search')?.value||'').trim().toLocaleLowerCase('tr');
+    const f=$('cc-akis-member-filter')?.value||'all';
+    const shown=rows.filter(m=>{
+      const hay=`${m.email||''} ${m.display_name||''} ${m.username||''}`.toLocaleLowerCase('tr');
+      return hay.includes(q)&&(f==='all'||(f==='vip'&&m.is_vip)||(f==='pending'&&!m.approved)||(f==='active'&&m.approved&&m.video_access)||(f==='blocked'&&m.approved&&!m.video_access));
+    });
+    const vips=rows.filter(m=>m.is_vip).length;
+    const pending=rows.filter(m=>!m.approved).length;
+    set('cc-akis-members-count',`${rows.length} üye · ${vips} Linkten+ · ${pending} onay bekliyor`);
+    list.innerHTML=shown.length?shown.map(m=>{
+      const title=m.display_name?`${m.display_name} (${m.email})`:m.email;
+      const statusBadge=!m.approved?mark('Onay bekliyor','warn'):m.video_access?mark('Erişim açık','good'):mark('Erişim kapalı','bad');
+      const vipSource=m.subscription_provider==='admin_grant'?'Yönetici':m.cancel_at_period_end?'İptal bekliyor':'Kullanıcı';
+      const vipBadge=m.is_vip?`<span class="cc-badge cc-vip-badge">Linkten+ · ${esc(vipSource)}</span>`:'';
+      const primaryBtn=!m.approved
+        ?`<button class="button primary" data-akis-action="approve" data-akis-id="${esc(m.id)}">Onayla</button>`
+        :`<button class="button subtle" data-akis-action="${m.video_access?'revoke':'grant'}" data-akis-id="${esc(m.id)}">${m.video_access?'Erişimi kapat':'Erişim ver'}</button>`;
+      const vipBtn=m.approved
+        ?`<button class="button ${m.is_vip?'subtle':'cc-vip-btn'}" data-akis-action="${m.is_vip?'revoke_vip':'grant_vip'}" data-akis-id="${esc(m.id)}">${m.is_vip?'Linkten+ kaldır':'Linkten+ yap'}</button>`
+        :'';
+      return `<article class="cc-row cc-member-row"><div class="cc-row-heading"><div><h3>${esc(title)}</h3><p class="cc-stamp">${m.username?'@'+esc(m.username)+' · ':''}${count(m.downloads||0)} indirme · ${bytes(m.traffic_bytes||0)} · ${count(m.sessions||0)} oturum</p></div><div class="cc-member-badges">${vipBadge}${statusBadge}</div></div><div class="cc-inline-actions">${vipBtn}${primaryBtn}</div></article>`;
+    }).join(''):empty(rows.length?'Filtreye uyan Linkten üyesi yok.':'Henüz kayıtlı Linkten üyesi yok.');
+  }
+  async function loadAkisMembers(){
+    const list=$('cc-akis-members-list');if(!list||state.busy.akisMembers)return;
+    state.busy.akisMembers=true;
+    try{
+      const response=await fetch('/dashboard/video-members/data',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+      if(response.status===401){location.assign('/dashboard/login');return;}
+      const data=await response.json();if(!response.ok)throw Error(data.error||'Üyeler alınamadı.');
+      state.akisMembers=data.members||[];
+      renderAkisMembers();
+    }catch(error){
+      list.innerHTML=empty(error.message||'Üyeler yüklenemedi.');
+    }finally{
+      state.busy.akisMembers=false;
+    }
   }
   const verified=value=>value===true?mark('Doğrulandı','good'):value===false?mark('Başarısız','bad'):mark('Kanıt yok');
   function backups(result){
@@ -115,6 +157,21 @@
   $('cc-resource-range').addEventListener('change',event=>{state.range=event.target.value;load('resources');});
   $('cc-resource-metric').addEventListener('change',event=>{state.metric=event.target.value;if(state.cache.resources)resources(state.cache.resources);});
   $('cc-audit-prev').addEventListener('click',()=>{state.auditPage--;load('activity');});$('cc-audit-next').addEventListener('click',()=>{state.auditPage++;load('activity');});
+  $('cc-akis-member-search')?.addEventListener('input',renderAkisMembers);
+  $('cc-akis-member-filter')?.addEventListener('change',renderAkisMembers);
+  $('cc-akis-members-list')?.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-akis-action]');if(!button||state.busy.akisMutate)return;
+    const id=button.dataset.akisId,act=button.dataset.akisAction;if(!id||!act)return;
+    state.busy.akisMutate=true;button.disabled=true;
+    try{
+      const response=await fetch('/dashboard/api/video-members',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action:act}),signal:AbortSignal.timeout(15000)});
+      if(response.status===401){location.assign('/dashboard/login');return;}
+      const data=await response.json();if(!response.ok)throw Error(data.error||'İşlem tamamlanamadı.');
+      toast(act==='grant_vip'?'Linkten+ tanımlandı.':act==='revoke_vip'?'Linkten+ kaldırıldı.':'Üyelik güncellendi.');
+      await loadAkisMembers();
+    }catch(error){toast(error.message);}
+    finally{state.busy.akisMutate=false;if(button.isConnected)button.disabled=false;}
+  });
   $('cc-maintenance-list').addEventListener('click',event=>{const button=event.target.closest('[data-cc-maint-end]');if(button)action({action:'maintenance-end',id:Number(button.dataset.ccMaintEnd)},button).catch(()=>{});});
   $('cc-maintenance-form').addEventListener('submit',async event=>{event.preventDefault();const button=$('cc-maintenance-submit');set('cc-maintenance-result','Kaydediliyor…');try{const result=await action({action:'maintenance-start',scope:$('cc-maintenance-scope').value,minutes:Number($('cc-maintenance-minutes').value),reason:$('cc-maintenance-reason').value.trim()},button);if(result){set('cc-maintenance-result',result.message);$('cc-maintenance-reason').value='';}}catch(error){set('cc-maintenance-result',error.message);}});
   // Forms stay in the DOM; refresh result bodies and preserve row-button focus.
@@ -127,7 +184,7 @@
 (() => {
  Object.assign(sections,{search:['Genel arama.','İçerik, kullanıcı, iş ve kayıtları tek yerden bul.'],'service-map':['Servis haritası.','Uygulama akışını ve her servisin kendi durumunu gör.'],'disk-forecast':['Disk tahmini.','Ölçülmüş geçmişten hesaplanan, koşullu doluluk eğilimi.']});
  const homeKey='jellypanel.home.v1', labels={'home-shortcuts':'Hızlı erişim','home-metrics':'Kaynak kullanımı','home-control':'Kontrol merkezi','home-forecast':'Disk eğilimi'};
- const destinations={conversation:'Asistan',akis:'Akış',playback:'Oynatma',protection:'Yedekler','service-map':'Servis haritası','disk-forecast':'Disk tahmini'};
+ const destinations={conversation:'Asistan',akis:'Linkten',playback:'Oynatma',protection:'Yedekler','service-map':'Servis haritası','disk-forecast':'Disk tahmini'};
  const defaults=()=>({order:Object.keys(labels),hidden:[],pins:['conversation','akis','protection']});
  let home=defaults(), mapData=null, forecastData=null, searchTimer=null, searchController=null, searchSequence=0;
  const busy=new Set();
@@ -150,7 +207,7 @@
  const groupNames={titles:'Dizi ve filmler',members:'Kullanıcılar',jobs:'İndirme işleri',services:'Servisler',incidents:'Hata kayıtları'};
  function searchResults(result){
   let total=0;const parts=[];
-  for(const group of result.groups){total+=group.items.length;const rows=group.items.map(item=>{let meta='',action='';if(group.kind==='titles'){meta=[item.year,item.kind==='series'?'Dizi':'Film'].filter(Boolean).join(' · ');if(/^[0-9a-f]{32}$/.test(item.item_id||''))action=`<a class="button subtle" target="_blank" rel="noopener noreferrer" href="https://jellyfin.ardakaratas.com.tr/web/index.html#!/details?id=${item.item_id}">Jellyfin’de aç</a>`;}else if(group.kind==='members'){meta=`${item.email} · ${item.approved?'Onaylı':'Onay bekliyor'} · ${item.video_access?'Erişim açık':'Erişim kapalı'}`;action='<a class="button subtle" href="/dashboard/video-members">Üyelikler</a>';}else if(group.kind==='jobs'){meta=`${item.platform||'Platform bilinmiyor'} · ${item.status||'Durum bilinmiyor'} · ${item.id}`;action='<button class="button subtle" data-go="akis">Akış yönetimi</button>';}else if(group.kind==='services'){meta=`${item.status||'Bilinmiyor'} · ${item.unit}`;action='<button class="button subtle" data-go="services">Servisler</button>';}else{meta=`${item.resolved?'Düzeldi':'Açık'} · ${date(item.started)}`;action=`<button class="button subtle" data-search-incident="${esc(item.title)}">Olayı bul</button>`;}return `<article class="discovery-result"><div><h3>${esc(item.title)}</h3><p>${esc(meta)}</p></div>${action}</article>`;}).join('');parts.push(`<section class="search-group"><h2>${esc(groupNames[group.kind])}</h2>${!group.available?'<p class="discovery-status">Bu kaynak okunamadı; sonuç yok sayılmadı.</p>':rows||'<p class="cc-stamp">Bu kapsamda eşleşme bulunamadı.</p>'}${group.limited?'<p class="cc-stamp">Kapsam veya sonuç sınırına ulaşıldı; aramanı daraltabilirsin.</p>':''}</section>`);}
+  for(const group of result.groups){total+=group.items.length;const rows=group.items.map(item=>{let meta='',action='';if(group.kind==='titles'){meta=[item.year,item.kind==='series'?'Dizi':'Film'].filter(Boolean).join(' · ');if(/^[0-9a-f]{32}$/.test(item.item_id||''))action=`<a class="button subtle" target="_blank" rel="noopener noreferrer" href="https://jellyfin.ardakaratas.com.tr/web/index.html#!/details?id=${item.item_id}">Jellyfin’de aç</a>`;}else if(group.kind==='members'){meta=`${item.email} · ${item.is_vip?'Linkten+ · ':''}${item.approved?'Onaylı':'Onay bekliyor'} · ${item.video_access?'Erişim açık':'Erişim kapalı'}`;action='<a class="button subtle" href="/dashboard/video-members">Üyelikler</a>';}else if(group.kind==='jobs'){meta=`${item.platform||'Platform bilinmiyor'} · ${item.status||'Durum bilinmiyor'} · ${item.id}`;action='<button class="button subtle" data-go="akis">Linkten yönetimi</button>';}else if(group.kind==='services'){meta=`${item.status||'Bilinmiyor'} · ${item.unit}`;action='<button class="button subtle" data-go="services">Servisler</button>';}else{meta=`${item.resolved?'Düzeldi':'Açık'} · ${date(item.started)}`;action=`<button class="button subtle" data-search-incident="${esc(item.title)}">Olayı bul</button>`;}return `<article class="discovery-result"><div><h3>${esc(item.title)}</h3><p>${esc(meta)}</p></div>${action}</article>`;}).join('');parts.push(`<section class="search-group"><h2>${esc(groupNames[group.kind])}</h2>${!group.available?'<p class="discovery-status">Bu kaynak okunamadı; sonuç yok sayılmadı.</p>':rows||'<p class="cc-stamp">Bu kapsamda eşleşme bulunamadı.</p>'}${group.limited?'<p class="cc-stamp">Kapsam veya sonuç sınırına ulaşıldı; aramanı daraltabilirsin.</p>':''}</section>`);}
   $('discovery-search-results').innerHTML=parts.join('');$('discovery-search-status').textContent=`${total} sonuç · Kontrol: ${date(result.checked_at)}. ${result.note}`;
  }
  async function search(){clearTimeout(searchTimer);searchController?.abort();const sequence=++searchSequence,q=$('discovery-search-input').value.trim();$('discovery-search-results').replaceChildren();if(q.length<2){$('discovery-search-status').textContent='En az iki karakter yaz.';return;}const controller=new AbortController();searchController=controller;const timeout=setTimeout(()=>controller.abort(),20000);$('discovery-search-status').textContent='Aranıyor…';try{const result=await read('search',{q,category:$('discovery-search-category').value},controller.signal);if(sequence===searchSequence)searchResults(result);}catch(error){if(sequence===searchSequence)$('discovery-search-status').textContent=error.name==='AbortError'?'Arama durdu veya zaman aşımına uğradı. Tekrar deneyebilirsin.':error.message;}finally{clearTimeout(timeout);}}
@@ -159,7 +216,7 @@
  function openSearch(){navigate('search');$('discovery-search-input').focus({preventScroll:true});}$('global-search-open').addEventListener('click',openSearch);document.addEventListener('keydown',event=>{if(!event.isComposing&&!event.altKey&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();openSearch();}});
 
  const positions={web:[1,2],akis:[2,1],jellyfin:[2,2],dashboard:[2,3],drive:[3,2],metadata:[3,3],sync:[3,1],minecraft:[1,4]};
- const impacts={web:'HTTPS üzerinden Akış, Jellyfin ve dashboard erişimi etkilenebilir. Arka plandaki uygulamalar ayrıca çalışmaya devam edebilir.',drive:'Jellyfin metadata erişimi ve görsel işleyicisi etkilenebilir; önbellekteki veriler çalışmaya devam edebilir.',jellyfin:'Jellyfin üzerinden izleme ve kütüphane işlemleri etkilenebilir.',akis:'Yeni video hazırlama ve Akış paneli etkilenebilir.',dashboard:'Yönetim paneline erişim etkilenebilir; diğer servislerin durumu ayrıca kontrol edilir.',metadata:'Yeni görsel ve metadata işlemleri gecikebilir.',sync:'Yeni içeriklerin indekse eklenmesi gecikebilir.',minecraft:'Oyun sunucusu bu web akışından bağımsızdır; bu ekran servis üzerinde işlem yapmaz.'};
+ const impacts={web:'HTTPS üzerinden Linkten, Jellyfin ve dashboard erişimi etkilenebilir. Arka plandaki uygulamalar ayrıca çalışmaya devam edebilir.',drive:'Jellyfin metadata erişimi ve görsel işleyicisi etkilenebilir; önbellekteki veriler çalışmaya devam edebilir.',jellyfin:'Jellyfin üzerinden izleme ve kütüphane işlemleri etkilenebilir.',akis:'Yeni video hazırlama ve Linkten paneli etkilenebilir.',dashboard:'Yönetim paneline erişim etkilenebilir; diğer servislerin durumu ayrıca kontrol edilir.',metadata:'Yeni görsel ve metadata işlemleri gecikebilir.',sync:'Yeni içeriklerin indekse eklenmesi gecikebilir.',minecraft:'Oyun sunucusu bu web akışından bağımsızdır; bu ekran servis üzerinde işlem yapmaz.'};
  function inspectNode(id){if(!mapData)return;const node=mapData.nodes.find(n=>n.id===id);if(!node)return;$('service-map-inspector').innerHTML=`<h3>${esc(node.label)}</h3><p>${esc(node.status||'Durum alınamadı')} · ${esc(node.unit)}</p><p>${esc(impacts[id])}</p>`;document.querySelectorAll('[data-map-node]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mapNode===id)));}
  function drawEdges(){if(section!=='service-map'||!mapData)return;const canvas=$('service-map'),svg=canvas.querySelector('svg.map-edges');if(!svg)return;const rect=canvas.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${rect.width} ${rect.height}`);let paths='';for(const edge of mapData.edges){const a=canvas.querySelector(`[data-map-node="${edge.source}"]`).getBoundingClientRect(),b=canvas.querySelector(`[data-map-node="${edge.target}"]`).getBoundingClientRect();const x1=a.left+a.width/2-rect.left,y1=a.top+a.height/2-rect.top,x2=b.left+b.width/2-rect.left,y2=b.top+b.height/2-rect.top;paths+=`<path d="M${x1},${y1} C${(x1+x2)/2},${y1} ${(x1+x2)/2},${y2} ${x2},${y2}"/>`;}svg.innerHTML=paths;}
  function renderMap(result){mapData=result;$('service-map-stamp').textContent='Son kontrol · '+date(result.checked_at);$('service-map-note').textContent=result.note;$('service-map').innerHTML='<svg class="map-edges" aria-hidden="true"></svg>'+result.nodes.map(node=>`<button type="button" class="map-node" style="grid-column:${positions[node.id][0]};grid-row:${positions[node.id][1]}" data-map-node="${node.id}" aria-pressed="false"><strong>${esc(node.label)}</strong><span>${esc(node.status||'Durum alınamadı')}</span><span class="map-state">${node.ok===true?'Kontrol normal':node.ok===false?'Kontrol gerekli':'Bilinmiyor'}</span></button>`).join('');$('service-map-edges').innerHTML=result.edges.map(e=>`<p>${esc(result.nodes.find(n=>n.id===e.source).label)} → ${esc(result.nodes.find(n=>n.id===e.target).label)} · ${esc(e.label)}</p>`).join('');requestAnimationFrame(drawEdges);}

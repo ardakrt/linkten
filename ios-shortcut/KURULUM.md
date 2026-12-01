@@ -1,12 +1,29 @@
-# AKIŞ ile İndir — iPhone kestirmesi
+# Linkten ile İndir — iPhone kestirmesi
 
-Son güncelleme: 19 Ekim 2026.
+Son güncelleme: 1 Aralık 2026.
+
+## Güncel sürüm: v16 — Linkten (`linkten.app`), başlık destekli menü, gerçek YouTube kaliteleri ve tek paket albüm
+
+[İmzalı Linkten v16 dosyasını indir](https://linkten.app/static/ios/LINKTEN-v16.shortcut) (veya doğrudan [Linkten ile İndir.shortcut](https://linkten.app/static/ios/Linkten%20ile%20%C4%B0ndir.shortcut)). Önceki kestirmeyi bununla değiştir ve mevcut kişisel anahtarını ilk boş **Metin** alanına yapıştır (`akis_...` ve `lnk_...` anahtarların her ikisi de geçerlidir). Anahtarını yeniden oluşturman gerekmez. Kurulu kestirme kendiliğinden güncellenmez.
+
+- **Dinamik menü başlığı ve v16 uzun yoklama (`?v=16`):** Sunucudan gelen `menu_prompt` alanı (video/gönderi başlığı + işlem türü) kalite seçim listesinin başlığında gösterilir; başlık yoksa `Kalite seç` kullanılır. Kestirmede `delay` eylemi bulunmaz; durum geçişleri sunucu tarafında `v >= 14` uyumlu uzun yoklama (`inline_state` + 12 sn bekleme penceresi) ile sıfır gecikmeyle döner.
+- **Gerçek YouTube kaliteleri ve sunucudan yönetilen indirme modları:** Web panelindeki **Ayarlar → Bağlantılar → Kestirme indirme modu** üzerinden kestirmeyi yeniden kurmadan 5 mod seçilebilir: `Kaliteyi sor` (kısa sosyal videolarda anında menü, YouTube'da gerçek 1440p/4K + `· Anında` + 2 GB ön kontrolü), `Gerçek kaliteler (Anında + boyut)` (tüm platformlarda gerçek format ve boyut kontrolü), `Tek kaliteyse sorma`, `Sormadan en yüksek` ve `Sormadan 720p (Hızlı)`.
+- **Video, filigranlı video, MP3 ses, ZIP fotoğraf albümü ve müzikli fotoğraf videosu:**
+  - Videolar iPhone uyumlu H.264/AAC (CRF 23, CABAC + deblocking, kaynak bitrate tavanlı) olarak hazırlanır ve doğrudan **Fotoğraflar**'a kaydedilir. `En yüksek kalite - filigranlı` seçeneği tek geçişte sağ alt köşeye Linkten rozetini basar.
+  - `Sadece Ses (MP3)` seçimi 320 kbps MP3 indirir ve Dosyalar'a kaydetme ekranını açar.
+  - Fotoğraf/albüm gönderilerinde (Instagram, TikTok, X) tek veya 20'ye kadar görsel sıkıştırmasız tek `LINKTEN-<id>.zip` paketinde indirilir, açılır, görsel sayısı doğrulanır ve topluca **Fotoğraflar**'a kaydedilir. Arka plan müzikli fotoğraf gönderilerinde `Fotoğraf`, `Video · Müzikli MP4` ve `Sadece Ses (MP3)` seçenekleri sunulur.
+  - İmzalı v16 SHA-256: `e553c9977d05985f93961ee4ff81fae41f633be60797091b47a4635fee4674b9`.
+
+## Önceki sürümler: v15 ve v14
+
+- **v15** (`AKIS-v15.shortcut`, SHA-256: `79f9528e97b42d6a7fa10338e8dea9bcb42c8007184d248bb74c3979f5312676`): iOS `Get Name` eyleminin `Content-Disposition` içindeki `.zip` uzantısını kırpmasına karşı arşiv adı kontrolü düzeltildi (`(?:\.zip$|^AKIS-[a-f0-9]{32}$)`), fotoğraf gönderilerinde Fotoğraf / Müzikli MP4 / MP3 seçimi eklendi.
+- **v14** (`AKIS-v14.shortcut`): `delay` döngüsü kaldırılıp `inline_state` + uzun yoklamaya geçildi, çoklu fotoğraf indirmesi Base64 döngüsünden tek `ZIP_STORED` arşiv indirmesine taşındı, `Sadece Ses (MP3)` ve genel HTTPS bağlantı desteği eklendi.
+
+## Önceki sürüm: v13 — tekrar kodlamadan Fotoğraflar'a kayıt
 
 19 Ekim sunucu düzeltmesi: kalite seçiminden sonra beklemeyi azaltmak için Instagram'ın `veryfast` profili kaldırıldı; iPhone dönüşümü tekrar `ultrafast` kullanır. Aynı kaynakla, iki çekirdek CPU sınırı altında ölçümde kodlama 6,28 saniyeden 3,87 saniyeye indi. Bunun karşılığında örnek MP4 1,5 MB yerine 6,2 MB olur; yavaş mobil bağlantıda aktarım daha uzun sürebilir. Çözünürlük, kare hızı, CRF 18 ve AAC kopyalama korunur. Durum kaydında dönüşüm süresi ayrıca `timings.iphone_prepare` olarak ölçülür. v13'te kaldırılan telefondaki ikinci kodlama geri eklenmedi. Bu sunucu düzeltmesi için kestirmeyi yeniden kurmak gerekmez. Aşağıdaki v13 yayımlama ölçümleri tarihsel sonuçlardır.
 
 Dağıtım sonrası aynı 16 saniyelik örneğin canlı iPhone hazırlığı 7,36 → 4,40 saniye oldu (metadata önbelleğiyle, yaklaşık %40 daha kısa); dönüşümün kendisi 4,18 saniye ölçüldü. 1080×1920, 30 fps, 480 kare, H.264/AAC doğrulandı. Bunlar telefon aktarımı ve Fotoğraflar kaydını kapsamaz. 8 medya ve 19 işçi testi geçti. Aktif iş kontrolü ve hash korumasıyla yalnızca video-downloader yeniden başlatıldı; yerel/genel API 200. Kanıt: `artifacts/instagram59-live-proof.json`; geri dönüş: `/home/opc/akis-instagram59/release/before`.
-
-## Güncel sürüm: v13 — tekrar kodlamadan Fotoğraflar'a kayıt
 
 [İmzalı AKIŞ v13 dosyasını indir](https://video.ardakaratas.com.tr/indir/static/ios/AKIS-v13.shortcut). Önceki kestirmeyi bununla değiştir ve mevcut kişisel anahtarını ilk boş **Metin** alanına ekle. Anahtarını yeniden oluşturman gerekmez. Kurulu kestirme kendiliğinden güncellenmez.
 

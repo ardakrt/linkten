@@ -1,4 +1,4 @@
-const BASE_URL = 'https://video.ardakaratas.com.tr/indir';
+const BASE_URL = 'https://linkten.app';
 const API_BASE = BASE_URL + '/api/';
 const $ = (id) => document.getElementById(id);
 
@@ -93,9 +93,9 @@ async function refreshToken() {
 
 async function api(path, body) {
   await refreshToken();
-  const headers = { 'X-Akis-Client': 'chrome-extension' };
+  const headers = { 'X-Linkten-Client': 'chrome-extension' };
   if (sessionToken) {
-    headers['X-Akis-Session'] = sessionToken;
+    headers['X-Linkten-Session'] = sessionToken;
   }
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -353,7 +353,7 @@ async function handleRecoverableError(job, token) {
             const dl = await sendBg({
               type: 'AKIS_DOWNLOAD_DIRECT',
               url: stream.url,
-              title: cap?.title || job.title || 'akis-video'
+              title: cap?.title || job.title || 'linkten-video'
             });
             if (!dl.ok) throw new Error(dl.error || 'Doğrudan indirme başlatılamadı.');
             $('recoveryDesc').textContent = 'Sekmeden doğrudan indiriliyor ✓';

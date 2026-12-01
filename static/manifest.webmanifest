@@ -1,7 +1,26 @@
 {
-  "id":"/indir/", "name":"Akış", "short_name":"Akış", "lang":"tr",
-  "description":"Video ve seslerini tek bir yerde hazırla.",
-  "start_url":"/indir/?source=app", "scope":"/indir/", "display":"standalone",
-  "theme_color":"#08090b", "background_color":"#08090b",
-  "icons":[{"src":"icon-192.png?v=31","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icon-512.png?v=31","sizes":"512x512","type":"image/png","purpose":"any"}]
+  "id": "/",
+  "name": "Linkten",
+  "short_name": "Linkten",
+  "lang": "tr",
+  "description": "Video ve seslerini tek bir yerde hazırla.",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#08090b",
+  "background_color": "#08090b",
+  "icons": [
+    {
+      "src": "icon-192.png?v=34",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png?v=34",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
 }

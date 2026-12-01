@@ -1,0 +1,29 @@
+{
+  "file": {
+    "content_type": "application/octet-stream",
+    "filename": "Linkten ile İndir — Signed.shortcut",
+    "format": "AEA1",
+    "input_sha256": "d85d9ea1140f58683c29f21ef74d16b97b21dfcf1e02a0ac724f7ddb0a8cc5c2",
+    "signed_sha256": "e553c9977d05985f93961ee4ff81fae41f633be60797091b47a4635fee4674b9",
+    "signing_mode": "anyone",
+    "size": 37618
+  },
+  "success": true,
+  "provider": "https://sign.shortcuty.app/api/v1/sign?response=json",
+  "workflow_actions_match_source": true,
+  "metadata_normalization": {
+    "WFWorkflowClientVersion": {
+      "before": "2106.0.3",
+      "after": "5037.0.17"
+    },
+    "WFWorkflowTriggers": {
+      "before": [],
+      "after": null
+    }
+  },
+  "embedded_key_signature_verified": true,
+  "apple_trust_chain_verified": false,
+  "physical_iphone_tested": false,
+  "certificate_subject": "C=US,O=Apple Inc.,CN=8f5cc58b848c4c818512cce86c78bbbd",
+  "certificate_issuer": "C=US,O=Apple Inc.,OU=Apple Certification Authority,CN=Apple System Integration CA 4"
+}

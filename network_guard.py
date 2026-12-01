@@ -24,7 +24,14 @@ def validate_destination(url):
             if _dns_cache.get((host, port), 0.0) > now:
                 return
     addresses=socket.getaddrinfo(parsed.hostname,port,type=socket.SOCK_STREAM)
-    if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
+    for item in addresses or ():
+        raw_ip = item[4][0].split('%', 1)[0]
+        ip = ipaddress.ip_address(raw_ip)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not ip.is_global:
+            raise ValueError('Özel ağ adreslerine erişim engellendi.')
+    if not addresses:
         raise ValueError('Özel ağ adreslerine erişim engellendi.')
     if use_cache:
         with _dns_lock:

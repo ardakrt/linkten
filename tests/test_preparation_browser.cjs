@@ -6,19 +6,21 @@ const path=require('node:path'),assert=require('node:assert/strict');
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const page=await browser.newPage({viewport:{width:1280,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let downloadCount=0;page.on('download',()=>downloadCount++);
- const id='a'.repeat(32);let posts=[],backgroundJobs=[],photo=false,completed=false,previewRequests=0,failCancel=false;
- const job=()=>({id,status:completed?'complete':'ready',title:photo?'Fotoğraf gönderisi':'İndirme öncesi seçenekler',platform:'YouTube',duration:134,qualities:['best',1080,720,480],
+ const id='a'.repeat(32);let posts=[],backgroundJobs=[],photo=false,spotify=false,completed=false,previewRequests=0,failCancel=false;
+ const spotifySource={title:'Eşleşen kayıt',url:'https://www.youtube.com/watch?v=lYBUbBu4W08'};
+ const job=()=>({id,status:completed?'complete':'ready',title:photo?'Fotoğraf gönderisi':'İndirme öncesi seçenekler',platform:spotify?'Spotify':'YouTube',duration:134,qualities:spotify?[]:['best',1080,720,480],
+   ...(spotify?{spotify_kind:'track',spotify_source:spotifySource,audio_only:true}:{}),
    audio_available:true,best_source_bytes:3*1024**3,estimates:{video:{1080:40000000,720:1024**3},audio:{320:5300000,192:3200000,128:2100000}},
    media_type:photo?'image':'video',image_count:photo?2:0,items:photo?[{index:0,width:827,height:305,size:36630},{index:1,width:827,height:305,size:41000}]:[],size:24000000,quality:720,mode:'video'});
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url());
   if(u.pathname.startsWith('/indir/api/')){
    let data={};
-   if(u.pathname.includes('/items/')&&u.searchParams.get('inline')==='1')return route.fulfill({path:path.resolve('artifacts/x-photo-source-probe.png'),contentType:'image/png'});
+   if(u.pathname.includes('/items/')&&u.searchParams.get('inline')==='1')return route.fulfill({path:path.resolve('static/icon-512.png'),contentType:'image/png'});
    if(u.pathname.endsWith('/file'))return route.continue();
    if(u.pathname.endsWith('/session'))data={authenticated:true};
    else if(u.pathname.endsWith('/jobs'))data={items:backgroundJobs};
-   else if(u.pathname.endsWith('/inspect')){const body=route.request().postDataJSON();assert.equal(body.include_photos,true);photo=body.url.includes('instagram');completed=photo;data={id};}
+   else if(u.pathname.endsWith('/inspect')){const body=route.request().postDataJSON();assert.equal(body.include_photos,true);photo=body.url.includes('instagram');spotify=body.url.includes('spotify');completed=photo;data={id};}
    else if(u.pathname.endsWith('/download')){posts.push(route.request().postDataJSON());completed=true;data={ok:true};}
    else if(u.pathname.endsWith('/cancel')){
     if(failCancel)return route.fulfill({status:503,json:{error:'İptal isteği başarısız. Yeniden dene.'}});
@@ -86,5 +88,10 @@ const path=require('node:path'),assert=require('node:assert/strict');
  await page.locator('#batchQueue').waitFor({state:'hidden'});assert.equal(await page.locator('#listCount').innerText(),'0');
  assert.equal(await page.locator('#batchItems .batch-entry').count(),0);assert.equal(await page.locator('#previousItems .batch-entry').count(),0);
  backgroundJobs[0].status='cancelled';await page.evaluate(()=>{invalidateStatus();return syncQueue(batchVersion);});assert(await page.locator('#batchQueue').isHidden());
+ await page.locator('#url').fill('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT');
+ const sourceLink=page.getByRole('link',{name:spotifySource.title,exact:true});
+ await sourceLink.waitFor();
+ assert.equal(await sourceLink.getAttribute('href'),spotifySource.url);
+ assert.equal(posts.length,2,'Source is visible before preparing the Spotify file');
  assert.deepEqual(errors,[]);await browser.close();server.close();console.log('PASS: one-click quality preparation, no automatic downloads, explicit MP4/MP3 download buttons, native preview fallback, photos, reset and mobile overflow.');
 })().catch(e=>{console.error(e);process.exit(1);});

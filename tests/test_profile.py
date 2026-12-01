@@ -55,7 +55,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.store.profile(uid)['display_name'],'')
 
     def test_http_auth_csrf_and_member_scoping(self):
-        client=self.module.app.test_client();base='https://video.ardakaratas.com.tr'
+        client=self.module.app.test_client();base='https://linkten.app'
         self.assertEqual(client.get('/indir/api/profile',base_url=base).status_code,401)
         client.post('/indir/api/login',base_url=base,json=dict(email='profile@example.invalid',password='original-password',remember=True))
         self.assertEqual(client.get('/indir/api/profile',base_url=base).json['profile']['email'],'profile@example.invalid')

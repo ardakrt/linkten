@@ -1,8 +1,8 @@
 {
-  "name": "akis-desktop",
-  "productName": "Akış",
+  "name": "linkten-desktop",
+  "productName": "Linkten",
   "version": "1.1.0",
-  "description": "Akış kişisel video ve ses indirme masaüstü istemcisi.",
+  "description": "Linkten kişisel video ve ses indirme masaüstü istemcisi.",
   "main": "main.js",
   "author": "Arda Karataş",
   "license": "MIT",
@@ -14,15 +14,15 @@
     "dist:linux": "electron-builder --linux --publish never"
   },
   "build": {
-    "appId": "tr.com.ardakaratas.akis",
-    "productName": "Akış",
+    "appId": "app.linkten.desktop",
+    "productName": "Linkten",
     "directories": {
       "output": "dist"
     },
     "publish": [
       {
         "provider": "generic",
-        "url": "https://video.ardakaratas.com.tr/indir/static/releases"
+        "url": "https://linkten.app/static/releases"
       },
       {
         "provider": "github",

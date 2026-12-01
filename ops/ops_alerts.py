@@ -10,9 +10,9 @@ from pathlib import Path
 
 TURKEY = dt.timezone(dt.timedelta(hours=3))
 NAMES = {'jellyfin':'Jellyfin', 'disk':'Disk alanı', 'backup':'Minecraft yedeği',
-         'jellyfin_backup':'Jellyfin yedeği', 'drive':'Google Drive', 'service':'Akış servisi',
-         'local_http':'Akış yerel API', 'public_https':'Akış genel HTTPS',
-         'tls':'HTTPS sertifikası', 'akis_backup':'Akış yedeği'}
+         'jellyfin_backup':'Jellyfin yedeği', 'drive':'Google Drive', 'service':'Linkten servisi',
+         'local_http':'Linkten yerel API', 'public_https':'Linkten genel HTTPS',
+         'tls':'HTTPS sertifikası', 'akis_backup':'Linkten yedeği'}
 LEVELS = {'ok':'Sağlıklı', 'warning':'Uyarı', 'error':'Hata', 'critical':'Kritik'}
 MAINTENANCE_DB=Path('/var/lib/jellypanel-control/control.sqlite3')
 
@@ -34,7 +34,7 @@ def muted_checks(source,checks,now):
         if not isinstance(item,dict) or not isinstance(item.get('expires'),(int,float)) or item['expires']<=now:continue
         scope=item.get('scope')
         for key in checks:
-            if (scope=='all' or scope=='akis' and source=='Akış' or scope=='jellyfin' and source=='Sunucu' and key in ('jellyfin','jellyfin_backup')
+            if (scope=='all' or scope=='akis' and source in ('Linkten','Akış') or scope=='jellyfin' and source=='Sunucu' and key in ('jellyfin','jellyfin_backup')
                 or scope=='minecraft' and source=='Sunucu' and key=='backup' or scope=='drive' and source=='Sunucu' and key=='drive'
                 or scope=='disk' and key=='disk'):
                 muted.add(key)

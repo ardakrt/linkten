@@ -13,7 +13,7 @@ from ops_alerts import atomic,load,status_text
 ENV=Path(os.environ.get('TELEGRAM_ENV','/etc/jellypanel/telegram-alerts.env'))
 BOT_STATE=Path(os.environ.get('AKIS_BOT_STATE','/var/lib/akis-telegram/state.json'))
 PATHS=[('Sunucu kontrolleri','/var/lib/jellypanel-monitor/alerts-v2.json'),
-       ('Akış kontrolleri','/var/lib/akis-ops/alerts-v2.json')]
+       ('Linkten kontrolleri','/var/lib/akis-ops/alerts-v2.json')]
 
 
 def config():
@@ -73,7 +73,7 @@ def handle(update,chat,owner,send,render,now=None,bot_name=None):
     if target and (not bot_name or target.lower()!=bot_name.lower()):return False
     if name=='/durum':send(chat,render());return True
     if name in ('/start','/help'):
-        send(chat,'Sunucu ve Akış kontrollerini görmek için /durum yaz. Bu bot yalnızca yetkili özel sohbetten bilgi verir.');return True
+        send(chat,'Sunucu ve Linkten kontrollerini görmek için /durum yaz. Bu bot yalnızca yetkili özel sohbetten bilgi verir.');return True
     return False
 
 
@@ -95,7 +95,7 @@ def main():
         commands=api.call('getMyCommands',{'scope':{'type':'chat','chat_id':chat}})
         commands=[c for c in commands if c.get('command')!='durum']
         api.call('setMyCommands',{'scope':{'type':'chat','chat_id':chat},
-            'commands':[{'command':'durum','description':'Sunucu ve Akış durumunu göster'},*commands][:100]})
+            'commands':[{'command':'durum','description':'Sunucu ve Linkten durumunu göster'},*commands][:100]})
         print('READY: private /durum polling',flush=True)
         while True:
             try:

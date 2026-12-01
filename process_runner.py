@@ -1,0 +1,376 @@
+"""Subprocess execution, persistent yt-dlp extractor pool, WARP rotation, and ACL helpers."""
+import json
+import os
+from pathlib import Path
+import re
+import select
+import subprocess
+import threading
+import time
+from urllib.parse import urlsplit
+
+from download_errors import classify_download_error
+from progress_info import update_progress
+
+BAD_WARP_PREFIXES = ('2a09:bac1:',)
+
+
+def register_process_runner(ctx):
+    """Register extractor pool, managed subprocess runner, WARP rotation, and ACL helpers on ctx."""
+
+    def command(url, *, playlist_items='1', cookies_file=None, skip_site_cookies=False):
+        args = [
+            ctx.YTDLP, '--ignore-config', '--no-playlist', '--no-warnings',
+            '--use-extractors', 'youtube.*,twitter.*,tiktok.*,vm.tiktok,instagram.*,facebook.*,end',
+            '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
+            '--js-runtimes', 'deno:' + ctx.DENO, '--ffmpeg-location', ctx.FFMPEG,
+            '--max-filesize', str(ctx.MAX_BYTES), '--match-filter', f'!is_live & duration <=? {getattr(ctx, "MEMBER_MAX_DURATION", 2700)}',
+            '--', url,
+        ]
+        host = (urlsplit(url).hostname or '').lower()
+        # A status can include both its own and a quoted video's media. Keep one
+        # entry even during a fresh download, without breaking card-only videos.
+        if host in ('x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'):
+            args = args[:-2] + ['--playlist-items', str(playlist_items)] + args[-2:]
+        if host == 'tiktok.com' or host.endswith('.tiktok.com'):
+            args = args[:-2] + ['--force-ipv4'] + args[-2:]
+        if host == 'youtu.be' or host == 'youtube.com' or host.endswith('.youtube.com'):
+            if ctx.YOUTUBE_PROXY:
+                args = args[:-2] + ['--proxy', ctx.YOUTUBE_PROXY] + args[-2:]
+            if not cookies_file and not skip_site_cookies and ctx.YOUTUBE_COOKIES.is_file():
+                args = args[:-2] + ['--cookies', str(ctx.YOUTUBE_COOKIES)] + args[-2:]
+        if cookies_file:
+            args = args[:-2] + ['--cookies', str(cookies_file)] + args[-2:]
+        return args
+
+    def playlist_command(list_id, *, max_items=100, skip_site_cookies=False):
+        target = f'https://www.youtube.com/playlist?list={list_id}'
+        args = [
+            ctx.YTDLP, '--ignore-config', '--yes-playlist', '--flat-playlist',
+            '--dump-single-json', '--no-warnings', '--playlist-end', str(max_items),
+            '--use-extractors', 'youtube.*,end',
+            '--socket-timeout', '20', '--retries', '2',
+            '--js-runtimes', 'deno:' + ctx.DENO,
+            '--', target,
+        ]
+        if ctx.YOUTUBE_PROXY:
+            args = args[:-2] + ['--proxy', ctx.YOUTUBE_PROXY] + args[-2:]
+        if not skip_site_cookies and ctx.YOUTUBE_COOKIES.is_file():
+            args = args[:-2] + ['--cookies', str(ctx.YOUTUBE_COOKIES)] + args[-2:]
+        return args
+
+    def _start_extractor_proc():
+        return ctx.subprocess.Popen(
+            [ctx.YTDLP_WORKER_PYTHON, '-u', str(ctx.ROOT / 'extractor_worker.py')],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+    def _kill_proc(proc, close_pipes=True):
+        if proc is None:
+            return
+        try:
+            ctx.os.killpg(proc.pid, ctx.signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+        if close_pipes:
+            for stream in (proc.stdin, proc.stdout):
+                if stream:
+                    stream.close()
+
+    def _acquire_secondary_extractor():
+        with ctx._extractor_pool_lock:
+            while ctx._extractor_pool:
+                proc = ctx._extractor_pool.pop()
+                if proc.poll() is None:
+                    return proc
+                for stream in (proc.stdin, proc.stdout):
+                    if stream:
+                        stream.close()
+        return ctx._start_extractor_proc()
+
+    def _release_secondary_extractor(proc, retire):
+        if not retire and proc.poll() is None:
+            with ctx._extractor_pool_lock:
+                if len(ctx._extractor_pool) < ctx.EXTRACTOR_POOL_SIZE - 1:
+                    ctx._extractor_pool.append(proc)
+                    return
+        _kill_proc(proc, close_pipes=True)
+        if ctx.worker_thread.is_alive():
+            threading.Thread(target=ctx.warm_extractor, daemon=True).start()
+
+    def stop_extractor():
+        if ctx.extractor_worker is not None:
+            _kill_proc(ctx.extractor_worker, close_pipes=True)
+            ctx.extractor_worker = None
+        with ctx._extractor_pool_lock:
+            pooled = list(ctx._extractor_pool)
+            ctx._extractor_pool.clear()
+        for proc in pooled:
+            _kill_proc(proc, close_pipes=True)
+
+    def warm_extractor():
+        if not ctx.YTDLP_WORKER_PYTHON or not Path(ctx.YTDLP_WORKER_PYTHON).is_file():
+            return
+        if ctx.extractor_lock.acquire(blocking=False):
+            try:
+                if ctx.extractor_worker is None or ctx.extractor_worker.poll() is not None:
+                    if ctx.extractor_worker is not None:
+                        _kill_proc(ctx.extractor_worker, close_pipes=True)
+                    ctx.extractor_worker = ctx._start_extractor_proc()
+            finally:
+                ctx.extractor_lock.release()
+        if ctx.EXTRACTOR_POOL_SIZE > 1:
+            with ctx._extractor_pool_lock:
+                alive = [p for p in ctx._extractor_pool if p.poll() is None]
+                dead = [p for p in ctx._extractor_pool if p.poll() is not None]
+                ctx._extractor_pool[:] = alive
+                target_secondary = min(ctx.EXTRACTOR_POOL_SIZE - 1, max(1, getattr(ctx, 'WORKER_COUNT', 3) - 1))
+                need_secondary = max(0, target_secondary - len(alive))
+            for p in dead:
+                _kill_proc(p, close_pipes=True)
+            for _ in range(need_secondary):
+                proc = ctx._start_extractor_proc()
+                with ctx._extractor_pool_lock:
+                    if len(ctx._extractor_pool) < ctx.EXTRACTOR_POOL_SIZE - 1:
+                        ctx._extractor_pool.append(proc)
+                    else:
+                        _kill_proc(proc, close_pipes=True)
+
+    def warp_exit_ip(proxy_host, proxy_port):
+        try:
+            result = ctx.subprocess.run(
+                ['/usr/bin/curl', '-s', '--max-time', '4', '--proxy', f'socks5h://{proxy_host}:{proxy_port}',
+                 'https://www.cloudflare.com/cdn-cgi/trace'],
+                capture_output=True, text=True, timeout=6, check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ''
+        if result.returncode != 0:
+            return ''
+        return next((line.split('=', 1)[1].strip() for line in result.stdout.splitlines() if line.startswith('ip=')), '')
+
+    def rotate_youtube_proxy(directory=None, job_id=None):
+        u = urlsplit(ctx.YOUTUBE_PROXY)
+        if u.hostname not in ('127.0.0.1', 'localhost', '::1') or not u.port or not Path(ctx.WARP_CLI).is_file():
+            return False
+        ctx.stop_extractor()
+        if directory is not None:
+            (directory / 'source.info.json').unlink(missing_ok=True)
+        previous_ip = ctx.warp_exit_ip(u.hostname, u.port)
+        connected = False
+        chosen_ip = ''
+        for _ in range(4):
+            if job_id and ctx.jobs.get(job_id, {}).get('cancel_requested'):
+                raise ctx.Cancelled()
+            try:
+                ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'disconnect'], capture_output=True, timeout=10, check=False)
+                ctx.time.sleep(0.4)
+                ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'connect'], capture_output=True, timeout=10, check=False)
+                connected = False
+                for _ in range(24):
+                    status = ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'status'], capture_output=True, text=True, timeout=5, check=False)
+                    if 'Connected' in status.stdout:
+                        connected = True
+                        break
+                    ctx.time.sleep(0.25)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if not connected:
+                continue
+            ctx.time.sleep(0.4)
+            current_ip = ctx.warp_exit_ip(u.hostname, u.port)
+            chosen_ip = current_ip or chosen_ip
+            if current_ip and current_ip != previous_ip and not current_ip.startswith(BAD_WARP_PREFIXES):
+                break
+        if connected:
+            ctx.app.logger.warning('WARP rotated for YouTube (%s -> %s)', previous_ip or 'unknown', chosen_ip or 'connected')
+        return connected
+
+    def _spawn_process(args, directory, logfile, out, persistent, primary_persistent):
+        """Start or reuse a persistent extractor worker or spawn a direct subprocess."""
+        if not persistent:
+            return ctx.subprocess.Popen(
+                args, stdout=out, stderr=subprocess.STDOUT,
+                cwd=directory, start_new_session=True,
+            )
+        if primary_persistent:
+            if ctx.extractor_worker is None or ctx.extractor_worker.poll() is not None:
+                if ctx.extractor_worker is not None:
+                    _kill_proc(ctx.extractor_worker, close_pipes=True)
+                    ctx.extractor_worker = None
+                ctx.extractor_worker = ctx._start_extractor_proc()
+            proc = ctx.extractor_worker
+        else:
+            proc = ctx._acquire_secondary_extractor()
+        ephemeral = any(Path(str(arg)).name == '.cookies.txt' for arg in args)
+        proc.stdin.write((json.dumps(dict(args=args[1:], log=str(logfile), ephemeral=ephemeral)) + '\n').encode())
+        proc.stdin.flush()
+        return proc
+
+    def _cleanup_process(proc, persistent, primary_persistent, returncode, retire):
+        """Stop or detach the subprocess/worker after completion, timeout, or cancellation."""
+        if persistent and primary_persistent:
+            if returncode is None or retire:
+                ctx.stop_extractor()
+            return
+        if persistent:
+            ctx._release_secondary_extractor(proc, retire or returncode is None)
+            return
+        _kill_proc(proc, close_pipes=False)
+
+    def _run_managed_process(args, directory, timeout, job_id, *, cancel_check=None, track_progress=True, log_name='process.log'):
+        """Run an extractor or ffmpeg child with cancellation, size caps, and optional progress updates."""
+        if args and args[0] == ctx.YTDLP and '--cookies' not in args:
+            with ctx.with_ephemeral_cookie_file(job_id, directory) as cookie_path:
+                if cookie_path:
+                    split_at = args.index('--') if '--' in args else len(args)
+                    args = args[:split_at] + ['--cookies', str(cookie_path)] + args[split_at:]
+                return ctx._exec_managed_process(
+                    args, directory, timeout, job_id,
+                    cancel_check=cancel_check, track_progress=track_progress, log_name=log_name,
+                )
+        return ctx._exec_managed_process(
+            args, directory, timeout, job_id,
+            cancel_check=cancel_check, track_progress=track_progress, log_name=log_name,
+        )
+
+    def _exec_managed_process(args, directory, timeout, job_id, *, cancel_check=None, track_progress=True, log_name='process.log'):
+        """Execute an extractor or ffmpeg subprocess/worker with bounded logs and progress tracking."""
+        logfile = directory / log_name
+        persistent = bool(ctx.YTDLP_WORKER_PYTHON) and args[0] == ctx.YTDLP
+        primary_persistent = persistent and ctx.extractor_lock.acquire(blocking=False)
+        poll_wait = 0.05 if cancel_check else 0.08
+        ephemeral_run = any(Path(str(arg)).name == '.cookies.txt' for arg in args)
+        with logfile.open('wb') as out:
+            try:
+                proc = _spawn_process(args, directory, logfile, out, persistent, primary_persistent)
+                returncode = None
+                retire = False
+                start = time.monotonic()
+                security_check = 0
+                quota_check = start + 2.0
+                disk_check = 0
+                progress_check = 0
+                last_log_size = -1
+                try:
+                    while True:
+                        job = ctx.jobs.get(job_id)
+                        if not job or job.get('cancel_requested') or (cancel_check and cancel_check()):
+                            raise ctx.Cancelled()
+                        now_sec = time.monotonic()
+                        if now_sec >= security_check:
+                            ctx.check_job_access(job)
+                            if now_sec >= quota_check:
+                                with ctx.lock:
+                                    disk_limit = ctx.member_disk_limit(job['owner'])
+                                    if disk_limit is not None and ctx.owner_bytes(job['owner']) > disk_limit:
+                                        raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
+                                quota_check = now_sec + 3.0
+                            if directory.name == 'preview' and sum(p.stat().st_size for p in directory.glob('*') if p.is_file()) > 10 * 1024 * 1024:
+                                raise ValueError('Ses örneği için kaynak dosya çok büyük.')
+                            security_check = now_sec + 3.0
+                        if persistent and select.select([proc.stdout], [], [], 0)[0]:
+                            reply = proc.stdout.readline()
+                            if not reply:
+                                raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
+                            response = json.loads(reply)
+                            returncode = response['returncode']
+                            retire = response.get('retire', False) or ephemeral_run
+                            break
+                        if proc.poll() is not None:
+                            if persistent:
+                                raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
+                            returncode = proc.returncode
+                            break
+                        if time.monotonic() - start > timeout:
+                            raise ctx.TransientError('Bağlantı zaman aşımına uğradı. Yeniden deneyebilirsin.')
+                        now = time.monotonic()
+                        if now >= disk_check:
+                            if sum(p.stat().st_size for p in directory.iterdir() if p.is_file()) > 2 * ctx.MAX_BYTES + 32 * 1024 * 1024:
+                                raise ValueError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
+                            if logfile.stat().st_size > 8 * 1024 * 1024:
+                                raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
+                            disk_check = now + 0.5
+                        log_size = logfile.stat().st_size if now >= progress_check else last_log_size
+                        if track_progress and job['status'] == 'downloading' and now >= progress_check and log_size != last_log_size:
+                            with logfile.open('rb') as stream:
+                                stream.seek(max(0, log_size - 3000))
+                                tail = stream.read().decode('utf-8', 'replace')
+                            with ctx.lock:
+                                update_progress(job, tail)
+                        if now >= progress_check:
+                            last_log_size = log_size
+                            progress_check = now + 0.3
+                        if persistent:
+                            try:
+                                select.select([proc.stdout], [], [], poll_wait)
+                            except (OSError, ValueError, TypeError):
+                                ctx.time.sleep(poll_wait)
+                        else:
+                            try:
+                                proc.wait(timeout=poll_wait)
+                            except subprocess.TimeoutExpired:
+                                pass
+                            except TypeError:
+                                ctx.time.sleep(poll_wait)
+                finally:
+                    _cleanup_process(proc, persistent, primary_persistent, returncode, retire or ephemeral_run)
+            finally:
+                if primary_persistent:
+                    ctx.extractor_lock.release()
+                    if retire or ephemeral_run:
+                        threading.Thread(target=ctx.warm_extractor, daemon=True).start()
+        text = logfile.read_text(errors='replace')
+        if returncode:
+            details = next((line for line in reversed(text.splitlines()) if 'ERROR:' in line), 'Downloader failed')
+            ctx.app.logger.warning('Downloader: %s', re.sub(r'https?://\S+', '[URL]', details)[:600])
+            error = classify_download_error(
+                '\n'.join(line for line in text.splitlines() if 'ERROR:' in line or line.startswith('AKIS_ERROR ')) or text[-4000:]
+            )
+            if track_progress and not ephemeral_run and '[youtube]' in text.lower() and error.code in ('platform_blocked', 'login_required', 'rate_limit'):
+                if '--load-info-json' not in args and rotate_youtube_proxy(directory, job_id):
+                    ctx.jobs[job_id]['timings']['warp_rotations'] = ctx.jobs[job_id]['timings'].get('warp_rotations', 0) + 1
+                    raise ctx.TransientError(str(error), error.code)
+            raise error
+        return text
+
+    def run_process(args, directory, timeout, job_id):
+        return ctx._run_managed_process(args, directory, timeout, job_id)
+
+    def _grant_nginx_access(directory, *files):
+        """Grant nginx traversal on directory and read access on finished output files."""
+        if not ctx.NGINX_ACCEL:
+            return
+        ctx.subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:--x', str(directory)], check=True, timeout=10)
+        if files:
+            ctx.subprocess.run(['/usr/bin/setfacl', '-m', 'u:nginx:r--'] + [str(path) for path in files], check=True, timeout=10)
+
+    def _photo_extract_command(url, require_binary=False):
+        python = os.environ.get('PHOTO_EXTRACT_PYTHON', str(ctx.ROOT / 'photo-runtime/bin/python'))
+        if require_binary and not Path(python).is_file():
+            return None
+        return [python, str(ctx.ROOT / 'photo_extract.py'), url]
+
+    for name, value in dict(
+        BAD_WARP_PREFIXES=BAD_WARP_PREFIXES,
+        command=command,
+        playlist_command=playlist_command,
+        _start_extractor_proc=_start_extractor_proc,
+        _kill_proc=_kill_proc,
+        _acquire_secondary_extractor=_acquire_secondary_extractor,
+        _release_secondary_extractor=_release_secondary_extractor,
+        stop_extractor=stop_extractor,
+        warm_extractor=warm_extractor,
+        warp_exit_ip=warp_exit_ip,
+        rotate_youtube_proxy=rotate_youtube_proxy,
+        _spawn_process=_spawn_process,
+        _cleanup_process=_cleanup_process,
+        _run_managed_process=_run_managed_process,
+        _exec_managed_process=_exec_managed_process,
+        run_process=run_process,
+        _grant_nginx_access=_grant_nginx_access,
+        _photo_extract_command=_photo_extract_command,
+    ).items():
+        setattr(ctx, name, value)

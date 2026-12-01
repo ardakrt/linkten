@@ -1,0 +1,219 @@
+/* Linkten ile İndir v16 — dynamic title prompt, v16 long-poll, ZIP archive & Photo/Video/MP3 support. */
+#define name Linkten ile İndir
+#define color gray
+#define glyph downloadArrow
+#define inputs url, text, webpage
+#define from sharesheet
+#define version 17
+#include 'actions/web'
+#include 'actions/text'
+#include 'actions/photos'
+#include 'actions/images'
+#include 'actions/documents'
+
+// No import questions: configuration is performed after installation.
+const configuredKey = text("")
+@rawKey = "{configuredKey}"
+if !@rawKey {
+    const enteredKey = prompt("Linkten kişisel anahtarını yapıştır. Kalıcı olması için kestirmenin ilk Metin adımına da ekleyebilirsin.")
+    @rawKey = "{enteredKey}"
+}
+const keyTrimmed = trimWhitespace("{rawKey}")
+const key = replaceText('^Bearer\s+', "", keyTrimmed, false, true)
+const validKey = matchText('^(?:akis|lnk)_[A-Za-z0-9_-]{43}$', key)
+if !validKey {
+    alert("Kişisel anahtar eksik veya geçersiz. Kestirmenin ilk Metin adımına Linkten ayarlarındaki anahtarı ekle. Anahtarını başkalarıyla paylaşma.", "Linkten · Kurulum gerekli")
+    stop()
+}
+
+const links = getURLs(ShortcutInput)
+if !links {
+    alert("Uygulamada Paylaş → Linkten ile İndir'i seç. Bu kestirmeye bir bağlantı gönderilmeli.", "Linkten · Bağlantı yok")
+    stop()
+}
+const videoLink = getFirstItem(links)
+const allowedLink = matchText('^https://[^\s]+$', "{videoLink}", false)
+if !allowedLink {
+    alert("Herkese açık bir HTTPS bağlantısı paylaş.", "Linkten · Geçersiz bağlantı")
+    stop()
+}
+
+const baseURL = "https://linkten.app/api/shortcut"
+const created = jsonRequest("{baseURL}/inspect", "POST", {"url": "{videoLink}", "ios_compatible": true, "include_photos": true, "select_quality": true, "client_version": 16, "inline_state": true}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
+@state: dictionary
+@state = getDictionary(created)
+const jobID = getValue(@state, "id")
+const validID = matchText('^[a-f0-9]{32}$', "{jobID}")
+if !validID {
+    const createError = getValue(@state, "error")
+    alert("Bağlantı başlatılamadı.\n\n{createError}", "Linkten · Başlatılamadı")
+    stop()
+}
+const jobURL = "{baseURL}/jobs/{jobID}"
+@qualityRequested = "no"
+@needsFetch = "no"
+
+repeat attempt for 120 {
+    if @needsFetch == "yes" {
+        const response = downloadURL("{jobURL}?v=16", {"Authorization": "Bearer {key}"})
+        @state = getDictionary(response)
+    }
+    @needsFetch = "yes"
+    const statusValue = getValue(@state, "status")
+    @status = "{statusValue}"
+
+    if @status == "ready" {
+        if @qualityRequested == "no" {
+            const choices = getValue(@state, "menu_choices")
+            if !choices {
+                alert("Kalite seçenekleri alınamadı. Bağlantıyı yeniden paylaş.", "Linkten · Kalite bulunamadı")
+                stop()
+            }
+            const serverPrompt = getValue(@state, "menu_prompt")
+            @menuPrompt = "{serverPrompt}"
+            if !@menuPrompt {
+                @menuPrompt = "Kalite seç"
+            }
+            const selectedQuality = chooseFromList(choices, "{menuPrompt}")
+            if !selectedQuality {
+                stop()
+            }
+            const downloadResponse = jsonRequest("{jobURL}/download", "POST", {"quality": "{selectedQuality}", "quality_feedback": true, "inline_state": true}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
+            const downloadResult = getDictionary(downloadResponse)
+            const needsQuality = getValue(downloadResult, "suggested_choices")
+            const downloadAcceptedValue = getValue(downloadResult, "accepted")
+            @downloadAccepted = "{downloadAcceptedValue}"
+            @state = downloadResult
+            if needsQuality {
+                const suggestedQuality = chooseFromList(needsQuality, "Bu kalite 2 GB sınırını aşabilir. Daha düşük bir kalite seç.")
+                if !suggestedQuality { stop() }
+                const alternativeResponse = jsonRequest("{jobURL}/download", "POST", {"quality": "{suggestedQuality}", "quality_feedback": true, "inline_state": true}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
+                const alternativeResult = getDictionary(alternativeResponse)
+                const alternativeAcceptedValue = getValue(alternativeResult, "accepted")
+                @downloadAccepted = "{alternativeAcceptedValue}"
+                @state = alternativeResult
+                if @downloadAccepted != "yes" {
+                    const alternativeError = getValue(alternativeResult, "error")
+                    alert("{alternativeError}", "Linkten · Başlatılamadı")
+                    stop()
+                }
+            }
+            if @downloadAccepted != "yes" {
+                const downloadError = getValue(downloadResult, "error")
+                alert("İndirme başlatılamadı.\n\n{downloadError}", "Linkten · Başlatılamadı")
+                stop()
+            }
+            @qualityRequested = "yes"
+            const afterDownloadStatus = getValue(@state, "status")
+            @status = "{afterDownloadStatus}"
+        }
+    }
+
+    if @status == "error" {
+        const failure = getValue(@state, "error")
+        const recoveryChoices = getValue(@state, "recovery_choices")
+        @retryStarted = "no"
+        if recoveryChoices {
+            const recoveryChoice = chooseFromList(recoveryChoices, "{failure}\nNasıl devam edilsin?")
+            @recoveryText = "{recoveryChoice}"
+            if !@recoveryText { stop() }
+            if @recoveryText != "Vazgeç" {
+                const retryResponse = jsonRequest("{jobURL}/retry", "POST", {"quality": "{recoveryText}", "inline_state": true}, {"Authorization": "Bearer {key}", "Content-Type": "application/json"})
+                const retryResult = getDictionary(retryResponse)
+                const retryAccepted = getValue(retryResult, "accepted")
+                @retryAcceptedText = "{retryAccepted}"
+                if @retryAcceptedText != "yes" {
+                    const retryError = getValue(retryResult, "error")
+                    alert("{retryError}", "Linkten · Yeniden başlatılamadı")
+                    stop()
+                }
+                @retryStarted = "yes"
+                @qualityRequested = "no"
+                @state = retryResult
+                const afterRetryStatus = getValue(@state, "status")
+                @status = "{afterRetryStatus}"
+                if !@status {
+                    @status = "queued"
+                }
+                if @status == "ready" {
+                    @needsFetch = "no"
+                }
+            }
+        }
+        if @retryStarted == "no" {
+            alert("İçerik hazırlanamadı.\n\n{failure}\n\nİşlem: {jobID}", "Linkten · İşlem hatası")
+            stop()
+        }
+    }
+
+    if @status == "cancelled" {
+        alert("Bu indirme işlemi iptal edildi.", "Linkten · İptal edildi")
+        stop()
+    }
+
+    if @status == "complete" {
+        const mediaTypeValue = getValue(@state, "media_type")
+        @mediaType = "{mediaTypeValue}"
+        if @mediaType == "image" {
+            const photoItems = getValue(@state, "items")
+            if !photoItems {
+                alert("Sunucu fotoğraf listesi döndürmedi.", "Linkten · Kayıt yapılamadı")
+                stop()
+            }
+            const photoCount = count(photoItems)
+            const validPhotoCount = matchText('^(?:[1-9]|1[0-9]|20)$', "{photoCount}")
+            if !validPhotoCount {
+                alert("Fotoğraf sayısı geçersiz. İşlem: {jobID}", "Linkten · Geçersiz fotoğraf listesi")
+                stop()
+            }
+            const rawArchive = downloadURL("{jobURL}/archive", {"Authorization": "Bearer {key}"})
+            const rawArchiveName = getName(rawArchive)
+            // iOS Get Name strips '.zip' from Content-Disposition filenames ('LINKTEN-<id>'), while mocks keep '.zip'.
+            const isZip = matchText('(?:\.zip$|^(?:LINKTEN|AKIS)-[a-f0-9]{32}$)', "{rawArchiveName}", false)
+            if !isZip {
+                const archivePayload = getDictionary(rawArchive)
+                const archiveError = getValue(archivePayload, "error")
+                alert("Fotoğraf paketi alınamadı.\n\n{archiveError}\n\nİşlem: {jobID}", "Linkten · Fotoğraf alınamadı")
+                stop()
+            }
+            const zipFile = setName(rawArchive, "LINKTEN-{jobID}.zip")
+            const extractedFiles = extractArchive(zipFile)
+            const photoImages = getImages(extractedFiles)
+            const decodedCount = count(photoImages)
+            @imageCountText = "{decodedCount}"
+            @expectedCountText = "{photoCount}"
+            if @imageCountText != @expectedCountText {
+                alert("İndirilen paketteki fotoğrafların tamamı okunamadı ({imageCountText}/{expectedCountText}). Dosyalar Fotoğraflar'a kaydedilmedi.", "Linkten · Görsel okunamadı")
+                stop()
+            }
+            savePhoto(photoImages)
+            showNotification("Kaydedildi", "Linkten", true)
+            stop()
+        }
+        if @mediaType == "audio" {
+            const rawAudio = downloadURL("{jobURL}/file", {"Authorization": "Bearer {key}"})
+            const serverAudioName = getValue(@state, "download_filename")
+            @audioName = "{serverAudioName}"
+            if !@audioName {
+                @audioName = "LINKTEN-{jobID}.mp3"
+            }
+            const audioFile = setName(rawAudio, "{audioName}")
+            saveFilePrompt(audioFile)
+            showNotification("Kaydedildi", "Linkten", true)
+            stop()
+        }
+        const movie = downloadURL("{jobURL}/file", {"Authorization": "Bearer {key}"})
+        const photosVideo = setName(movie, "LINKTEN-{jobID}.mp4")
+        savePhoto(photosVideo)
+        showNotification("Kaydedildi", "Linkten", true)
+        stop()
+    }
+
+    if !@status {
+        alert("Sunucunun durum yanıtı geçersiz.\n\nİşlem: {jobID}", "Linkten · Geçersiz yanıt")
+        stop()
+    }
+}
+
+alert("İşlem zaman aşımına uğradı. Sunucudaki hazırlık devam ediyor olabilir; Linkten hesabındaki işlemlerden kontrol edebilirsin.\n\nİşlem: {jobID}", "Linkten · Bekleme sınırı")
+stop()
