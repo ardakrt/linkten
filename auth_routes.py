@@ -29,9 +29,7 @@ def _set_auth_cookie(ctx, token, max_age, response=None):
         samesite='Strict',
         path='/',
     )
-    response.delete_cookie(ctx.COOKIE, path=ctx.BASE, secure=True, httponly=True, samesite='Strict')
     response.delete_cookie('video_member', path='/', secure=True, httponly=True, samesite='Strict')
-    response.delete_cookie('video_member', path=ctx.BASE, secure=True, httponly=True, samesite='Strict')
     return response
 
 
