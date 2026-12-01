@@ -64,13 +64,14 @@ def register_web(ctx):
                 return jsonify(error='Geçersiz istek kaynağı.'), 403
             is_avatar_upload = request.method == 'POST' and request.path == base + '/api/profile/avatar'
             is_avatar_delete = request.method == 'DELETE' and request.path == base + '/api/profile/avatar'
+            is_empty_delete = request.method == 'DELETE' and (request.content_length or 0) == 0
             if is_avatar_upload:
                 if request.mimetype != 'multipart/form-data':
                     return jsonify(error='Görsel dosyası yüklenmeli.'), 415
                 body_len = request.content_length
                 if body_len is not None and body_len > 5 * 1024 * 1024 + 65536:
                     return jsonify(error='Profil fotoğrafı en fazla 5 MB olabilir.'), 413
-            elif is_avatar_delete:
+            elif is_avatar_delete or is_empty_delete:
                 body_len = request.content_length or 0
                 if body_len > 1024:
                     return jsonify(error='İstek boyutu çok büyük.'), 413
@@ -130,6 +131,7 @@ def register_web(ctx):
                 guest_allowed = (
                     base + '/api/inspect',
                     base + '/api/jobs',
+                    base + '/api/jobs/stream',
                     base + '/api/batch',
                     base + '/api/queue/move',
                     base + '/api/queue/cancel',
@@ -137,7 +139,10 @@ def register_web(ctx):
                     base + '/api/queue/retry-failed',
                     base + '/api/queue/archive',
                 )
-                is_job_item = bool(re.match(r'^' + re.escape(base) + r'/api/jobs/[a-f0-9]{32}(?:/|$)', request.path))
+                is_job_item = (
+                    bool(re.match(r'^' + re.escape(base) + r'/api/jobs/[a-f0-9]{32}(?:/|$)', request.path))
+                    and not request.path.endswith('/share')
+                )
                 if not (request.path in guest_allowed or is_job_item):
                     if g.expired_member_session:
                         return jsonify(error='Oturumun sonlandı veya geçersiz. Tekrar giriş yap.'), 401
@@ -153,7 +158,7 @@ def register_web(ctx):
                 session['_cookie_renewed'] = now_ts
                 response.set_cookie(
                     ctx.COOKIE, request.cookies[ctx.COOKIE], max_age=ctx.COOKIE_DAYS * 86400,
-                    secure=True, httponly=True, samesite='Strict', path=base,
+                    secure=True, httponly=True, samesite='Strict', path='/',
                 )
         cacheable_og = request.path.startswith(base + '/static/og-') and response.status_code == 200
         cacheable_static = request.path.startswith(base + '/static/') and request.args.get('v') and response.status_code == 200
@@ -312,6 +317,10 @@ def register_web(ctx):
     @flask_app.get(base + '/favicon.ico')
     def favicon():
         return send_file(ctx.ROOT / 'static' / 'icon-192.png', mimetype='image/png')
+
+    @flask_app.get(base + '/offline')
+    def offline_page():
+        return send_file(ctx.ROOT / 'static' / 'offline.html')
 
     @flask_app.get(base + '/sw.js')
     def service_worker():

@@ -61,6 +61,115 @@ function createDownloadOptions(id, job) {
 function readDownloadOptions(container) {
   return Object.fromEntries([...container.querySelectorAll('[data-option]')].map(input => [input.dataset.option, input.value.trim()]));
 }
+function syncPowerOptionVisibility(mode, job) {
+  const isAudio = mode === 'audio';
+  const isYouTube = job?.platform === 'YouTube';
+  const sbRow = document.getElementById('sponsorblockRow');
+  const sbToggle = document.getElementById('sponsorblockToggle');
+  if (sbRow && sbToggle) {
+    sbRow.hidden = !isYouTube;
+    sbToggle.disabled = !isYouTube;
+    if (!isYouTube) sbToggle.checked = false;
+  }
+  const audBox = document.getElementById('audioAdvancedControls');
+  if (audBox) audBox.hidden = !isAudio;
+  const subModeSel = document.getElementById('subtitleModeSelect');
+  const subLangField = document.getElementById('subtitleLangField');
+  const subLangSel = document.getElementById('subtitleLangSelect');
+  if (subModeSel) {
+    const embedOpt = subModeSel.querySelector('option[value="embed"]');
+    if (embedOpt) embedOpt.disabled = isAudio;
+    if (isAudio && subModeSel.value === 'embed') subModeSel.value = 'none';
+    const showLang = subModeSel.value !== 'none' && Boolean(subLangSel && subLangSel.options.length);
+    if (subLangField) subLangField.hidden = !showLang;
+    if (subLangSel) subLangSel.disabled = subModeSel.value === 'none';
+  }
+}
+function configurePowerOptions(job, mode) {
+  const chWrap = document.getElementById('chapterWrap');
+  const chList = document.getElementById('chapterList');
+  const clipStartEl = document.getElementById('clipStart');
+  const clipEndEl = document.getElementById('clipEnd');
+  if (clipStartEl) clipStartEl.value = job?.clip_start ?? '';
+  if (clipEndEl) {
+    clipEndEl.value = job?.clip_end ?? '';
+    if (job?.duration) clipEndEl.max = String(Math.ceil(job.duration));
+    else clipEndEl.removeAttribute('max');
+  }
+  if (chWrap && chList) {
+    const chapters = Array.isArray(job?.chapters) ? job.chapters : [];
+    chList.replaceChildren();
+    chWrap.hidden = !chapters.length;
+    chapters.forEach((ch, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chapter-chip';
+      btn.dataset.chapterIndex = String(idx);
+      btn.dataset.start = String(ch.start_time ?? 0);
+      btn.dataset.end = String(ch.end_time ?? 0);
+      const s = Math.floor(Number(ch.start_time || 0));
+      const e = Math.ceil(Number(ch.end_time || 0));
+      btn.textContent = `${ch.title || 'Bölüm ' + (idx + 1)} (${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}–${Math.floor(e / 60)}:${String(e % 60).padStart(2, '0')})`;
+      btn.addEventListener('click', () => {
+        if (clipStartEl) clipStartEl.value = String(ch.start_time ?? 0);
+        if (clipEndEl) clipEndEl.value = String(ch.end_time ?? 0);
+        for (const chip of chList.children) chip.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-pressed', 'true');
+      });
+      chList.append(btn);
+    });
+  }
+  const subLangSel = document.getElementById('subtitleLangSelect');
+  const subModeSel = document.getElementById('subtitleModeSelect');
+  const subsControls = document.getElementById('subtitleControls');
+  if (subLangSel && subModeSel) {
+    const subs = Array.isArray(job?.subtitles) ? job.subtitles : [];
+    subLangSel.replaceChildren();
+    for (const s of subs) {
+      if (!s?.lang) continue;
+      const opt = document.createElement('option');
+      opt.value = s.lang;
+      opt.textContent = s.name ? `${s.name} (${s.lang})` : s.lang;
+      subLangSel.append(opt);
+    }
+    if (!subs.length) {
+      const fallback = document.createElement('option');
+      fallback.value = 'tr';
+      fallback.textContent = 'Türkçe (tr)';
+      subLangSel.append(fallback);
+    }
+    subModeSel.value = job?.subtitle_mode || 'none';
+    if (job?.subtitle_lang && [...subLangSel.options].some(o => o.value === job.subtitle_lang)) {
+      subLangSel.value = job.subtitle_lang;
+    }
+    if (subsControls) subsControls.hidden = Boolean(job?.photo_post);
+  }
+  syncPowerOptionVisibility(mode, job);
+}
+function readPowerDownloadOptions(mode, platform) {
+  const out = {};
+  const csRaw = (document.getElementById('clipStart')?.value || '').trim();
+  const ceRaw = (document.getElementById('clipEnd')?.value || '').trim();
+  if (csRaw !== '' || ceRaw !== '') {
+    out.clip_start = csRaw === '' ? '' : Number(csRaw);
+    out.clip_end = ceRaw === '' ? '' : Number(ceRaw);
+  }
+  const subMode = document.getElementById('subtitleModeSelect')?.value || 'none';
+  out.subtitle_mode = subMode;
+  if (subMode !== 'none') {
+    const subLang = document.getElementById('subtitleLangSelect')?.value || '';
+    if (subLang) out.subtitle_lang = subLang;
+  }
+  if (platform === 'YouTube') {
+    out.sponsorblock = Boolean(document.getElementById('sponsorblockToggle')?.checked);
+  }
+  if (mode === 'audio') {
+    out.audio_format = document.getElementById('audioFormatSelect')?.value || 'mp3';
+    out.loudnorm = Boolean(document.getElementById('loudnormToggle')?.checked);
+    out.embed_cover = Boolean(document.getElementById('embedCoverToggle')?.checked);
+  }
+  return out;
+}
 function showMainDownloadOptions(job) {
   const container = $('mainDownloadOptions');
   container.replaceChildren(createDownloadOptions(jobId, job));

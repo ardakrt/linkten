@@ -1,11 +1,14 @@
 """Queue, inspection, download, preview, history, statistics, and media delivery routes for Linkten."""
 
 import hmac
+import html as _html
 import json
 import os
 import re
 import secrets
+import select
 import shutil
+import socket
 import tempfile
 import threading
 from urllib.parse import quote, urlsplit
@@ -15,7 +18,8 @@ import zipfile
 from flask import Blueprint, Response, g, jsonify, redirect, request, send_file, session, stream_with_context
 
 from download_settings import settings as download_settings
-from media import AUDIO_RATES, download_details, extension
+from media import AUDIO_QUALITIES, AUDIO_RATES, download_details, extension
+import profile_view
 from shortcut_details import alternatives, resolve_quality
 from spotify_media import parse_spotify_url
 
@@ -59,6 +63,20 @@ def _selected_x_video(url, requested_index=None):
     return int(matched.group(1)) if matched else 1
 
 
+_OPTION_DEFAULTS = (
+    ('download_name', ''),
+    ('watermark', False),
+    ('clip_start', None),
+    ('clip_end', None),
+    ('subtitle_mode', 'none'),
+    ('subtitle_lang', None),
+    ('sponsorblock', False),
+    ('audio_format', 'mp3'),
+    ('loudnorm', False),
+    ('embed_cover', False),
+)
+
+
 def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
                        include_photos, select_opt, options, selected_video=1,
                        client_version=None, photo_choice=False):
@@ -72,11 +90,8 @@ def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
                     or previous.get('mode', 'video') != mode
                     or (previous.get('media_type') != 'image' and bool(previous.get('ios_compatible')) != ios_compatible)
                     or bool(previous.get('include_photos')) != include_photos
-                    or previous.get('clip_start') is not None
-                    or previous.get('clip_end') is not None
-                    or bool(previous.get('watermark')) != bool(options.get('watermark'))
-                    or any(previous.get(field, '' if field == 'download_name' else (False if field == 'watermark' else None)) != value
-                           for field, value in options.items())
+                    or any(previous.get(field, default) != options.get(field, default)
+                           for field, default in _OPTION_DEFAULTS)
                     or ctx.job_expired(previous)):
                 continue
             if previous['status'] == 'complete' and ctx.job_output_exists(previous, ctx.DATA / previous['id']):
@@ -197,19 +212,20 @@ def register_jobs(ctx):
         ios_compatible = bool(shortcut_req and body.get('ios_compatible') is True)
         include_photos = body.get('include_photos') is True
         mode = body.get('mode', 'video')
-        if mode not in ('video', 'audio') or (mode == 'audio' and requested_quality not in AUDIO_RATES):
+        if mode not in ('video', 'audio') or (
+                mode == 'audio' and (type(requested_quality) is bool or requested_quality not in AUDIO_QUALITIES)):
             return jsonify(error='Geçerli bir dosya türü ve kalite seç.'), 400
-        try:
-            options = download_settings(body)
-        except ValueError as error:
-            return jsonify(error=str(error)), 400
-        if requested_quality is not None and requested_quality != 'best' and not (
+        if requested_quality is not None and requested_quality != 'best' and mode != 'audio' and not (
                 type(requested_quality) is int and 1 <= requested_quality <= 8640):
             return jsonify(error='Geçerli bir video kalitesi seç.'), 400
         try:
             url, platform = ctx.validate_url(body.get('url'))
         except (ValueError, OSError):
-            return jsonify(error='Geçerli, herkese açık bir YouTube, Spotify, X, TikTok, Instagram veya Facebook HTTPS bağlantısı gir.'), 400
+            return jsonify(error='Geçerli, herkese açık bir desteklenen platform HTTPS bağlantısı gir.'), 400
+        try:
+            options = download_settings(body, mode=mode, platform=platform)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
         try:
             selected_video = _selected_x_video(url, body.get('video_index')) if platform == 'X' else 1
         except ValueError as error:
@@ -316,14 +332,14 @@ def register_jobs(ctx):
                 if 'instant_qualities' in summary:
                     job['instant_qualities'] = summary['instant_qualities']
             allowed = (
-                (type(quality) is int and quality in AUDIO_RATES and job.get('audio_available', True))
+                ((type(quality) is int or quality == 'lossless') and quality in AUDIO_QUALITIES and job.get('audio_available', True))
                 if mode == 'audio'
                 else (type(quality) is int or quality == 'best') and quality in job.get('qualities', [])
             )
             if not allowed:
                 return jsonify(error='Listeden bir kalite seç.'), 400
             try:
-                options = download_settings(payload, job.get('duration') or 0)
+                options = download_settings(payload, job.get('duration') or 0, mode=mode, platform=job.get('platform'))
             except ValueError as error:
                 return jsonify(error=str(error)), 400
             try:
@@ -334,6 +350,8 @@ def register_jobs(ctx):
                 return ctx.plus_upgrade_response(error)
             except ValueError as error:
                 return jsonify(error=str(error)), 429
+            for stale_key in ('clip_start', 'clip_end', 'subtitle_file'):
+                job.pop(stale_key, None)
             job.update({
                 **options,
                 'status': 'queued',
@@ -396,6 +414,35 @@ def register_jobs(ctx):
                 )
             return jsonify(error='Dosyanın süresi doldu. Videoyu yeniden hazırla.'), 404
 
+    @bp.route(base + '/api/jobs/<job_id>/subtitles', methods=['GET', 'HEAD'])
+    def download_job_subtitles(job_id):
+        with ctx.lock:
+            job = owned_job(job_id)
+            if not job or job.get('status') != 'complete' or ctx.job_expired(job):
+                return jsonify(error='Altyazı dosyası bulunamadı veya işlem henüz tamamlanmadı.'), 404
+            sub_mode = job.get('subtitle_mode') or 'none'
+            if sub_mode not in ('srt', 'vtt'):
+                return jsonify(error='Bu işlem için indirilebilir ayrı altyazı dosyası seçilmedi.'), 409
+            folder = ctx.DATA / job_id
+            sub_name = job.get('subtitle_file') or f'subtitle.{sub_mode}'
+            if not re.fullmatch(r'[A-Za-z0-9._-]+\.(?:srt|vtt)', str(sub_name)):
+                return jsonify(error='Altyazı dosyası bulunamadı.'), 404
+            target = folder / sub_name
+            if not target.is_file():
+                found = sorted(folder.glob(f'*.{sub_mode}'))
+                target = found[0] if found else None
+            if not target or not target.is_file():
+                return jsonify(error='Altyazı dosyası bulunamadı.'), 404
+            title = re.sub(r'[^\w .-]', '', job.get('download_name') or job.get('title') or 'altyazi')[:100].strip() or 'altyazi'
+            filename = f'{title}.{sub_mode}'
+            fallback = re.sub(r'[^A-Za-z0-9 ._-]', '', title).strip() or 'altyazi'
+            mimetype = 'text/vtt; charset=utf-8' if sub_mode == 'vtt' else 'application/x-subrip; charset=utf-8'
+            disposition = f'attachment; filename="{fallback}.{sub_mode}"; filename*=UTF-8\'\'{quote(filename)}'
+            return send_media_file(
+                ctx, f'/_video_files/{job_id}/{target.name}', target, mimetype, False, filename,
+                disposition=disposition,
+            )
+
     @bp.post(base + '/api/inspect')
     def inspect():
         body = request.get_json(silent=True) or {}
@@ -407,7 +454,7 @@ def register_jobs(ctx):
         if not row:
             return jsonify(error='Geçmiş kaydı bulunamadı.'), 404
         quality = row.get('quality') or 'best'
-        if quality != 'best':
+        if quality not in ('best', 'lossless'):
             try:
                 quality = int(quality)
             except ValueError:
@@ -416,22 +463,139 @@ def register_jobs(ctx):
             url=row['url'], quality=quality, mode=row['mode'],
             include_photos=(row.get('media_type') == 'image' or row['mode'] != 'audio'),
             download_name=row.get('download_name', ''),
+            **({'audio_format': 'flac'} if quality == 'lossless' else {}),
         ))
 
-    @bp.get(base + '/api/jobs')
-    def list_jobs():
+    def _build_jobs_snapshot(owner):
         with ctx.lock:
             pending = [key for key, _action in ctx.work.pending()]
             owned = [
                 j for j in ctx.jobs.values()
-                if j['owner'] == session.get('owner') and not j.get('dismiss_requested')
+                if j['owner'] == owner and not j.get('dismiss_requested')
             ]
             items = []
             for job in sorted(owned, key=lambda j: j.get('_order', j['updated'] * 1e9)):
                 item = public_job(job, True)
+                item.setdefault('chapters', [])
+                item.setdefault('subtitles', [])
                 item['position'] = pending.index(job['id']) + 1 if job['id'] in pending else None
                 items.append(item)
-        return jsonify(items=items, authenticated=bool(g.video_user))
+        return dict(items=items, authenticated=bool(g.video_user))
+
+    @bp.get(base + '/api/jobs')
+    def list_jobs():
+        return jsonify(_build_jobs_snapshot(session.get('owner')))
+
+    _sse_lock = threading.Lock()
+    _sse_streams = {}  # stream_id -> (owner, sock, stop_event)
+    _SSE_OWNER_MAX = 4
+    _SSE_GLOBAL_MAX = 32
+
+    def _is_sock_closed(sock):
+        if sock is None:
+            return False
+        try:
+            if sock.fileno() < 0:
+                return True
+            r, _, _ = select.select([sock], [], [], 0)
+            if not r:
+                return False
+            was_blocking = sock.getblocking()
+            sock.setblocking(False)
+            try:
+                return sock.recv(1, socket.MSG_PEEK) == b''
+            except BlockingIOError:
+                return False
+            except OSError:
+                return True
+            finally:
+                try:
+                    sock.setblocking(was_blocking)
+                except OSError:
+                    pass
+        except Exception:
+            return False
+
+    @bp.get(base + '/api/jobs/stream')
+    def stream_jobs():
+        owner = session.get('owner')
+        if not owner:
+            return jsonify(error='Oturum gerekli.'), 401
+        is_authed = bool(g.video_user)
+        raw_input = request.environ.get('wsgi.input')
+        sock = (
+            request.environ.get('werkzeug.socket')
+            or getattr(getattr(raw_input, 'raw', None), '_sock', None)
+            or getattr(raw_input, '_sock', None)
+        )
+        stream_id = secrets.token_hex(8)
+        stop_ev = threading.Event()
+        with _sse_lock:
+            for sid, (s_owner, s_sock, s_stop) in list(_sse_streams.items()):
+                if _is_sock_closed(s_sock):
+                    s_stop.set()
+                    _sse_streams.pop(sid, None)
+            cur_owner = sum(1 for (s_owner, _, _) in _sse_streams.values() if s_owner == owner)
+            if len(_sse_streams) >= _SSE_GLOBAL_MAX or cur_owner >= _SSE_OWNER_MAX:
+                return jsonify(error='Çok fazla canlı bağlantı açık.'), 429
+            _sse_streams[stream_id] = (owner, sock, stop_ev)
+
+        def release_slot():
+            stop_ev.set()
+            with _sse_lock:
+                _sse_streams.pop(stream_id, None)
+
+        def _snapshot_json():
+            with ctx.lock:
+                pending = [key for key, _action in ctx.work.pending()]
+                owned = [
+                    j for j in ctx.jobs.values()
+                    if j['owner'] == owner and not j.get('dismiss_requested')
+                ]
+                items = []
+                for job in sorted(owned, key=lambda j: j.get('_order', j['updated'] * 1e9)):
+                    item = public_job(job, True)
+                    item.setdefault('chapters', [])
+                    item.setdefault('subtitles', [])
+                    item['position'] = pending.index(job['id']) + 1 if job['id'] in pending else None
+                    items.append(item)
+            return json.dumps({'items': items, 'authenticated': is_authed}, separators=(',', ':'))
+
+        def generate():
+            last_payload = None
+            last_beat = ctx.time.monotonic()
+            try:
+                payload = _snapshot_json()
+                last_payload = payload
+                yield f'event: jobs\ndata: {payload}\n\n'
+                while not stop_ev.is_set():
+                    with ctx.job_cv:
+                        ctx.job_cv.wait(timeout=0.5)
+                    if stop_ev.is_set() or _is_sock_closed(sock):
+                        break
+                    payload = _snapshot_json()
+                    if payload != last_payload:
+                        last_payload = payload
+                        last_beat = ctx.time.monotonic()
+                        yield f'event: jobs\ndata: {payload}\n\n'
+                    elif ctx.time.monotonic() - last_beat >= 15.0:
+                        last_beat = ctx.time.monotonic()
+                        yield ': keepalive\n\n'
+            except GeneratorExit:
+                return
+            finally:
+                release_slot()
+
+        resp = Response(
+            stream_with_context(generate()),
+            mimetype='text/event-stream',
+            headers={
+                'Content-Type': 'text/event-stream; charset=utf-8',
+                'Cache-Control': 'no-cache, no-transform',
+                'X-Accel-Buffering': 'no',
+            },
+        )
+        return resp
 
     @bp.post(base + '/api/queue/move')
     def move_job():
@@ -533,7 +697,7 @@ def register_jobs(ctx):
                 job['manual_retries'] = job.get('manual_retries', 0) + 1
             for field in ('_parts', 'downloaded_bytes', 'total_bytes', 'speed', 'eta',
                           '_instant_menu', '_deferred_choice', '_deferred_mode',
-                          '_deferred_shortcut_short', '_deferred_watermark'):
+                          '_deferred_shortcut_short', '_deferred_watermark', 'subtitle_file'):
                 job.pop(field, None)
             ctx.accounts.finish_job(job_id, 'queued', job)
             ctx.work.put_nowait((job_id, 'inspect'))
@@ -893,7 +1057,7 @@ def register_jobs(ctx):
                     error_code=None, retryable=False,
                 )
                 for field in ('_parts', 'downloaded_bytes', 'total_bytes', 'speed', 'eta',
-                              '_resolved_youtube_url', '_matched_youtube_id'):
+                              '_resolved_youtube_url', '_matched_youtube_id', 'subtitle_file'):
                     job.pop(field, None)
                 ctx.accounts.finish_job(jid, 'queued', job)
                 ctx.work.put_nowait((jid, 'inspect'))
@@ -1102,7 +1266,7 @@ def register_jobs(ctx):
             return jsonify(error='Geçerli bir sayfa seç.'), 400
         period = request.args.get('period', 'all')
         kind = request.args.get('kind', 'all')
-        if period not in ('all', 'today', '7', '30') or kind not in ('all', 'video', 'audio'):
+        if period not in ('all', 'today', '7', '30') or kind not in ('all', 'video', 'audio', 'image'):
             return jsonify(error='Geçerli bir tarih ve dosya türü seç.'), 400
         since = 0
         if period == 'today':
@@ -1126,6 +1290,165 @@ def register_jobs(ctx):
             kind,
         )
         return jsonify(items=mark_history_available(ctx, g.video_user['id'], rows), has_more=has_more)
+
+    _SHARE_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{12,80}$')
+
+    @bp.post(base + '/api/jobs/<job_id>/share')
+    def create_job_share(job_id):
+        if not g.video_user:
+            return jsonify(error='Paylaşım bağlantısı oluşturmak için giriş yapmalısın.'), 401
+        with ctx.lock:
+            job = owned_job(job_id)
+            if not job:
+                return jsonify(error='İşlem bulunamadı.'), 404
+            if job.get('status') != 'complete' or ctx.job_expired(job):
+                return jsonify(error='Yalnızca tamamlanmış ve geçerli dosyalar paylaşılabilir.'), 409
+            if job.get('media_type') == 'image':
+                return jsonify(error='Fotoğraf galerileri için doğrudan ZIP indirmeyi kullan.'), 409
+            ext = extension(job)
+            now = ctx.time.time()
+            expires_at = min(now + 86400, float(job.get('_expires_at') or (now + 86400)))
+            expires_at = max(expires_at, now + 86400) if not ctx.job_expired(job) else expires_at
+            token = secrets.token_urlsafe(24)
+            ctx.state.create_share(
+                token,
+                job_id,
+                session['owner'],
+                title=job.get('download_name') or job.get('title') or 'Dosya',
+                platform=job.get('platform') or 'Medya',
+                media_type=job.get('media_type') or 'video',
+                mode=job.get('mode') or 'video',
+                ext=ext,
+                size=job.get('size') or 0,
+                expires_at=expires_at,
+            )
+        return jsonify(ok=True, token=token, url=f'{base}/s/{token}', expires_at=expires_at), 201
+
+    @bp.delete(base + '/api/shares/<token>')
+    def revoke_job_share(token):
+        if not g.video_user:
+            return jsonify(error='Paylaşımı iptal etmek için giriş yapmalısın.'), 401
+        if not _SHARE_TOKEN_RE.fullmatch(str(token or '')):
+            return jsonify(error='Paylaşım bağlantısı bulunamadı.'), 404
+        outcome = ctx.state.revoke_share(token, session['owner'])
+        if outcome == 'forbidden':
+            return jsonify(error='Bu paylaşım bağlantısını iptal etme yetkin yok.'), 403
+        if outcome != 'ok':
+            return jsonify(error='Paylaşım bağlantısı bulunamadı.'), 404
+        return jsonify(ok=True), 200
+
+    def _resolve_share_target(token):
+        if not _SHARE_TOKEN_RE.fullmatch(str(token or '')):
+            return None, None, None
+        share = ctx.state.get_share(token)
+        if not share:
+            return None, None, None
+        job_id = share['job_id']
+        ext = share['ext'] or 'mp4'
+        with ctx.lock:
+            job = ctx.jobs.get(job_id)
+        if job and (job.get('status') != 'complete' or job.get('cancel_requested')):
+            return None, None, None
+        target = ctx.DATA / job_id / ('video.' + ext)
+        has_local = target.is_file() and target.stat().st_size > 0
+        has_oci = bool(job and ctx.oci_downloads is not None and job.get('_expires_at') and (job.get('_oci_ready') or has_local))
+        if not has_local and not has_oci:
+            return None, None, None
+        return share, target if has_local else None, job
+
+    def _share_not_found():
+        base_href = (base.rstrip('/') + '/') if base else '/'
+        return Response(
+            profile_view.render_not_found(
+                title='Paylaşım bulunamadı · Linkten',
+                heading='Bu paylaşım bağlantısı artık geçerli değil',
+                description='Bağlantının 24 saatlik süresi dolmuş veya sahibi tarafından iptal edilmiş olabilir.',
+                base_href=base_href,
+            ),
+            status=404,
+            mimetype='text/html',
+        )
+
+    @bp.get(base + '/s/<token>')
+    def share_page(token):
+        share, _target, _job = _resolve_share_target(token)
+        if not share:
+            return _share_not_found()
+        title_esc = _html.escape(share['title'])
+        platform_esc = _html.escape(share['platform'])
+        ext_esc = _html.escape(share['ext'].upper())
+        size_val = int(share['size'] or 0)
+        size_esc = _html.escape(f'{size_val / (1024 * 1024):.1f} MB' if size_val >= 1024 * 1024 else f'{max(1, size_val // 1024)} KB') if size_val else ''
+        file_url = _html.escape(f'{base}/s/{token}/file')
+        base_href = (base.rstrip('/') + '/') if base else '/'
+        body = f"""<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <base href="{_html.escape(base_href)}">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#08090b">
+  <title>{title_esc} · Paylaşım · Linkten</title>
+  <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
+  <script src="static/theme.js?v=37"></script>
+  <link rel="stylesheet" href="static/style.css?v=108">
+</head>
+<body class="share-page">
+  <div class="ambient" aria-hidden="true">
+    <div class="ambient-halo"></div>
+    <div class="ambient-arc"></div>
+  </div>
+  <header>
+    <a class="brand" href="./" aria-label="Linkten ana sayfa">
+      <img src="static/linkten.svg?v=1" width="36" height="36" alt="">Linkten
+    </a>
+    <div class="header-right">
+      <button class="quiet theme-toggle" type="button" data-theme-toggle aria-label="Açık temaya geç">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      </button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="auth-surface glass share-card" aria-labelledby="shareTitle">
+      <span class="source">{platform_esc} · {ext_esc}</span>
+      <h1 id="shareTitle">{title_esc}</h1>
+      <p class="intro">Bu dosya Linkten üzerinden 24 saatlik geçici bağlantı ile paylaşıldı{(' · ' + size_esc) if size_esc else ''}.</p>
+      <div class="not-found-actions">
+        <a class="button" href="{file_url}" download>Dosyayı indir</a>
+        <a class="quiet" href="./">Linkten’e git</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>"""
+        return Response(body, mimetype='text/html', headers={'X-Robots-Tag': 'noindex, nofollow'})
+
+    @bp.route(base + '/s/<token>/file', methods=['GET', 'HEAD'])
+    def share_file(token):
+        share, target, job = _resolve_share_target(token)
+        if not share:
+            return jsonify(error='Paylaşım bağlantısı geçersiz veya süresi dolmuş.'), 404
+        fake_job = {
+            'id': share['job_id'],
+            'title': share['title'],
+            'download_name': share['title'],
+            'mode': share['mode'],
+            'audio_format': share['ext'] if share['mode'] == 'audio' else 'mp3',
+        }
+        mime, filename, disposition = download_details(fake_job, inline=False)
+        if target is not None:
+            return send_media_file(
+                ctx, f'/_video_files/{share["job_id"]}/video.{share["ext"]}', target, mime, False, filename,
+                disposition=disposition,
+            )
+        oci_id = (job.get('_oci_source_job_id') or share['job_id']) if job else share['job_id']
+        expires = (job.get('_expires_at') if job else None) or share['expires_at']
+        location = ctx.oci_downloads.download_url(oci_id, expires) if ctx.oci_downloads else None
+        if location:
+            return redirect(location)
+        return jsonify(error='Dosya artık mevcut değil.'), 404
 
     @bp.get(base + '/api/jobs/<job_id>/file')
     def file(job_id):

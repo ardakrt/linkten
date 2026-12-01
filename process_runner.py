@@ -33,7 +33,8 @@ def register_process_runner(ctx):
     def command(url, *, playlist_items='1', cookies_file=None, skip_site_cookies=False):
         args = [
             ctx.YTDLP, '--ignore-config', '--no-playlist', '--no-warnings',
-            '--use-extractors', 'youtube.*,twitter.*,tiktok.*,vm.tiktok,instagram.*,facebook.*,end',
+            '--use-extractors',
+            'youtube.*,twitter.*,tiktok.*,vm.tiktok,instagram.*,facebook.*,reddit.*,soundcloud.*,twitch.*,pinterest.*,threads.*,bluesky.*,vimeo.*,end',
             '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
             '--js-runtimes', 'deno:' + ctx.DENO, '--ffmpeg-location', ctx.FFMPEG,
             '--max-filesize', str(ctx.MAX_BYTES), '--match-filter', f'!is_live & duration <=? {getattr(ctx, "MEMBER_MAX_DURATION", 2700)}',

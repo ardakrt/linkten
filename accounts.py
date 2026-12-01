@@ -1279,8 +1279,10 @@ class Accounts:
             where+=' AND platform=?';args.append(platform)
         if since:
             where+=' AND downloaded>=?';args.append(since)
-        if kind!='all':
-            where+=' AND mode=?';args.append(kind)
+        if kind == 'image':
+            where += " AND media_type='image'"
+        elif kind != 'all':
+            where += " AND media_type <> 'image' AND mode=?"; args.append(kind)
         with self.db() as db:
             rows=db.execute('SELECT job_id,title,platform,url,thumbnail,quality,size,downloaded,mode,download_name,media_type FROM download_history WHERE '+where+
                 ' ORDER BY downloaded DESC,job_id DESC LIMIT 51 OFFSET ?',args+[offset]).fetchall()

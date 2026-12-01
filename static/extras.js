@@ -201,8 +201,8 @@ function renderBatchEntry(entry,force=false){
   syncBatchVisuals(entry);
   if(entry.error){const error=document.createElement('p');error.className='hint queue-row-error';error.setAttribute('role','status');error.textContent=entry.error;entry.element.append(error);}
 }
-async function syncQueue(version){
-  const result=await api('jobs');if(version!==batchVersion)return;
+function applyQueueSnapshot(result,version){
+  if(!result||!Array.isArray(result.items)||version!==batchVersion)return;
   const next=[];
   for(const job of result.items){
     if(job.id===jobId||['cancelling','cancelled'].includes(job.status)||isSpotifyCollectionJob(job))continue;
@@ -256,9 +256,14 @@ async function syncQueue(version){
   const banner=[autoNotice,waitText].filter(Boolean).join(' · ');
   $('queueNotice').textContent=banner;$('queueNotice').hidden=!banner;
 }
+async function syncQueue(version){
+  const result=await api('jobs');
+  applyQueueSnapshot(result,version);
+}
 let batchFailCount=0;
 async function pollBatch(version){
   if(version!==batchVersion)return;
+  if(typeof hasActiveSse==='function'?hasActiveSse():(typeof sseLive!=='undefined'&&sseLive)){batchTimer=null;return;}
   let failed=false;
   try{await syncQueue(version);if(version!==batchVersion)return;batchFailCount=0;$('queueError').textContent='';}
   catch(e){
@@ -268,7 +273,8 @@ async function pollBatch(version){
   }
   const hasActive=batchEntries.some(e=>['queued','inspecting','downloading','cancelling'].includes(e.job?.status));
   const retryDelay=Math.min(2000*Math.pow(2,Math.max(0,batchFailCount-1)),15000);
-  if(version===batchVersion&&(hasActive||failed))batchTimer=setTimeout(()=>pollBatch(version),document.hidden?5000:failed?retryDelay:1200);
+  const sseOn=typeof hasActiveSse==='function'?hasActiveSse():(typeof sseLive!=='undefined'&&sseLive);
+  if(version===batchVersion&&(hasActive||failed)&&!sseOn)batchTimer=setTimeout(()=>pollBatch(version),document.hidden?5000:failed?retryDelay:1200);
   else batchTimer=null;
 }
 function restoreQueue(fresh=true){clearTimeout(batchTimer);if(fresh)invalidateStatus();return pollBatch(++batchVersion);}

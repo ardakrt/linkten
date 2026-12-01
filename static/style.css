@@ -1603,6 +1603,23 @@ body.public-profile-page header,body.public-profile-page footer{width:min(940px,
   .sub-event-row{flex-direction:column;align-items:flex-start;gap:4px}
 }
 
+/* Monochrome Sonner toasts & 24h Share card */
+.sonner-toaster{position:fixed;right:20px;bottom:20px;z-index:80;margin:0;padding:0;list-style:none;display:grid;gap:8px;max-width:min(360px,calc(100vw - 32px));pointer-events:none}
+.sonner-toast{pointer-events:auto;padding:12px 15px;border-radius:14px;border:1px solid var(--line);background:rgba(16,17,22,.92);color:var(--ink);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 16px 40px rgba(0,0,0,.45);transition:opacity .2s ease,transform .2s ease}
+.sonner-toast.is-closing{opacity:0;transform:translateY(6px)}
+.sonner-toast-copy{display:grid;gap:2px}
+.sonner-toast-copy strong{font-size:13px;font-weight:650;color:var(--ink)}
+.sonner-toast-copy span{font-size:12px;color:var(--muted)}
+:root[data-theme=light] .sonner-toast{background:rgba(255,255,255,.94);box-shadow:0 14px 36px rgba(25,25,29,.12)}
+.share-card{max-width:560px;margin:28px auto;padding:28px 30px;display:grid;gap:14px}
+.share-link-box{margin-top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.share-link-box input{flex:1 1 220px;min-height:38px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--ink);font-size:12.5px}
+:root[data-theme=light] .share-link-box input{background:rgba(25,25,29,.04)}
+@media(prefers-reduced-transparency:reduce){
+  .sonner-toast{background:#1b1c20;backdrop-filter:none;-webkit-backdrop-filter:none}
+  :root[data-theme=light] .sonner-toast{background:#fff}
+}
+
 /* Reduced motion, reduced transparency & forced colors */
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}

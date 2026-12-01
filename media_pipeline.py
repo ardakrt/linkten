@@ -12,8 +12,11 @@ import ephemeral_cookies as _ephemeral_mod
 from instagram_photos import download_photo_music, photo_entries, render_photo_video
 from ios_media import instant_qualities, native_format, native_format_for_height
 from media import (
+    AUDIO_QUALITIES,
     AUDIO_RATES,
     download_details,
+    extract_chapters,
+    extract_subtitles,
     extension,
     output_options,
     shortcut_quality_labels,
@@ -164,8 +167,14 @@ def register_media_pipeline(ctx):
 
     def _summarize_entry(item, select_quality, ios_compatible):
         summary = dict(summarize_video_formats(item, select_quality=select_quality))
+        fmts = item.get('formats') or []
+        summary['chapters'] = extract_chapters(item)
+        summary['subtitles'] = extract_subtitles(item)
+        summary['audio_only'] = bool(
+            not any(f.get('vcodec') not in (None, 'none') for f in fmts)
+            and summary.get('audio_available')
+        )
         if select_quality:
-            fmts = item.get('formats') or []
             summary['quality_labels'] = shortcut_quality_labels(fmts)
             summary['best_source_bytes'] = best_source_size(item)
             if ios_compatible:
@@ -620,6 +629,9 @@ def register_media_pipeline(ctx):
                 job['requested_quality'] = target_h
         with ctx.lock:
             ctx.check_job_access(job)
+            has_video_stream = any(f.get('vcodec') not in (None, 'none') for f in formats)
+            chapters = extract_chapters(info)
+            subtitles = extract_subtitles(info)
             job.update(
                 title=summary['title'],
                 duration=summary['duration'],
@@ -630,6 +642,9 @@ def register_media_pipeline(ctx):
                 estimates=summary['estimates'],
                 best_source_bytes=best_source_size(info),
                 audio_available=summary['audio_available'],
+                audio_only=bool((not has_video_stream) and summary['audio_available']),
+                chapters=chapters,
+                subtitles=subtitles,
                 selected_video=selected_video,
             )
             if mixed_photo_count:
@@ -681,7 +696,7 @@ def register_media_pipeline(ctx):
             if deferred_enqueue:
                 pass
             elif job['auto_prepare']:
-                job.update(download_settings(job, job.get('duration') or 0))
+                job.update(download_settings(job, job.get('duration') or 0, mode=job.get('mode'), platform=job.get('platform')))
                 if job.get('mode') == 'audio' and not job['audio_available']:
                     raise ValueError('Bu videoda indirilebilen bir ses kanalı bulunamadı.')
                 requested = job['requested_quality']
@@ -733,8 +748,36 @@ def register_media_pipeline(ctx):
         if cached_output:
             _complete_reused_download(job, job_id, directory, cached_output)
             return
-        adopted = False if job.get('photo_post') else ctx._try_adopt_prewarm(job, job_id, directory)
+        custom_opts = (
+            job.get('clip_start') is not None
+            or job.get('clip_end') is not None
+            or (job.get('subtitle_mode') or 'none') != 'none'
+            or bool(job.get('sponsorblock'))
+            or (job.get('audio_format') or 'mp3') != 'mp3'
+            or bool(job.get('loudnorm'))
+            or bool(job.get('embed_cover'))
+            or job.get('quality') == 'lossless'
+        )
+        adopted = False if (job.get('photo_post') or custom_opts) else ctx._try_adopt_prewarm(job, job_id, directory)
         file = directory / ('video.' + extension(job))
+
+        def _job_output_options(target_height, *, raw_h=False, opt_mode=None, opt_platform=None):
+            return output_options(
+                directory,
+                target_height,
+                opt_mode or job.get('mode', 'video'),
+                ctx.DOWNLOAD_RATE,
+                opt_platform or job.get('platform'),
+                raw_height=raw_h,
+                clip_start=job.get('clip_start'),
+                clip_end=job.get('clip_end'),
+                subtitle_lang=job.get('subtitle_lang'),
+                subtitle_mode=job.get('subtitle_mode', 'none'),
+                sponsorblock=bool(job.get('sponsorblock')),
+                audio_format=job.get('audio_format', 'mp3'),
+                loudnorm=bool(job.get('loudnorm')),
+                embed_cover=bool(job.get('embed_cover')),
+            )
         photo_probed = {}
         if job.get('photo_post'):
             photo_probed = ctx._process_photo_post_media(job, job_id, directory, file, job.get('mode', 'video'))
@@ -802,7 +845,7 @@ def register_media_pipeline(ctx):
                     job.update(spotify_source=source, phase='download', progress=14)
                     ctx.state.save(job)
                 args = ctx.command(yt_url, playlist_items='1', skip_site_cookies=has_ephemeral)
-                options = output_options(directory, height, 'audio', ctx.DOWNLOAD_RATE, 'YouTube')
+                options = _job_output_options(height, opt_mode='audio', opt_platform='YouTube')
                 try:
                     ctx.run_process(args[:-2] + options + args[-2:], directory, 900, job_id)
                 except ctx.DownloadError as exc:
@@ -846,11 +889,12 @@ def register_media_pipeline(ctx):
                 job.update(phase='convert', progress=95, speed=None, eta=None)
                 ctx.state.save(job)
             cover_thread.join(timeout=6.0)
-            spotify_media.tag_spotify_mp3(
-                file, track, directory, ctx.FFMPEG,
-                lambda cmd: ctx.run_process(cmd, directory, 60, job_id),
-                prefetched_cover=cover_holder[0],
-            )
+            if (job.get('audio_format') or 'mp3') == 'mp3':
+                spotify_media.tag_spotify_mp3(
+                    file, track, directory, ctx.FFMPEG,
+                    lambda cmd: ctx.run_process(cmd, directory, 60, job_id),
+                    prefetched_cover=cover_holder[0],
+                )
         elif not adopted:
             height = job['quality']
             with ctx.lock:
@@ -867,7 +911,7 @@ def register_media_pipeline(ctx):
             playlist_item = str(job.get('selected_video') or 1) if (job.get('platform') == 'X' and not explicit_x_video) else '1'
             raw_q = bool(job.get('select_quality'))
             args = ctx.command(source_url, playlist_items=playlist_item, skip_site_cookies=has_ephemeral)
-            options = output_options(directory, height, job.get('mode', 'video'), ctx.DOWNLOAD_RATE, job.get('platform'), raw_height=raw_q)
+            options = _job_output_options(height, raw_h=raw_q)
             metadata = directory / 'source.info.json'
             reuse = metadata.is_file() and time.time() - metadata.stat().st_mtime < 300
             if job.get('ios_compatible') and height == 'best' and reuse:
@@ -925,7 +969,7 @@ def register_media_pipeline(ctx):
                     job['timings']['refreshed_source'] = True
                     source = args[-2:]
                     # A refreshed extraction can change IDs and available resolutions.
-                    options = output_options(directory, height, job.get('mode', 'video'), ctx.DOWNLOAD_RATE, platform, raw_height=raw_q)
+                    options = _job_output_options(height, raw_h=raw_q)
                     if platform == 'TikTok' and job.get('mode', 'video') == 'video':
                         mirror = '-1' if (attempt + 1) % 2 == 1 else '-0'
                         options[options.index('-f') + 1] = tiktok_video_format(height, mirror, raw_height=raw_q)
@@ -935,6 +979,18 @@ def register_media_pipeline(ctx):
                 if any(message in download_log.lower() for message in ('larger than max-filesize', 'larger than the max-filesize')):
                     raise ctx.SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
                 raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
+            sub_mode = job.get('subtitle_mode') or 'none'
+            if sub_mode in ('srt', 'vtt'):
+                sub_candidates = sorted(
+                    p for p in directory.glob(f'*.{sub_mode}')
+                    if p.is_file() and p.stat().st_size > 0
+                )
+                if sub_candidates:
+                    sub_dest = directory / f'subtitle.{sub_mode}'
+                    if sub_candidates[0] != sub_dest:
+                        sub_candidates[0].replace(sub_dest)
+                    ctx._grant_nginx_access(directory, sub_dest)
+                    job['subtitle_file'] = sub_dest.name
         if file.stat().st_size > ctx.MAX_BYTES:
             raise ctx.SizeLimitError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
         if job.get('owner', '').startswith('guest:') and file.stat().st_size > ctx.GUEST_DISK_BYTES:
@@ -1232,6 +1288,10 @@ def register_media_pipeline(ctx):
                 ctx.invalidate_member_jobs(member_id, True)
         for job_id in stale_cookie_ids:
             ctx.clear_ephemeral_cookies(job_id)
+        try:
+            ctx.state.purge_expired_shares()
+        except Exception:
+            pass
         has_remote = bool(getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled())
         for job_id in expired_ids:
             ctx.cancel_prewarm(job_id)

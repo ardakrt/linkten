@@ -485,6 +485,60 @@
       });
   });
 
+  function ensureSonnerToaster() {
+    if (!document.body) return null;
+    let region = document.getElementById('sonnerToaster');
+    if (!region) {
+      region = document.createElement('ol');
+      region.id = 'sonnerToaster';
+      region.className = 'sonner-toaster';
+      region.setAttribute('data-sonner-toaster', 'true');
+      region.setAttribute('aria-live', 'polite');
+      region.setAttribute('aria-label', 'Bildirimler');
+      document.body.append(region);
+    }
+    return region;
+  }
+
+  function toast(title, description = '', { duration = 3600 } = {}) {
+    const region = ensureSonnerToaster();
+    if (!region || !title) return null;
+    const item = document.createElement('li');
+    item.className = 'sonner-toast';
+    item.setAttribute('data-sonner-toast', 'true');
+    item.setAttribute('role', 'status');
+    const copy = document.createElement('div');
+    copy.className = 'sonner-toast-copy';
+    const strong = document.createElement('strong');
+    strong.textContent = String(title);
+    copy.append(strong);
+    if (description) {
+      const sub = document.createElement('span');
+      sub.textContent = String(description);
+      copy.append(sub);
+    }
+    item.append(copy);
+    while (region.children.length >= 3) {
+      region.firstElementChild?.remove();
+    }
+    region.append(item);
+    if (duration > 0) {
+      setTimeout(() => {
+        item.classList.add('is-closing');
+        setTimeout(() => item.remove(), 220);
+      }, duration);
+    }
+    return item;
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', ensureSonnerToaster, { once: true });
+    } else {
+      ensureSonnerToaster();
+    }
+  }
+
   window.AkisCommon = {
     parseJsonSafe,
     formatBytes,
@@ -498,5 +552,6 @@
     renderAvatars,
     renderAccountMeta,
     hydrateAccount,
+    toast,
   };
 })();

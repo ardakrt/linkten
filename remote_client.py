@@ -9,7 +9,7 @@ import urllib.request
 
 from media import download_details, extension
 
-SAFE_ARTIFACT_RE = re.compile(r'^(video\.(?:mp4|mp3|m4a|opus|flac|wav|srt|vtt)|photo-[0-9]+\.jpg|sample(?:-[0-9]+)?\.mp3)$')
+SAFE_ARTIFACT_RE = re.compile(r'^(video\.(?:mp4|mp3|m4a|opus|flac|wav)|subtitle\.(?:srt|vtt)|photo-[0-9]+\.jpg|sample(?:-[0-9]+)?\.mp3)$')
 
 
 class RemoteWorkerUnavailable(Exception):
@@ -288,7 +288,9 @@ class RemoteWorkerClient:
 
         # Apply updated metadata fields
         sync_fields = (
-            'title', 'duration', 'thumbnail', 'qualities', 'quality_labels', 'max_height',
+            'title', 'duration', 'chapters', 'subtitles', 'clip_start', 'clip_end',
+            'subtitle_lang', 'subtitle_mode', 'subtitle_file', 'sponsorblock',
+            'audio_format', 'loudnorm', 'embed_cover', 'thumbnail', 'qualities', 'quality_labels', 'max_height',
             'estimates', 'best_source_bytes', 'audio_available', 'audio_only', 'mode', 'quality',
             'requested_quality', 'selected_video', 'video_entries', 'photo_post',
             'mixed_photo_count', 'photo_music', 'media_type', 'items', 'image_count',

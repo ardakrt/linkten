@@ -92,7 +92,7 @@ def _shell(title, lead, summary_cards, sections, footer_note):
 <meta name="twitter:image" content="{og_image}">
 <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
 <script src="static/theme.js?v=37"></script>
-<link rel="stylesheet" href="static/style.css?v=107">
+<link rel="stylesheet" href="static/style.css?v=108">
 <script src="static/legal.js?v=2" defer></script>
 </head>
 <body class="legal-page">

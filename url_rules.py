@@ -19,6 +19,13 @@ DOMAINS = {
     'instagram.com': 'Instagram',
     'facebook.com': 'Facebook', 'fb.watch': 'Facebook',
     'spotify.com': 'Spotify',
+    'reddit.com': 'Reddit', 'v.redd.it': 'Reddit',
+    'soundcloud.com': 'SoundCloud',
+    'twitch.tv': 'Twitch',
+    'pinterest.com': 'Pinterest', 'pin.it': 'Pinterest',
+    'threads.net': 'Threads', 'threads.com': 'Threads',
+    'bsky.app': 'Bluesky',
+    'vimeo.com': 'Vimeo',
 }
 HOSTS = {
     'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be',
@@ -28,6 +35,13 @@ HOSTS = {
     'facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'mbasic.facebook.com',
     'fb.watch', 'www.fb.watch',
     'open.spotify.com', 'play.spotify.com',
+    'reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'np.reddit.com', 'v.redd.it',
+    'soundcloud.com', 'www.soundcloud.com', 'on.soundcloud.com', 'm.soundcloud.com',
+    'twitch.tv', 'www.twitch.tv', 'clips.twitch.tv', 'm.twitch.tv',
+    'pinterest.com', 'www.pinterest.com', 'tr.pinterest.com', 'pin.it',
+    'threads.net', 'www.threads.net', 'threads.com', 'www.threads.com',
+    'bsky.app', 'www.bsky.app',
+    'vimeo.com', 'www.vimeo.com', 'player.vimeo.com',
 }
 _REAL_GETADDRINFO = socket.getaddrinfo
 _host_dns_cache = {}
@@ -155,6 +169,47 @@ def video_key(url, platform, video_index=None):
     return platform + ':' + identity
 
 
+def _valid_reddit_url(host, path):
+    if host == 'v.redd.it':
+        return bool(re.fullmatch(r'/[A-Za-z0-9]+', path))
+    return bool(re.fullmatch(
+        r'/(?:r/[^/]+/(?:comments|s)|user/[^/]+/comments|comments)/[A-Za-z0-9]+(?:/[^/]+)*',
+        path,
+    ))
+
+
+def _valid_soundcloud_url(host, path):
+    if host == 'on.soundcloud.com':
+        return bool(re.fullmatch(r'/[A-Za-z0-9_-]+', path))
+    return bool(re.fullmatch(r'/[A-Za-z0-9_.-]+/(?:sets/)?[A-Za-z0-9_.-]+', path))
+
+
+def _valid_twitch_url(host, path):
+    if host == 'clips.twitch.tv':
+        return bool(re.fullmatch(r'/[A-Za-z0-9_-]+', path))
+    return bool(re.fullmatch(r'/[A-Za-z0-9_]+/clip/[A-Za-z0-9_-]+|/videos/\d+', path))
+
+
+def _valid_pinterest_url(host, path):
+    if host == 'pin.it':
+        return bool(re.fullmatch(r'/[A-Za-z0-9_-]+', path))
+    return bool(re.fullmatch(r'/pin/[A-Za-z0-9_-]+', path))
+
+
+def _valid_threads_url(path):
+    return bool(re.fullmatch(r'/@[^/]+/post/[A-Za-z0-9_-]+(?:/media)?|/t/[A-Za-z0-9_-]+', path))
+
+
+def _valid_bluesky_url(path):
+    return bool(re.fullmatch(r'/profile/[^/]+/post/[A-Za-z0-9_-]+', path))
+
+
+def _valid_vimeo_url(host, path):
+    if host == 'player.vimeo.com':
+        return bool(re.fullmatch(r'/video/\d+', path))
+    return bool(re.fullmatch(r'/\d+(?:/[A-Za-z0-9]+)?|/channels/[^/]+/\d+', path))
+
+
 def register_url_rules(ctx):
     """Register URL validation, Facebook share resolution, and video_key on ctx."""
 
@@ -183,6 +238,20 @@ def register_url_rules(ctx):
             valid = _valid_facebook_url(host, path, u.query)
         elif platform == 'Spotify':
             valid = bool(parse_spotify_url(value.strip()))
+        elif platform == 'Reddit':
+            valid = _valid_reddit_url(host, path)
+        elif platform == 'SoundCloud':
+            valid = _valid_soundcloud_url(host, path)
+        elif platform == 'Twitch':
+            valid = _valid_twitch_url(host, path)
+        elif platform == 'Pinterest':
+            valid = _valid_pinterest_url(host, path)
+        elif platform == 'Threads':
+            valid = _valid_threads_url(path)
+        elif platform == 'Bluesky':
+            valid = _valid_bluesky_url(path)
+        elif platform == 'Vimeo':
+            valid = _valid_vimeo_url(host, path)
         else:
             valid = bool(re.fullmatch(r'/[A-Za-z0-9_-]+', path)) if host in ('vm.tiktok.com', 'vt.tiktok.com') else bool(
                 re.fullmatch(r'/@[^/]+/(?:video|photo)/\d+|/t/[A-Za-z0-9_-]+', path))

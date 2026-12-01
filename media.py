@@ -4,6 +4,9 @@ import re
 from urllib.parse import quote
 from ios_media import efg_duration
 AUDIO_RATES=(128,192,320)
+AUDIO_FORMATS=('mp3','m4a','opus','flac')
+AUDIO_QUALITIES=(128,192,320,'lossless')
+AUDIO_MIMETYPES={'mp3':'audio/mpeg','m4a':'audio/mp4','opus':'audio/ogg','flac':'audio/flac'}
 
 
 def shortcut_quality_labels(formats):
@@ -20,11 +23,15 @@ def shortcut_quality_labels(formats):
     return labels
 
 def extension(job):
-    return 'mp3' if job.get('mode')=='audio' else 'mp4'
+    if job.get('mode') == 'audio':
+        fmt = job.get('audio_format') or 'mp3'
+        return fmt if fmt in AUDIO_FORMATS else 'mp3'
+    return 'mp4'
+
 
 def download_details(job, inline=False):
     ext = extension(job)
-    mimetype = 'audio/mpeg' if ext == 'mp3' else 'video/mp4'
+    mimetype = AUDIO_MIMETYPES.get(ext, 'audio/mpeg') if job.get('mode') == 'audio' else 'video/mp4'
     title = re.sub(r'[^\w .-]', '', job.get('download_name') or job['title'])[:100].strip() or 'video'
     filename = f'{title}.{ext}'
     fallback = re.sub(r'[^A-Za-z0-9 ._-]', '', title).strip() or 'video'
@@ -33,6 +40,53 @@ def download_details(job, inline=False):
         f'filename="{fallback}.{ext}"; filename*=UTF-8\'\'{quote(filename)}'
     )
     return mimetype, filename, disposition
+
+
+def extract_chapters(info):
+    """Normalize yt-dlp video chapters into JSON-safe dicts."""
+    raw = info.get('chapters') if isinstance(info, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:200]:
+        if not isinstance(item, dict):
+            continue
+        start = item.get('start_time')
+        end = item.get('end_time')
+        if type(start) not in (int, float) or type(end) not in (int, float) or end <= start:
+            continue
+        title = str(item.get('title') or '').strip()[:120] or f'Bölüm {len(out) + 1}'
+        out.append({'title': title, 'start_time': round(float(start), 3), 'end_time': round(float(end), 3)})
+    return out
+
+
+def extract_subtitles(info):
+    """Collect available manual and automatic subtitle tracks."""
+    if not isinstance(info, dict):
+        return []
+    seen = {}
+    for is_auto, bucket in ((False, info.get('subtitles')), (True, info.get('automatic_captions'))):
+        if not isinstance(bucket, dict):
+            continue
+        for lang, tracks in bucket.items():
+            if not isinstance(lang, str) or not lang or lang == 'live_chat' or len(lang) > 16:
+                continue
+            if not re.fullmatch(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})?', lang):
+                continue
+            if lang in seen:
+                continue
+            name = lang
+            if isinstance(tracks, list):
+                for tr in tracks:
+                    if isinstance(tr, dict) and tr.get('name'):
+                        name = str(tr['name']).strip()[:60]
+                        break
+            seen[lang] = {'lang': lang, 'name': name, 'auto': is_auto}
+            if len(seen) >= 40:
+                break
+        if len(seen) >= 40:
+            break
+    return list(seen.values())
 
 
 def _short_edge(fmt):
@@ -140,16 +194,41 @@ def tiktok_video_format(quality, mirror='-0', *, raw_height=False):
     return '/'.join(parts)
 
 
-def output_options(directory, quality, mode, rate, platform=None, *, raw_height=False):
+def output_options(
+    directory, quality, mode, rate, platform=None, *, raw_height=False,
+    clip_start=None, clip_end=None, subtitle_lang=None, subtitle_mode='none',
+    sponsorblock=False, audio_format='mp3', loudnorm=False, embed_cover=False,
+):
     template = 'download:AKIS_PROGRESS {"format":%(info.format_id)j,"progress":{"downloaded_bytes":%(progress.downloaded_bytes|0)s,"total_bytes":%(progress.total_bytes|0)s,"total_bytes_estimate":%(progress.total_bytes_estimate|0)s,"speed":%(progress.speed|0)s}}'
     fragments, chunk = transfer_profile(platform)
     common = ['--newline', '--progress', '--progress-delta', '0.5', '--progress-template', template, '--no-colors', '--limit-rate', rate,
               '--concurrent-fragments', str(fragments), '--buffer-size', '64K']
     if platform != 'TikTok':
         common.extend(['--http-chunk-size', str(chunk) + 'M'])
+    if clip_start is not None and clip_end is not None:
+        common.extend(['--download-sections', f'*{float(clip_start):g}-{float(clip_end):g}'])
+    if sponsorblock and platform == 'YouTube':
+        common.extend(['--sponsorblock-remove', 'sponsor'])
     if mode == 'audio':
-        return common + ['-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', str(quality) + 'K',
-                         '--postprocessor-args', 'ExtractAudio+ffmpeg:-threads 1', '-o', str(directory / 'video.%(ext)s')]
+        fmt_name = audio_format if audio_format in AUDIO_FORMATS else 'mp3'
+        q_arg = '0' if (quality == 'lossless' or fmt_name == 'flac') else (str(quality) + 'K')
+        extra = []
+        ffmpeg_flags = ['-threads', '1']
+        if loudnorm:
+            ffmpeg_flags.extend(['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'])
+        ffmpeg_flags.extend(['-metadata', 'comment=Linkten'])
+        extra.extend(['--postprocessor-args', 'ExtractAudio+ffmpeg:' + ' '.join(ffmpeg_flags)])
+        if embed_cover and fmt_name != 'opus':
+            extra.append('--embed-thumbnail')
+            extra.extend(['--postprocessor-args', "ThumbnailsConvertor+ffmpeg:-vf crop='min(iw,ih)':'min(iw,ih)'"])
+            extra.extend(['--postprocessor-args', 'EmbedThumbnail+ffmpeg:-metadata comment=Linkten'])
+        if subtitle_mode in ('srt', 'vtt') and subtitle_lang:
+            extra.extend([
+                '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang,
+                '--sub-format', f'{subtitle_mode}/best', '--convert-subs', subtitle_mode,
+            ])
+        return common + ['-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', fmt_name, '--audio-quality', q_arg,
+                         *extra, '-o', str(directory / 'video.%(ext)s')]
     if platform == 'TikTok':
         fmt = tiktok_video_format(quality, raw_height=raw_height)
     elif quality == 'best':
@@ -162,6 +241,16 @@ def output_options(directory, quality, mode, rate, platform=None, *, raw_height=
         parts += [f'b{c}' for c in bounds]
         parts.append('b')
         fmt = '/'.join(parts)
-    return common + ['-f', fmt, '--merge-output-format', 'mp4', '--remux-video', 'mp4',
+    sub_args = []
+    if subtitle_mode in ('srt', 'vtt') and subtitle_lang:
+        sub_args.extend([
+            '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang,
+            '--sub-format', f'{subtitle_mode}/best', '--convert-subs', subtitle_mode,
+        ])
+    elif subtitle_mode == 'embed' and subtitle_lang:
+        sub_args.extend([
+            '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang, '--embed-subs',
+        ])
+    return common + ['-f', fmt, '--merge-output-format', 'mp4', '--remux-video', 'mp4', *sub_args,
                      '--postprocessor-args', 'Merger+ffmpeg:-threads 2', '-o', str(directory / 'video.%(ext)s')]
 

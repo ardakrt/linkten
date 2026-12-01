@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from flask import has_request_context, request
 
 DEFAULT_ORIGIN = os.environ.get('PUBLIC_ORIGIN', 'https://linkten.app').rstrip('/')
-STYLE_VERSION = '107'
+STYLE_VERSION = '108'
 THEME_VERSION = '37'
 SVG_VERSION = '1'
 PUBLIC_JS_VERSION = '2'
@@ -305,19 +305,22 @@ def render_not_found(
     base_href='/',
 ):
     """Return a branded Turkish 404 page matching Linkten aesthetics."""
-    safe_base = html.escape(base_href if str(base_href).endswith('/') else (str(base_href) + '/'))
+    prefix = str(base_href or '/').rstrip('/')
+    if prefix and not prefix.startswith('/'):
+        prefix = '/' + prefix
+    safe_prefix = html.escape(prefix)
+    root_link = html.escape((prefix + '/') if prefix else '/')
     return f"""<!doctype html>
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <base href="{safe_base}">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#08090b">
   <title>{html.escape(title)}</title>
-  <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v={SVG_VERSION}">
-  <script src="static/theme.js?v={THEME_VERSION}"></script>
-  <link rel="stylesheet" href="static/style.css?v={STYLE_VERSION}">
+  <link rel="icon" type="image/svg+xml" href="{safe_prefix}/static/linkten.svg?v={SVG_VERSION}">
+  <script src="{safe_prefix}/static/theme.js?v={THEME_VERSION}"></script>
+  <link rel="stylesheet" href="{safe_prefix}/static/style.css?v={STYLE_VERSION}">
 </head>
 <body class="public-profile-page">
   <div class="ambient" aria-hidden="true">
@@ -326,15 +329,15 @@ def render_not_found(
   </div>
   <a class="skip-link" href="#main">İçeriğe geç</a>
   <header>
-    <a class="brand" href="./" aria-label="Linkten ana sayfa">
-      <img src="static/linkten.svg?v={SVG_VERSION}" width="36" height="36" alt="">Linkten
+    <a class="brand" href="{root_link}" aria-label="Linkten ana sayfa">
+      <img src="{safe_prefix}/static/linkten.svg?v={SVG_VERSION}" width="36" height="36" alt="">Linkten
     </a>
     <div class="header-right">
       <button class="quiet theme-toggle" type="button" data-theme-toggle aria-label="Açık temaya geç" title="Açık temaya geç">
         <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
         <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
       </button>
-      <a class="quiet" href="./">Uygulamaya dön</a>
+      <a class="quiet" href="{root_link}">Uygulamaya dön</a>
     </div>
   </header>
   <main id="main" tabindex="-1" class="public-profile-main">
@@ -342,7 +345,7 @@ def render_not_found(
       <h1 id="missingTitle">{html.escape(heading)}</h1>
       <p class="hint">{html.escape(description)}</p>
       <div class="public-profile-actions">
-        <a class="button" href="./">Ana sayfaya dön</a>
+        <a class="button" href="{root_link}">Ana sayfaya dön</a>
       </div>
     </section>
   </main>
