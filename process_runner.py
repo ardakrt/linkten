@@ -318,7 +318,10 @@ def register_process_runner(ctx):
             proc = ctx.extractor_worker
         else:
             proc = ctx._acquire_secondary_extractor()
-        ephemeral = any(Path(str(arg)).name == '.cookies.txt' for arg in args)
+        ephemeral = any(
+            Path(str(arg)).name.startswith('.cookies') and Path(str(arg)).name.endswith('.txt')
+            for arg in args
+        )
         proc.stdin.write((json.dumps(dict(args=args[1:], log=str(logfile), ephemeral=ephemeral)) + '\n').encode())
         proc.stdin.flush()
         return proc
@@ -357,7 +360,10 @@ def register_process_runner(ctx):
         persistent = bool(ctx.YTDLP_WORKER_PYTHON) and args[0] == ctx.YTDLP
         primary_persistent = persistent and ctx.extractor_lock.acquire(blocking=False)
         poll_wait = 0.05 if cancel_check else 0.08
-        ephemeral_run = any(Path(str(arg)).name == '.cookies.txt' for arg in args)
+        ephemeral_run = any(
+            Path(str(arg)).name.startswith('.cookies') and Path(str(arg)).name.endswith('.txt')
+            for arg in args
+        )
         with logfile.open('wb') as out:
             should_retire = False
             proc = None

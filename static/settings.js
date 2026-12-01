@@ -595,12 +595,10 @@ function execCopySync(value) {
 async function copyInputText(input) {
   const value = input?.value || '';
   if (!value) return false;
-  const syncCopied = execCopySync(value);
-  let asyncCopied = false;
   if (navigator.clipboard?.writeText) {
-    try { await navigator.clipboard.writeText(value); asyncCopied = true; } catch {}
+    try { await navigator.clipboard.writeText(value); return true; } catch {}
   }
-  if (syncCopied || asyncCopied) return true;
+  if (execCopySync(value)) return true;
   setShortcutTokenVisible(true);
   try {
     input.focus({ preventScroll: true });

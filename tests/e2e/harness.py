@@ -885,6 +885,7 @@ def _serve_main(argv: list[str]) -> int:
     for tool_name in ('ffmpeg', 'ffprobe'):
         (tools_dir / tool_name).write_text('#!/bin/sh\n', encoding='utf-8')
 
+    os.environ.pop('AKIS_SKIP_WORKERS', None)
     os.environ['DATA_DIR'] = str(data_dir)
     os.environ['SESSION_SECRET'] = secrets.token_hex(32)
     os.environ['MEMBERS_ADMIN_KEY'] = args.admin_key

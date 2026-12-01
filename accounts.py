@@ -127,10 +127,13 @@ class Accounts:
                     id TEXT PRIMARY KEY,member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
                     job_id TEXT NOT NULL,bytes INTEGER NOT NULL,created REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS transfers_member ON transfer_events(member_id);
+                CREATE INDEX IF NOT EXISTS transfers_member_created ON transfer_events(member_id, created DESC);
                 CREATE TABLE IF NOT EXISTS traffic_checkpoint(source TEXT PRIMARY KEY,inode TEXT NOT NULL,offset INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS auth_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, started REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS auth_limits_started ON auth_limits(started);
                 CREATE TABLE IF NOT EXISTS membership_audit (id INTEGER PRIMARY KEY, member_id TEXT, action TEXT NOT NULL, created REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS membership_audit_member ON membership_audit(member_id);
+                CREATE INDEX IF NOT EXISTS membership_audit_created ON membership_audit(created);
                 CREATE TABLE IF NOT EXISTS email_codes (
                     id TEXT PRIMARY KEY, email TEXT NOT NULL, code_hash TEXT NOT NULL, purpose TEXT NOT NULL,
                     attempts INTEGER NOT NULL DEFAULT 0, expires REAL NOT NULL, created REAL NOT NULL, verified INTEGER NOT NULL DEFAULT 0);
@@ -302,18 +305,24 @@ class Accounts:
             approved = True
         hashed = generate_password_hash(validated_password, method='pbkdf2:sha256:1000000')
         member_id = secrets.token_hex(16)
+        now = time.time()
         try:
             with self.db() as db:
+                db.execute('BEGIN IMMEDIATE')
+                if ip:
+                    count = db.execute('SELECT COUNT(*) FROM members WHERE created_ip=?', (ip,)).fetchone()[0]
+                    if count >= 2:
+                        raise ValueError('Bu IP adresinden en fazla 2 hesap oluşturulabilir.')
                 db.execute('INSERT INTO members(id,email,password_hash,approved,video_access,created,created_ip,email_verified) VALUES (?,?,?,?,?,?,?,?)',
-                           (member_id, email, hashed, int(approved), int(approved), time.time(), ip, int(approved)))
-                db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id, 'create', time.time()))
+                           (member_id, email, hashed, int(approved), int(approved), now, ip, int(approved)))
+                db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id, 'create', now))
         except sqlite3.IntegrityError:
             raise ValueError('Bu e-posta ile zaten bir üyelik var. Giriş yap veya yöneticiye başvur.')
         return member_id
 
     @staticmethod
     def code_scope(purpose, member_id=None):
-        if purpose == 'change-email' and isinstance(member_id, str) and re.fullmatch(r'[a-f0-9]{32}', member_id):
+        if purpose in ('change-email', 'delete-account') and isinstance(member_id, str) and re.fullmatch(r'[a-f0-9]{32}', member_id):
             return purpose + ':' + member_id
         if purpose not in ('register', 'reset'):
             raise ValueError('Geçersiz doğrulama türü.')
@@ -348,6 +357,21 @@ class Accounts:
                        (code_id, email, code_hash, purpose, 0, expires, now, 0))
             db.execute('DELETE FROM email_codes WHERE email=? AND (expires < ? OR verified = 1)', (email, now))
             return code
+
+    def rollback_email_code(self, email, purpose, member_id=None):
+        """Remove the newest unverified email code if outbound SMTP delivery fails."""
+        try:
+            scoped = self.code_scope(purpose, member_id)
+            clean_email = email_address(email)
+        except ValueError:
+            return
+        with self.db() as db:
+            row = db.execute(
+                'SELECT id FROM email_codes WHERE email=? AND purpose=? AND verified=0 ORDER BY created DESC LIMIT 1',
+                (clean_email, scoped),
+            ).fetchone()
+            if row:
+                db.execute('DELETE FROM email_codes WHERE id=?', (row['id'],))
 
     def verify_email_code(self, email, code, purpose, consume=True, member_id=None):
         purpose = self.code_scope(purpose, member_id)
@@ -408,7 +432,7 @@ class Accounts:
         db.execute('DELETE FROM members WHERE id=?', (member_id,))
         if email:
             db.execute('DELETE FROM email_codes WHERE email=?', (email,))
-        db.execute('DELETE FROM email_codes WHERE purpose=?', ('change-email:' + member_id,))
+        db.execute('DELETE FROM email_codes WHERE purpose IN (?,?)', ('change-email:' + member_id, 'delete-account:' + member_id))
         db.execute('DELETE FROM membership_audit WHERE member_id=?', (member_id,))
         for operation, identity in (
             ('job-budget', 'member:' + member_id),
@@ -424,15 +448,41 @@ class Accounts:
         ):
             db.execute('DELETE FROM auth_limits WHERE key=?', (self.digest(operation + ':' + identity),))
 
-    def delete_self(self, member_id, password):
-        """Delete an account after re-checking the current password."""
-        if not isinstance(password, str) or len(password) > 128:
-            raise ValueError('Şifre doğrulanamadı.')
+    def has_oauth(self, member_id):
+        with self.db() as db:
+            row = db.execute('SELECT 1 FROM oauth_identities WHERE member_id=? LIMIT 1', (member_id,)).fetchone()
+        return row is not None
+
+    def verify_oauth_member(self, member_id, provider, subject):
+        """Return True when the given OAuth identity belongs to member_id."""
+        if not member_id or not isinstance(subject, str) or not subject:
+            return False
+        with self.db() as db:
+            row = db.execute(
+                'SELECT member_id FROM oauth_identities WHERE provider=? AND subject=?',
+                (provider, subject),
+            ).fetchone()
+        return bool(row and row['member_id'] == member_id)
+
+    def delete_self(self, member_id, password=None, *, code=None, oauth_verified=False):
+        """Delete an account after verifying password, fresh Google login, or email code for OAuth accounts."""
         with self.db() as db:
             row = db.execute('SELECT id,email,password_hash FROM members WHERE id=?', (member_id,)).fetchone()
-        valid = check_password_hash(row['password_hash'] if row else self.dummy, password)
-        if not row or not valid:
-            raise ValueError('Şifren yanlış. Hesabı silmek için mevcut şifreni gir.')
+            has_oauth = db.execute('SELECT 1 FROM oauth_identities WHERE member_id=? LIMIT 1', (member_id,)).fetchone() is not None
+        if not row:
+            raise ValueError('Hesap bulunamadı.')
+        if oauth_verified:
+            if not has_oauth:
+                raise ValueError('Bu hesap Google ile bağlı değil.')
+        elif code is not None and str(code).strip():
+            self.verify_email_code(row['email'], code, 'delete-account', consume=True, member_id=member_id)
+        else:
+            if not isinstance(password, str) or not password or len(password) > 128:
+                msg = 'Hesabı silmek için şifreni gir veya e-posta doğrulama kodu kullan.' if has_oauth else 'Şifre doğrulanamadı.'
+                raise ValueError(msg)
+            valid = check_password_hash(row['password_hash'], password)
+            if not valid:
+                raise ValueError('Şifren yanlış. Hesabı silmek için mevcut şifreni gir.')
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             current = db.execute('SELECT email,password_hash FROM members WHERE id=?', (member_id,)).fetchone()
@@ -443,11 +493,13 @@ class Accounts:
         return email
 
     def maintenance(self):
-        """Drop short-lived security rows and audit records older than one year."""
+        """Drop short-lived security rows, expired sessions, stale queues, and old audit records."""
         now = time.time()
         with self.db() as db:
+            db.execute('DELETE FROM browser_sessions WHERE expires IS NOT NULL AND expires < ?', (now,))
             db.execute('DELETE FROM auth_limits WHERE started < ?', (now - 2 * 86400,))
             db.execute('DELETE FROM email_codes WHERE expires < ? OR created < ?', (now - 86400, now - 7 * 86400))
+            db.execute("UPDATE job_metrics SET status='cancelled', error='expired_queue' WHERE status='queued' AND created < ?", (now - 7200,))
             db.execute('DELETE FROM membership_audit WHERE created < ?', (now - 365 * 86400,))
             db.execute('DELETE FROM subscription_events WHERE created < ?', (now - 365 * 86400,))
 
@@ -638,6 +690,8 @@ class Accounts:
         email = email_address(email)
         if not isinstance(subject, str) or not subject or len(subject) > 255:
             raise ValueError('Geçersiz Google kullanıcı kimliği.')
+        # Pre-compute random placeholder password hash outside the SQLite BEGIN IMMEDIATE write lock.
+        fallback_hash = generate_password_hash(secrets.token_urlsafe(32), method='pbkdf2:sha256:1000000')
         now = time.time()
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -656,10 +710,9 @@ class Accounts:
                     if count >= 2:
                         raise ValueError('Bu IP adresinden en fazla 2 hesap oluşturulabilir.')
                 member_id = secrets.token_hex(16)
-                hashed = generate_password_hash(secrets.token_urlsafe(32), method='pbkdf2:sha256:1000000')
                 name = (display_name or '').strip()[:80]
                 db.execute('INSERT INTO members(id,email,password_hash,approved,video_access,created,created_ip,display_name,email_verified) VALUES (?,?,?,?,?,?,?,?,?)',
-                           (member_id, email, hashed, 1, 1, now, ip, name, 1))
+                           (member_id, email, fallback_hash, 1, 1, now, ip, name, 1))
                 db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id, 'create_oauth', now))
                 row = db.execute('SELECT * FROM members WHERE id=?', (member_id,)).fetchone()
             if not row['approved']:
@@ -673,10 +726,9 @@ class Accounts:
                 db.execute('DELETE FROM browser_sessions WHERE member_id=?', (row['id'],))
                 db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (row['id'],))
                 if not row['email_verified']:
-                    hashed = generate_password_hash(secrets.token_urlsafe(32), method='pbkdf2:sha256:1000000')
-                    db.execute('UPDATE members SET password_hash=?,email_verified=1 WHERE id=?', (hashed,row['id']))
+                    db.execute('UPDATE members SET password_hash=?,email_verified=1 WHERE id=?', (fallback_hash, row['id']))
                 db.execute('INSERT INTO oauth_identities(provider,subject,member_id) VALUES (?,?,?)',
-                           ('google',subject,row['id']))
+                           ('google', subject, row['id']))
             token = secrets.token_urlsafe(32)
             current = db.execute('SELECT approved,video_access FROM members WHERE id=?', (row['id'],)).fetchone()
             if not current or not current['approved'] or not current['video_access']:

@@ -91,7 +91,7 @@ def _shell(title, lead, summary_cards, sections, footer_note):
 <meta name="twitter:description" content="{og_desc}">
 <meta name="twitter:image" content="{og_image}">
 <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
-<script src="static/theme.js?v=36"></script>
+<script src="static/theme.js?v=37"></script>
 <link rel="stylesheet" href="static/style.css?v=107">
 <script src="static/legal.js?v=2" defer></script>
 </head>
@@ -225,7 +225,8 @@ def _privacy_content():
 <ul>
 <li><strong>Google:</strong> Google ile giriş doğrulaması ve Google Drive’daki şifreli veritabanı yedekleri.</li>
 <li><strong>Resend:</strong> doğrulama, güvenlik ve kullanıcı talebine bağlı abonelik durum e-postalarının gönderimi (pazarlama veya reklam e-postası gönderilmez).</li>
-<li><strong>Oracle Cloud:</strong> uygulama sunucusu, geçici medya işleme ve depolama altyapısı.</li>
+<li><strong>Oracle Cloud &amp; Amazon Web Services (AWS):</strong> uygulama sunucusu, geçici medya işleme ve depolama altyapısı.</li>
+<li><strong>Cloudflare:</strong> alan adı yönlendirmesi, DDoS koruması ve bağlantı kararlılığı için ağ/WARP katmanı.</li>
 </ul>
 <p>Bu sağlayıcıların sunucuları Türkiye dışında bulunabilir. Yurt dışına aktarım, hizmetin doğası gereği ve uygulanabilir veri koruma kurallarına uygun güvencelerle yapılır. Yetkili kamu kurumlarına yalnızca hukuka uygun talep hâlinde bilgi verilir.</p>""",
         ),

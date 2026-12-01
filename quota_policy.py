@@ -95,7 +95,10 @@ def register_quota_policy(ctx):
         return total
 
     def guest_network():
-        address = ipaddress.ip_address(request.remote_addr or '127.0.0.1')
+        try:
+            address = ipaddress.ip_address((request.remote_addr or '127.0.0.1').strip())
+        except ValueError:
+            address = ipaddress.ip_address('127.0.0.1')
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
             address = address.ipv4_mapped
         network = str(ipaddress.ip_network(str(address) + '/64', strict=False)) if address.version == 6 else str(address)

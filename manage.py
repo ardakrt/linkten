@@ -10,7 +10,8 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from accounts import Accounts, email_address, password_value
+from accounts import Accounts, email_address
+import avatar_media, password_value
 
 
 def load_env(path):
@@ -138,6 +139,7 @@ def main(argv=None):
                     print('İptal edildi.', file=sys.stderr)
                     return 1
             accounts.manage(member_id, 'delete')
+            avatar_media.delete_avatar(data_dir, member_id)
             print('Üyelik ve bağlı veriler silindi. Çalışan işler en geç bir dakika içinde temizlenir.')
             return 0
 

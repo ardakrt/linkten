@@ -280,7 +280,11 @@ function createTray() {
       },
       {
         label: 'İndirilenler Klasörünü Aç',
-        click: () => shell.openPath(app.getPath('downloads'))
+        click: () => {
+          const targetDir = getDownloadDir(app.getPath('downloads'));
+          fs.mkdirSync(targetDir, { recursive: true });
+          shell.openPath(targetDir);
+        }
       },
       {
         label: 'Güncellemeleri Denetle',
@@ -313,6 +317,7 @@ function createTray() {
 }
 
 function createWindow() {
+  const usesCustomTitleBar = process.platform === 'win32' || process.platform === 'darwin';
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 840,
@@ -325,12 +330,16 @@ function createWindow() {
       'assets',
       process.platform === 'win32' ? 'icon.ico' : 'icon.png'
     ),
-    titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: '#08090b',
-      symbolColor: '#f6f6f7',
-      height: 36
-    },
+    ...(usesCustomTitleBar
+      ? {
+          titleBarStyle: 'hidden',
+          titleBarOverlay: {
+            color: '#08090b',
+            symbolColor: '#f6f6f7',
+            height: 36
+          }
+        }
+      : {}),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -363,8 +372,9 @@ function createWindow() {
   });
 
   mainWindow.webContents.on('did-finish-load', () => {
-    mainWindow.webContents
-      .insertCSS(`
+    const dragBarCss =
+      process.platform === 'win32' || process.platform === 'darwin'
+        ? `
         body::before {
           content: "";
           position: fixed;
@@ -380,12 +390,23 @@ function createWindow() {
         }
         body {
           padding-top: 20px !important;
-        }
+        }`
+        : '';
+    mainWindow.webContents
+      .insertCSS(`
+        ${dragBarCss}
         .install-area {
           display: none !important;
         }
       `)
       .catch(() => {});
+  });
+
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
+    if (String(validatedURL || '').startsWith('data:')) return;
+    const offlineHtml = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Bağlantı Yok · Linkten</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#08090b;color:#f6f6f7;font-family:-apple-system,Segoe UI,sans-serif;padding:24px}.card{max-width:420px;padding:28px;border-radius:20px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);text-align:center}h1{margin:0 0 10px;font-size:20px}p{margin:0 0 18px;color:#a9abb3;font-size:13.5px;line-height:1.55}button{border:0;border-radius:10px;padding:10px 18px;background:#f6f6f7;color:#08090b;font-weight:600;cursor:pointer}</style></head><body><div class="card"><h1>Linkten’e ulaşılamıyor</h1><p>İnternet bağlantını kontrol et veya sunucu geçici olarak kapalıysa birkaç saniye sonra tekrar dene.</p><button onclick="location.href='${APP_URL}'">Tekrar dene</button></div></body></html>`;
+    mainWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offlineHtml));
   });
 
   mainWindow.loadURL(APP_URL);

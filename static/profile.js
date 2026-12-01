@@ -41,8 +41,10 @@ $('logout')?.addEventListener('click', async () => {
   }
 });
 
+if (typeof AkisCommon.bindPwaShell === 'function') AkisCommon.bindPwaShell();
+
 function formatBytes(bytes) {
-  if (typeof AkisCommon.formatBytes === 'function') return AkisCommon.formatBytes(bytes);
+  if (typeof AkisCommon.formatBytes === 'function') return AkisCommon.formatBytes(bytes, { fallback: '0 B' });
   if (!bytes || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let value = Number(bytes), idx = 0;
@@ -77,6 +79,13 @@ function renderDailyChart(daily) {
   if (peakPill) peakPill.textContent = maxCount ? 'Zirve: ' + maxCount + ' / gün' : 'Son 14 gün boş';
   if (startLabel && items.length) startLabel.textContent = items[0].label;
 
+  host.setAttribute('role', 'img');
+  host.setAttribute(
+    'aria-label',
+    maxCount
+      ? `Son 14 günlük indirme aktivitesi, en yüksek gün ${maxCount} indirme`
+      : 'Son 14 günde indirme aktivitesi yok'
+  );
   for (const d of items) {
     const col = document.createElement('div');
     col.className = 'activity-bar-col' + (maxCount > 0 && d.count === maxCount ? ' is-peak' : '');
@@ -86,6 +95,7 @@ function renderDailyChart(daily) {
     bar.style.height = pct + '%';
     if (!d.count) bar.classList.add('is-zero');
     col.title = d.label + ': ' + d.count + ' indirme';
+    col.setAttribute('aria-hidden', 'true');
     col.append(bar);
     host.append(col);
   }
@@ -120,6 +130,8 @@ function renderPlatformAndFormat(stats) {
   if (mixHost) {
     mixHost.replaceChildren();
     mixHost.className = total ? 'mix-bar' : 'mix-bar is-empty';
+    mixHost.setAttribute('role', 'img');
+    mixHost.setAttribute('aria-label', total ? `Format dağılımı: Video %${vPct}, Ses %${aPct}, Görsel %${iPct}` : 'Format dağılımı boş');
     for (const [cls, pct] of [['mix-video', vPct], ['mix-audio', aPct], ['mix-image', iPct]]) {
       if (!pct) continue;
       const seg = document.createElement('span');

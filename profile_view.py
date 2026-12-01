@@ -7,7 +7,7 @@ from flask import has_request_context, request
 
 DEFAULT_ORIGIN = os.environ.get('PUBLIC_ORIGIN', 'https://linkten.app').rstrip('/')
 STYLE_VERSION = '107'
-THEME_VERSION = '36'
+THEME_VERSION = '37'
 SVG_VERSION = '1'
 PUBLIC_JS_VERSION = '2'
 
@@ -43,8 +43,8 @@ def _format_bytes(size):
 
 
 def _initial_letter(display_name, username):
-    source = (display_name or username or 'A').strip()
-    return source[0].upper() if source else 'A'
+    source = (display_name or username or 'L').strip()
+    return source[0].upper() if source else 'L'
 
 
 def _bio_html(bio):
@@ -302,12 +302,15 @@ def render_not_found(
     title='Profil bulunamadı · Linkten',
     heading='Profil gizli veya bulunamadı',
     description='Bu kullanıcı adı henüz alınmamış olabilir ya da hesap sahibi profilini yalnızca kendisine açık tutuyor.',
+    base_href='/',
 ):
     """Return a branded Turkish 404 page matching Linkten aesthetics."""
+    safe_base = html.escape(base_href if str(base_href).endswith('/') else (str(base_href) + '/'))
     return f"""<!doctype html>
 <html lang="tr">
 <head>
   <meta charset="utf-8">
+  <base href="{safe_base}">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#08090b">

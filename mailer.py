@@ -26,7 +26,7 @@ def smtp_config():
         'port': int(os.environ.get('SMTP_PORT', '587').strip() or 587),
         'user': os.environ.get('SMTP_USER', '').strip(),
         'password': os.environ.get('SMTP_PASSWORD', '').strip(),
-        'from_addr': os.environ.get('SMTP_FROM', '').strip() or 'Linkten <noreply@ardakaratas.com.tr>',
+        'from_addr': os.environ.get('SMTP_FROM', '').strip() or 'Linkten <noreply@linkten.app>',
         'secure': os.environ.get('SMTP_SECURE', 'tls').strip().lower(),
     }
 

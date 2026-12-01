@@ -124,7 +124,7 @@ function ensureUpdateToast() {
   card.id = 'toastCard';
   card.hidden = true;
   card.innerHTML = `
-    <div class="head"><span id="toastTitle">Akış Güncelleme</span></div>
+    <div class="head"><span id="toastTitle">Linkten Güncelleme</span></div>
     <div class="sub" id="toastSub"></div>
     <div class="bar" id="toastBar" hidden><div class="fill" id="toastFill"></div></div>
     <div class="actions" id="toastActions" hidden>
@@ -159,10 +159,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const aboutClient = document.getElementById('aboutClient');
   if (aboutClient) {
-    aboutClient.textContent = 'Masaüstü Uygulaması (Windows)';
+    const platNames = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
+    aboutClient.textContent = 'Masaüstü Uygulaması';
     ipcRenderer
       .invoke('akis:get-app-info')
       .then((info) => {
+        const osLabel = platNames[info?.platform] || 'Masaüstü';
+        aboutClient.textContent = `Masaüstü Uygulaması (${osLabel})`;
         const ver = `v${info?.version || '1.0.0'}`;
         const vEl = document.getElementById('aboutVersion');
         const bEl = document.getElementById('aboutVersionBadge');
@@ -235,7 +238,7 @@ ipcRenderer.on('akis:update-status', (_event, payload) => {
     if (aboutNotice) aboutNotice.textContent = `Yeni sürüm hazır (v${payload.version}).`;
   } else if (payload.state === 'up-to-date' && payload.manual) {
     card.hidden = false;
-    title.textContent = 'Akış güncel ✓';
+    title.textContent = 'Linkten güncel ✓';
     sub.textContent = `Mevcut sürüm: v${payload.version || '1.0.0'}`;
     bar.hidden = true;
     actions.hidden = true;

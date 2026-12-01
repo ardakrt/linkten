@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
-  <script src="static/theme.js?v=36"></script>
+  <script src="static/theme.js?v=37"></script>
   <link rel="stylesheet" href="static/style.css?v=107">
   <script src="static/common.js?v=11" defer></script>
   <script src="static/download-options.js?v=51" defer></script>
@@ -34,13 +34,13 @@
       </button>
       <div class="account-controls">
         <button id="accountMenuToggle" class="quiet account-toggle account-trigger" type="button" aria-expanded="false" aria-controls="accountNav" aria-label="Hesap menüsü" title="Hesap menüsü">
-          <span class="account-trigger-avatar" data-avatar-slot="nav">A</span>
+          <span class="account-trigger-avatar" data-avatar-slot="nav">L</span>
           <span class="account-trigger-name" data-account-name>Hesabın</span>
           <svg class="account-chevron" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
         </button>
         <div id="accountNav" class="account-dropdown glass" role="region" aria-label="Hesap menüsü" hidden>
           <div class="account-dropdown-head">
-            <span class="account-dropdown-avatar" data-avatar-slot="menu">A</span>
+            <span class="account-dropdown-avatar" data-avatar-slot="menu">L</span>
             <div class="account-dropdown-copy">
               <div class="account-name-row">
                 <strong data-account-name>Hesabın</strong>
@@ -86,7 +86,7 @@
           <h1 id="sessionsTitle" tabindex="-1">Ayarlar</h1>
         </div>
         <div class="profile-pill">
-          <span id="profileInitial" class="profile-initial" data-avatar-slot="pill" aria-hidden="true">A</span>
+          <span id="profileInitial" class="profile-initial" data-avatar-slot="pill" aria-hidden="true">L</span>
           <div class="profile-pill-copy">
             <strong id="profileHeading">Profilin</strong>
             <span id="profileEmailSummary" class="hint"></span>
@@ -224,7 +224,7 @@
 
                 <div class="avatar-editor">
                   <button id="avatarTrigger" type="button" class="avatar-preview-btn" aria-label="Profil fotoğrafı yükle veya değiştir" disabled>
-                    <span id="profileAvatarSlot" class="avatar-frame" data-avatar-slot="lg">A</span>
+                    <span id="profileAvatarSlot" class="avatar-frame" data-avatar-slot="lg">L</span>
                     <span class="avatar-edit-badge" aria-hidden="true">
                       <svg viewBox="0 0 24 24" width="14" height="14"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/></svg>
                     </span>
@@ -640,6 +640,20 @@
                   </ol>
                 </details>
               </section>
+
+              <section id="desktopCard" class="settings-card glass" aria-labelledby="desktopAppLabel">
+                <div class="settings-card-head">
+                  <h3 id="desktopAppLabel">Masaüstü Uygulaması (Windows &amp; Linux)</h3>
+                  <p class="hint">Sistem tepsisinden tek tıkla indirme, pano izleme ve yerel yt-dlp yedek indirme desteği.</p>
+                </div>
+                <div class="desktop-install">
+                  <div class="shortcut-meta">
+                    <strong>Linkten Masaüstü</strong>
+                    <p class="hint">GitHub Releases üzerinden en güncel Windows ve Linux paketlerini indirebilirsin.</p>
+                  </div>
+                  <a class="button" href="https://github.com/ardakrt/video-downloader/releases/latest" target="_blank" rel="noopener">Masaüstü sürümünü aç</a>
+                </div>
+              </section>
             </div>
 
             <!-- TAB 5: HAKKINDA -->
@@ -671,7 +685,7 @@
                       <svg viewBox="0 0 24 24" width="18" height="18"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg>
                     </span>
                     <h4>Video, ses ve fotoğraf</h4>
-                    <p class="hint">YouTube, X, Instagram, TikTok ve Facebook içeriklerini yüksek kalitede kaydet.</p>
+                    <p class="hint">YouTube, YouTube Music, Spotify, X, Instagram, TikTok, Facebook ve desteklenen platformlardan yüksek kalitede kaydet.</p>
                   </div>
                   <div class="about-highlight">
                     <span class="about-highlight-icon" aria-hidden="true">

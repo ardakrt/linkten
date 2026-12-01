@@ -3,6 +3,7 @@ from io import BytesIO
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -132,7 +133,7 @@ def save_avatar(data_dir, member_id, raw, ffmpeg_dir=''):
     webp = process_avatar(raw, ffmpeg_dir=ffmpeg_dir)
     dst = avatar_path(data_dir, member_id)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_name(f'.{dst.name}.{os.getpid()}.tmp')
+    tmp = dst.with_name(f'.{dst.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp')
     try:
         tmp.write_bytes(webp)
         if os.name != 'nt':

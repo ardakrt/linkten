@@ -20,15 +20,15 @@ STATE = STATE_DIR / 'health-state.json'
 BACKUP_STATUS = STATE_DIR / 'backup-status.json'
 SERVICE = 'video-downloader'
 LOCAL_URL = 'http://127.0.0.1:8188/indir/api/session'
-PUBLIC_URL = os.environ.get('AKIS_PUBLIC_URL', 'https://video.ardakaratas.com.tr/indir/api/session')
-CERT_HOST = os.environ.get('AKIS_CERT_HOST', 'video.ardakaratas.com.tr')
+PUBLIC_URL = os.environ.get('AKIS_PUBLIC_URL', 'https://linkten.app/api/session')
+CERT_HOST = os.environ.get('AKIS_CERT_HOST', 'linkten.app')
 MIN_FREE_BYTES = 3 * 1024 ** 3
 MAX_BACKUP_AGE_HOURS = 26
 CERT_MIN_DAYS = 14
 THROTTLE_SECONDS = int(os.environ.get('HEALTH_ALERT_THROTTLE_SECONDS', '21600'))
 PING_URL = os.environ.get('HEALTHCHECK_PING_URL', '').strip()
 TELEGRAM_ENV = Path(os.environ.get('TELEGRAM_ENV', '/etc/jellypanel/telegram-alerts.env'))
-TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '1412120896').strip()
+TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '').strip()
 
 
 def utc_now():

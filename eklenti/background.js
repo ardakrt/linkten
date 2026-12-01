@@ -21,6 +21,45 @@ const PLATFORM_HOSTS = {
 
 const trackedJobs = new Map();
 
+async function saveTrackedJobs() {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session) {
+      await chrome.storage.session.set({
+        akisTrackedJobs: Object.fromEntries(trackedJobs.entries())
+      });
+    }
+  } catch {
+    // Ignore storage.session unavailability in unit mocks
+  }
+}
+
+async function restoreTrackedJobs() {
+  try {
+    const res = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session)
+      ? await chrome.storage.session.get(['akisTrackedJobs'])
+      : null;
+    const saved = res && res.akisTrackedJobs;
+    if (saved && typeof saved === 'object') {
+      for (const [id, entry] of Object.entries(saved)) {
+        if (!trackedJobs.has(id) && entry && typeof entry === 'object') {
+          trackedJobs.set(id, entry);
+          pollTrackedJob(id);
+        }
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+if (typeof chrome !== 'undefined' && chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm?.name === 'akis-tracked-jobs') {
+      restoreTrackedJobs();
+    }
+  });
+}
+
 function normalizeVideoUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
   try {
@@ -217,12 +256,13 @@ async function setGlobalBadge(text, color = '#262830') {
   }
 }
 
-async function triggerFileDownload(jobId) {
+async function triggerFileDownload(jobId, kind = 'file') {
   const token = await getSessionToken();
   if (token) {
     await syncBrowserCookie(token, true);
   }
-  const fileUrl = `${API_BASE}jobs/${jobId}/file`;
+  const suffix = kind === 'archive' ? 'archive' : 'file';
+  const fileUrl = `${API_BASE}jobs/${jobId}/${suffix}`;
   await chrome.downloads.download({
     url: fileUrl,
     saveAs: false
@@ -344,10 +384,11 @@ async function pollTrackedJob(jobId) {
     const job = await apiRequest(`jobs/${jobId}`);
     if (job.status === 'complete') {
       trackedJobs.delete(jobId);
+      saveTrackedJobs();
       await setGlobalBadge('✓', '#1f2421');
       notifyTab(entry.tabId, { type: 'AKIS_JOB_UPDATE', jobId, status: 'complete', title: job.title });
       if (entry.autoDownload) {
-        await triggerFileDownload(jobId);
+        await triggerFileDownload(jobId, job.media_type === 'image' ? 'archive' : 'file');
       }
       setTimeout(() => {
         if (trackedJobs.size === 0) setGlobalBadge('');
@@ -393,7 +434,7 @@ async function pollTrackedJob(jobId) {
       trackedJobs.delete(jobId);
       await setGlobalBadge('!', '#382024');
       const errMsg = RECOVERABLE_CODES.has(job.error_code)
-        ? `${job.error || 'Platform engelledi.'} Çerezle denemek için Akış eklentisini aç.`
+        ? `${job.error || 'Platform engelledi.'} Çerezle denemek için Linkten eklentisini aç.`
         : job.error || 'İşlem iptal edildi.';
       notifyTab(entry.tabId, {
         type: 'AKIS_JOB_UPDATE',
@@ -487,24 +528,24 @@ async function setupContextMenus() {
     ];
     await createContextMenu({
       id: 'akis-quick-mp4',
-      title: 'Akış ile MP4 İndir (Kaynak Kalitesi)',
+      title: 'Linkten ile MP4 İndir (Kaynak Kalitesi)',
       contexts: ['page', 'link', 'video'],
       documentUrlPatterns: patterns
     });
     await createContextMenu({
       id: 'akis-quick-mp3',
-      title: 'Akış ile MP3 İndir (320 kbps)',
+      title: 'Linkten ile MP3 İndir (320 kbps)',
       contexts: ['page', 'link', 'video'],
       documentUrlPatterns: patterns
     });
     await createContextMenu({
       id: 'akis-open-panel',
-      title: 'Akış Panelinde Aç',
+      title: 'Linkten Panelinde Aç',
       contexts: ['page', 'link'],
       documentUrlPatterns: patterns
     });
   } catch (err) {
-    console.error('Akış menüleri oluşturulamadı:', err.message);
+    console.error('Linkten menüleri oluşturulamadı:', err.message);
   } finally {
     contextMenuSetupRunning = false;
   }
@@ -587,6 +628,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         tabId: msg.tabId || (sender.tab ? sender.tab.id : null),
         autoDownload: msg.autoDownload !== false
       });
+      saveTrackedJobs();
+      try { chrome.alarms?.create?.('akis-tracked-jobs', { delayInMinutes: 0.5 }); } catch {}
       pollTrackedJob(msg.jobId);
       sendResponse({ ok: true });
       return;
@@ -602,7 +645,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
     if (msg.type === 'AKIS_DOWNLOAD_FILE') {
-      await triggerFileDownload(msg.jobId);
+      await triggerFileDownload(msg.jobId, msg.kind === 'archive' ? 'archive' : 'file');
       sendResponse({ ok: true });
       return;
     }

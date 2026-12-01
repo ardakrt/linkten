@@ -712,6 +712,8 @@ def register_media_pipeline(ctx):
     def _complete_reused_download(job, job_id, directory, cached_output):
         ctx.cancel_prewarm(job_id)
         ctx.check_job_access(job)
+        if cached_output.get('_oci_source_job_id') and getattr(ctx.oci_downloads, 'register_ref', None):
+            ctx.oci_downloads.register_ref(job_id, cached_output['_oci_source_job_id'])
         if not cached_output.get('_oci_ready'):
             _upload_download(job, directory / ('video.' + extension(job)), cached_output['_expires_at'])
         if (directory / ('video.' + extension(job))).is_file():
@@ -1176,6 +1178,7 @@ def register_media_pipeline(ctx):
             except ctx.Cancelled:
                 ctx.cancel_prewarm(job_id)
                 ctx.clear_ephemeral_cookies(job_id)
+                shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
                 with ctx.lock:
                     if job_id in ctx.jobs:
                         if ctx.jobs[job_id].get('dismiss_requested'):
@@ -1185,15 +1188,14 @@ def register_media_pipeline(ctx):
                         else:
                             ctx.jobs[job_id].update(status='cancelled', updated=time.time())
                             ctx.accounts.finish_job(job_id, 'cancelled', ctx.jobs[job_id])
-                shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
             except Exception as error:
                 ctx.app.logger.warning('Job %s failed: %s', job_id, type(error).__name__)
                 ctx.clear_ephemeral_cookies(job_id)
+                shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
                 with ctx.lock:
                     if job_id in ctx.jobs:
                         ctx.jobs[job_id].update(_job_error_fields(error))
                         ctx.accounts.finish_job(job_id, 'error', ctx.jobs[job_id])
-                shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
             finally:
                 purge_dir = False
                 with ctx.lock:
@@ -1252,8 +1254,10 @@ def register_media_pipeline(ctx):
                         shutil.rmtree(path, ignore_errors=True)
                 elif (
                     path.is_file()
-                    and path.name.startswith('akis-queue-')
-                    and path.name.endswith('.zip')
+                    and (
+                        (path.name.startswith('akis-queue-') and path.name.endswith('.zip'))
+                        or path.name.startswith('akis-oci-part-')
+                    )
                     and now - path.stat().st_mtime > 900
                 ):
                     path.unlink(missing_ok=True)

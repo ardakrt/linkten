@@ -2,6 +2,8 @@
 import contextlib
 import os
 from pathlib import Path
+import secrets
+import threading
 
 MAX_EPHEMERAL_COOKIE_BYTES = 48 * 1024
 
@@ -50,22 +52,25 @@ def store_ephemeral_cookies(store, lock, job_id, cookie_text):
 
 
 def clear_ephemeral_cookies(store, lock, data_dir, job_id):
-    """Immediately drop in-memory ephemeral cookies and any temp cookie jar file for job_id."""
+    """Immediately drop in-memory ephemeral cookies and any temp cookie jar files for job_id."""
     with lock:
         store.pop(job_id, None)
-    (Path(data_dir) / job_id / '.cookies.txt').unlink(missing_ok=True)
+    job_dir = Path(data_dir) / job_id
+    if job_dir.is_dir():
+        for cookie_file in job_dir.glob('.cookies*.txt'):
+            cookie_file.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager
 def with_ephemeral_cookie_file(store, lock, job_id, directory):
-    """Materialize ephemeral cookies to a 0600 temp file only for the active child call."""
+    """Materialize ephemeral cookies to a unique 0600 temp file only for the active child call."""
     with lock:
         cookie_text = store.get(job_id)
     if not cookie_text:
         yield None
         return
-    cookie_path = Path(directory) / '.cookies.txt'
-    fd = os.open(cookie_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    cookie_path = Path(directory) / f'.cookies-{threading.get_ident()}-{secrets.token_hex(4)}.txt'
+    fd = os.open(cookie_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
             handle.write(cookie_text)

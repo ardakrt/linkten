@@ -6,7 +6,7 @@ from pathlib import Path
 
 LOG=Path('/var/log/nginx/akis-downloads.bytes')
 DB=Path('/var/lib/video-downloader/members.sqlite3')
-PATTERN=re.compile(rb'^(\d+(?:\.\d+)?) (200|206) (\d+) GET /indir/api/jobs/([a-f0-9]{32})/file(?:\?[^\s]*)?\s*$')
+PATTERN=re.compile(rb'^(\d+(?:\.\d+)?) (200|206|302) (\d+) GET (?:/indir)?/api/(?:shortcut/)?jobs/([a-f0-9]{32})/(?:file|archive)(?:\?[^\s]*)?\s*$')
 
 def consume(log=LOG,database=DB):
     if not log.exists():return

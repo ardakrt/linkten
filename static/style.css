@@ -293,8 +293,8 @@ main:has(>#login:not([hidden])){display:flex;flex-direction:column;justify-conte
 /* Left editorial column */
 .auth-editorial{display:grid;gap:28px;align-self:center}
 .auth-editorial-head{display:grid;gap:14px}
-.auth-editorial h2{font-size:clamp(42px,4.5vw,58px);font-weight:620;letter-spacing:-.038em;line-height:1.05;text-wrap:balance;overflow-wrap:anywhere}
-.auth-editorial h2>span{color:#8c909c}
+.auth-editorial h2,.auth-editorial-title{margin:0;font-size:clamp(42px,4.5vw,58px);font-weight:620;letter-spacing:-.038em;line-height:1.05;text-wrap:balance;overflow-wrap:anywhere}
+.auth-editorial h2>span,.auth-editorial-title>span{color:#8c909c}
 .auth-editorial-lead{font-size:15px;line-height:1.62;color:var(--muted);max-width:44ch;margin:0;text-wrap:pretty}
 
 /* NumberFlow-inspired interactive quota instrument */
@@ -690,8 +690,8 @@ button.google-auth-btn .google-auth-icon{width:18px;height:18px;flex:none;displa
 
 /* Shortcuts, extensions, account data & danger row */
 .shortcut-card:has(.shortcut-select.is-open){z-index:25}
-.shortcut-install{display:flex;align-items:center;flex-shrink:0;min-width:0}
-.shortcut-install .button{gap:10px;min-height:42px;padding:9px 18px;border-radius:11px;font-size:13px;white-space:nowrap}
+.shortcut-install,.desktop-install{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;flex-shrink:0;min-width:0}
+.shortcut-install .button,.desktop-install .button{gap:10px;min-height:42px;padding:9px 18px;border-radius:11px;font-size:13px;white-space:nowrap}
 .shortcut-key-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0;min-width:0}
 .shortcut-key-actions .quiet{min-height:42px;padding:9px 16px;border-radius:11px;font-size:13px}
 .shortcut-secret-box{padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:rgba(0,0,0,.18);max-width:none;min-width:0}
@@ -972,7 +972,7 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
 :root[data-theme=light] .progress-fill{background:var(--ink)}
 :root[data-theme=light] #message,:root[data-theme=light] .offline-notice{background:#e8e9ee;color:var(--ink);border-color:var(--line)}
 @media(hover:hover){:root[data-theme=light] #message .message-action:hover{background:rgba(25,25,29,.08)}}
-:root[data-theme=light] .auth-editorial h2>span{color:#666974}
+:root[data-theme=light] .auth-editorial h2>span,:root[data-theme=light] .auth-editorial-title>span{color:#666974}
 :root[data-theme=light] .auth-quota-deck{background:rgba(255,255,255,.72);border-color:rgba(25,25,29,.10)}
 :root[data-theme=light] .auth-quota-deck[data-tier=member]{background:rgba(255,255,255,.90);border-color:rgba(25,25,29,.18)}
 :root[data-theme=light] .auth-tier-switch{background:rgba(25,25,29,.055);border-color:rgba(25,25,29,.07)}
@@ -1056,7 +1056,7 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
   .login{grid-template-columns:1fr;gap:28px;max-width:440px}
   .auth-column{order:-1}
   .auth-editorial{gap:20px}
-  .auth-editorial h2{font-size:clamp(30px,6.8vw,38px)}
+  .auth-editorial h2,.auth-editorial-title{font-size:clamp(30px,6.8vw,38px)}
   .auth-editorial-lead{font-size:14px}
   .auth-quota-deck,.auth-ledger{max-width:none}
 }
@@ -1181,8 +1181,8 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
   .settings-inline-field button[type=submit]{width:100%}
   .settings-page .settings-action{align-items:stretch}
   .settings-page .settings-action button[type=submit]{width:100%}
-  .shortcut-install,.shortcut-key-actions,.shortcut-select{width:100%}
-  .shortcut-install .button,.shortcut-key-actions .quiet{width:100%;justify-content:center}
+  .shortcut-install,.desktop-install,.shortcut-key-actions,.shortcut-select{width:100%}
+  .shortcut-install .button,.desktop-install .button,.shortcut-key-actions .quiet{width:100%;justify-content:center}
   .shortcut-mode-menu{left:0;right:0;width:auto;min-width:0}
   .theme-picker{width:100%}
   .settings-page #sessionsList .session-item{flex-direction:column;align-items:flex-start}
