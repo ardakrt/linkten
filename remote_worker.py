@@ -260,25 +260,47 @@ class RemoteWorkerContext:
     def member_disk_limit(self, _owner):
         return None
 
+    def _valid_write_url(self, write_url):
+        if not isinstance(write_url, str) or not write_url or len(write_url) > 2048:
+            return False
+        if any(ord(c) < 32 or ord(c) == 127 for c in write_url):
+            return False
+        parsed = urllib.parse.urlsplit(write_url)
+        host = (parsed.hostname or '').lower()
+        if parsed.scheme == 'https' and (
+            host.endswith('.oraclecloud.com') or host.endswith('.oci.oraclecloud.com')
+        ) and parsed.path.startswith('/p/'):
+            return True
+        if parsed.scheme in ('http', 'https') and host in ('127.0.0.1', '::1') and parsed.port:
+            return not str(self.DATA).startswith('/opt/akis-worker/data')
+        return False
+
     def remote_upload_file(self, job, file_path):
         """Upload finished media file directly to OCI Object Storage write PAR if provided."""
         write_url = job.get('_remote_write_url')
         if not write_url or not file_path.is_file():
             return False
+        if not self._valid_write_url(write_url):
+            self.app.logger.warning('Rejected invalid OCI write URL for %s', job.get('id'))
+            return False
         t0 = time.monotonic()
         mimetype, _, disposition = download_details(job)
         size = file_path.stat().st_size
+        safe_type = re.sub(r'[\r\n\x00"]', '', str(mimetype))
+        safe_disp = re.sub(r'[\r\n\x00]', '', str(disposition))
+        curl_cfg = f'url = "{write_url.replace(chr(34), "%22")}"\n'
         res = subprocess.run(
             [
                 'curl', '-sS', '-X', 'PUT',
-                '-H', f'Content-Type: {mimetype}',
-                '-H', f'Content-Disposition: {disposition}',
+                '-H', f'Content-Type: {safe_type}',
+                '-H', f'Content-Disposition: {safe_disp}',
                 '-T', str(file_path),
                 '-w', '%{http_code}',
                 '-o', os.devnull,
                 '--max-time', '300',
-                write_url,
+                '-K', '-',
             ],
+            input=curl_cfg,
             capture_output=True,
             text=True,
             timeout=315,
@@ -483,7 +505,13 @@ def make_handler(ctx, token):
                     if not job:
                         self._send_json(HTTPStatus.NOT_FOUND, {'error': 'Job not found'})
                         return
-                    if wait_s > 0 and job.get('status') in ACTIVE:
+                    if wait_s > 0 and (
+                        job.get('status') in ACTIVE
+                        or (
+                            job.get('_submitted_action') == 'preview'
+                            and job.get('preview_status') in ('queued', 'preparing')
+                        )
+                    ):
                         ctx.job_cv.wait(timeout=wait_s)
                         job = ctx.jobs.get(jid)
                     if not job:
@@ -540,6 +568,7 @@ def make_handler(ctx, token):
                 folder.mkdir(parents=True, exist_ok=True)
                 sidecars = body.get('sidecars') or {}
                 for key, fname in (
+                    ('source_info', 'source.info.json'),
                     ('source_entries', 'source-entries.json'),
                     ('source_photos', 'source-photos.json'),
                     ('source_photo_music', 'source-photo-music.json'),
@@ -550,6 +579,17 @@ def make_handler(ctx, token):
                         p = folder / fname
                         p.write_text(json.dumps(sidecars[key], ensure_ascii=False), encoding='utf-8')
                         p.chmod(0o600)
+                if 'source_info' not in sidecars and action == 'download':
+                    # Prevent stale source.info.json when user switched selected_video on Oracle.
+                    sel_v = int(job_data.get('selected_video') or 1)
+                    if sel_v > 1:
+                        entries_val = _read_optional_json(folder / 'source-entries.json')
+                        if isinstance(entries_val, list) and 0 < sel_v <= len(entries_val):
+                            sp = folder / 'source.info.json'
+                            sp.write_text(json.dumps(entries_val[sel_v - 1], ensure_ascii=False), encoding='utf-8')
+                            sp.chmod(0o600)
+                        else:
+                            (folder / 'source.info.json').unlink(missing_ok=True)
                 cookies = body.get('ephemeral_cookies')
                 if isinstance(cookies, str) and cookies.strip():
                     ctx.store_ephemeral_cookies(jid, cookies)
@@ -557,6 +597,9 @@ def make_handler(ctx, token):
                     ctx.clear_ephemeral_cookies(jid)
 
                 with ctx.lock:
+                    if ctx.work.full():
+                        self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {'error': 'Worker queue full'})
+                        return
                     prev = ctx.jobs.get(jid) or {}
                     merged = dict(prev)
                     merged.update(job_data)

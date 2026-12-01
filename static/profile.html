@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
-  <script src="static/theme.js?v=36"></script>
+  <script src="static/theme.js?v=37"></script>
   <link rel="stylesheet" href="static/style.css?v=107">
   <script src="static/common.js?v=11" defer></script>
   <script src="static/download-options.js?v=51" defer></script>
@@ -34,13 +34,13 @@
       </button>
       <div class="account-controls">
         <button id="accountMenuToggle" class="quiet account-toggle account-trigger" type="button" aria-expanded="false" aria-controls="accountNav" aria-label="Hesap menüsü" title="Hesap menüsü">
-          <span class="account-trigger-avatar" data-avatar-slot="nav">A</span>
+          <span class="account-trigger-avatar" data-avatar-slot="nav">L</span>
           <span class="account-trigger-name" data-account-name>Hesabın</span>
           <svg class="account-chevron" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
         </button>
         <div id="accountNav" class="account-dropdown glass" role="region" aria-label="Hesap menüsü" hidden>
           <div class="account-dropdown-head">
-            <span class="account-dropdown-avatar" data-avatar-slot="menu">A</span>
+            <span class="account-dropdown-avatar" data-avatar-slot="menu">L</span>
             <div class="account-dropdown-copy">
               <div class="account-name-row">
                 <strong data-account-name>Hesabın</strong>
@@ -101,7 +101,7 @@
 
           <div class="social-hero-body">
             <div class="social-hero-top">
-              <span id="ownerAvatarSlot" class="avatar-frame social-avatar" data-avatar-slot="xl">A</span>
+              <span id="ownerAvatarSlot" class="avatar-frame social-avatar" data-avatar-slot="xl">L</span>
               <div class="social-hero-actions">
                 <a class="button" href="ayarlar#hesap">Profili ve gizliliği düzenle</a>
                 <a id="ownerPublicLink" class="quiet" href="#" hidden>Sayfayı önizle</a>
@@ -201,7 +201,11 @@
         </section>
       </div>
     </section>
+    <p id="message" role="alert" hidden></p>
+    <p id="announce" class="sr-only" role="status" aria-live="polite"></p>
   </main>
+
+  <div id="offlineNotice" class="offline-notice" role="status" hidden>İnternet bağlantısı yok. İndirme işlemleri bağlantı geri geldiğinde kullanılabilir.</div>
 
   <footer>
     <span class="footer-brand">Linkten</span>
@@ -211,6 +215,10 @@
       <a href="gizlilik">Gizlilik</a>
       <a href="kullanim-sartlari">Kullanım Şartları</a>
     </nav>
+    <div class="install-area">
+      <button id="installApp" type="button" class="quiet" hidden>Ana ekrana ekle</button>
+      <p id="installHelp" hidden></p>
+    </div>
   </footer>
 </body>
 </html>

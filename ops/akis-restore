@@ -49,7 +49,14 @@ if [ ! -d "$STAGE/var" ] && [ ! -d "$STAGE/etc" ]; then
   echo "Beklenen yedek dizinleri bulunamadı: $STAGE" >&2
   exit 1
 fi
+echo "Servis durduruluyor ve WAL/SHM artıkları temizleniyor..."
+systemctl stop video-downloader || true
 echo "Dosyalar $STAGE içinden / üzerine kopyalanıyor..."
 cp -a "$STAGE/." /
-rm -f /manifest.json
-echo "Geri yükleme tamam. Servisi yeniden başlatmadan önce sahiplik/izinleri kontrol et."
+rm -f /manifest.json /var/lib/video-downloader/*.sqlite3-wal /var/lib/video-downloader/*.sqlite3-shm
+if command -v sqlite3 >/dev/null 2>&1; then
+  for db in /var/lib/video-downloader/*.sqlite3; do
+    [ -f "$db" ] && sqlite3 "$db" "PRAGMA integrity_check;" >/dev/null
+  done
+fi
+echo "Geri yükleme tamam. Sahiplik/izinleri kontrol ettikten sonra video-downloader servisini başlatın."

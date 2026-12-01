@@ -12,13 +12,17 @@ import avatar_media
 import member_data
 
 
-def _set_auth_cookie(ctx, token, max_age):
-    """Clear Flask session, issue an auth cookie, and include extension token when requested."""
+def _set_auth_cookie(ctx, token, max_age, response=None):
+    """Clear Flask session, issue an auth cookie on /, and include extension token when requested."""
     session.clear()
-    body = dict(ok=True)
-    if ctx.is_extension_request():
-        body['session_token'] = token
-    response = jsonify(**body)
+    if response is None:
+        body = dict(ok=True)
+        if ctx.is_extension_request():
+            body['session_token'] = token
+        response = jsonify(**body)
+    response.delete_cookie(ctx.COOKIE, path=ctx.BASE, secure=True, httponly=True, samesite='Strict')
+    response.delete_cookie('video_member', path='/', secure=True, httponly=True, samesite='Strict')
+    response.delete_cookie('video_member', path=ctx.BASE, secure=True, httponly=True, samesite='Strict')
     response.set_cookie(
         ctx.COOKIE,
         token,
@@ -26,21 +30,23 @@ def _set_auth_cookie(ctx, token, max_age):
         secure=True,
         httponly=True,
         samesite='Strict',
-        path=ctx.BASE,
+        path='/',
     )
     return response
 
 
 def _clear_auth_cookie(ctx, response):
-    """Clear Flask session and expire the auth cookie on the given response."""
+    """Clear Flask session and expire current/legacy auth cookies on the given response."""
     session.clear()
-    response.delete_cookie(
-        ctx.COOKIE,
-        path=ctx.BASE,
-        secure=True,
-        httponly=True,
-        samesite='Strict',
-    )
+    for cookie_name in (ctx.COOKIE, 'video_member'):
+        for cookie_path in ('/', ctx.BASE):
+            response.delete_cookie(
+                cookie_name,
+                path=cookie_path,
+                secure=True,
+                httponly=True,
+                samesite='Strict',
+            )
     return response
 
 
@@ -88,9 +94,7 @@ def register_auth(ctx):
         response.headers['Cache-Control'] = 'no-store'
         return response
 
-    @bp.post(base + '/api/auth/google')
-    def auth_google():
-        payload = request.get_json() or {}
+    def _verify_google_oauth_info(payload):
         credential = payload.get('credential')
         access_token = payload.get('access_token')
         has_cred = isinstance(credential, str) and 0 < len(credential) <= 4096
@@ -100,10 +104,7 @@ def register_auth(ctx):
             and all(33 <= ord(ch) <= 126 for ch in access_token)
         )
         if not has_cred and not has_access:
-            return jsonify(error='Geçersiz Google kimlik bilgisi.'), 400
-        if ctx.accounts.limited('oauth-ip', request.remote_addr or '', 20, 300):
-            return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
-
+            return None, (jsonify(error='Geçersiz Google kimlik bilgisi.'), 400)
         if has_cred:
             try:
                 req = ctx.urllib.request.Request(
@@ -113,7 +114,9 @@ def register_auth(ctx):
                 with ctx.urllib.request.urlopen(req, timeout=10) as resp:
                     info = json.loads(resp.read().decode('utf-8'))
             except Exception:
-                return jsonify(error='Google kimliği doğrulanamadı. Tekrar dene.'), 400
+                return None, (jsonify(error='Google kimliği doğrulanamadı. Tekrar dene.'), 400)
+            if 'iss' in info and info.get('iss') not in ('accounts.google.com', 'https://accounts.google.com'):
+                return None, (jsonify(error='Google kimlik sağlayıcısı doğrulanamadı.'), 400)
         else:
             try:
                 t_req = ctx.urllib.request.Request(
@@ -132,9 +135,9 @@ def register_auth(ctx):
                 with ctx.urllib.request.urlopen(u_req, timeout=10) as resp:
                     u_info = json.loads(resp.read().decode('utf-8'))
             except Exception:
-                return jsonify(error='Google kimliği doğrulanamadı. Tekrar dene.'), 400
+                return None, (jsonify(error='Google kimliği doğrulanamadı. Tekrar dene.'), 400)
             if t_info.get('sub') and u_info.get('sub') and t_info.get('sub') != u_info.get('sub'):
-                return jsonify(error='Google kullanıcı kimliği doğrulanamadı.'), 400
+                return None, (jsonify(error='Google kullanıcı kimliği doğrulanamadı.'), 400)
             info = {
                 'aud': t_info.get('aud') or t_info.get('audience'),
                 'sub': u_info.get('sub') or t_info.get('sub'),
@@ -142,17 +145,29 @@ def register_auth(ctx):
                 'email_verified': u_info.get('email_verified', t_info.get('email_verified')),
                 'name': u_info.get('name') or u_info.get('given_name') or '',
             }
-
         if info.get('aud') != ctx.GOOGLE_CLIENT_ID:
-            return jsonify(error='Google istemci kimliği eşleşmedi.'), 400
+            return None, (jsonify(error='Google istemci kimliği eşleşmedi.'), 400)
         if str(info.get('email_verified')).lower() != 'true':
-            return jsonify(error='Google e-posta adresi doğrulanmamış.'), 400
+            return None, (jsonify(error='Google e-posta adresi doğrulanmamış.'), 400)
+        subject = info.get('sub')
+        if not isinstance(subject, str) or not subject or len(subject) > 255:
+            return None, (jsonify(error='Geçersiz Google kullanıcı kimliği.'), 400)
+        return info, None
+
+    @bp.post(base + '/api/auth/google')
+    def auth_google():
+        payload = request.get_json() or {}
+        if ctx.accounts.limited('oauth-ip', request.remote_addr or '', 20, 300):
+            return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
+        info, err_resp = _verify_google_oauth_info(payload)
+        if err_resp is not None:
+            return err_resp
 
         email = info.get('email')
         subject = info.get('sub')
-        if not isinstance(subject, str) or not subject or len(subject) > 255:
-            return jsonify(error='Geçersiz Google kullanıcı kimliği.'), 400
         name = info.get('name') or info.get('given_name') or ''
+        if not ctx.login_slots.acquire(blocking=False):
+            return jsonify(error='Giriş servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             token = ctx.accounts.login_oauth(
                 email=email,
@@ -164,7 +179,10 @@ def register_auth(ctx):
             )
         except (ValueError, PermissionError) as error:
             return jsonify(error=str(error)), 400
+        finally:
+            ctx.login_slots.release()
 
+        ctx.accounts.logout(ctx.request_cookie_token())
         return _set_auth_cookie(ctx, token, ctx.COOKIE_DAYS * 86400)
 
     @bp.post(base + '/api/login')
@@ -207,16 +225,20 @@ def register_auth(ctx):
         email = payload.get('email', '')
         purpose = payload.get('purpose', 'register')
         member_id = None
-        if purpose == 'change-email':
+        if purpose in ('change-email', 'delete-account'):
             if not g.video_user:
-                return jsonify(error='E-posta değiştirmek için giriş yap.'), 401
+                return jsonify(error='Bu işlem için giriş yapmalısın.'), 401
             member_id = g.video_user['id']
-            if ctx.accounts.limited('change-email-code', member_id, 5, 3600):
+            if purpose == 'delete-account':
+                email = g.video_user['email']
+            limit_key = 'change-email-code' if purpose == 'change-email' else 'delete-account-code'
+            if ctx.accounts.limited(limit_key, member_id, 5, 3600):
                 return jsonify(error='Çok fazla kod isteği. Bir süre sonra tekrar dene.'), 429
         try:
             code = ctx.accounts.create_email_code(email, purpose, member_id=member_id)
             ok, _reason = ctx.send_verification_email(email, code, purpose)
             if not ok:
+                ctx.accounts.rollback_email_code(email, purpose, member_id=member_id)
                 return jsonify(error='E-posta gönderilemedi. Lütfen sistem yöneticisi ile iletişime geç.'), 500
         except ValueError as error:
             return jsonify(error=str(error)), 400
@@ -232,10 +254,14 @@ def register_auth(ctx):
         new_password = payload.get('new_password')
         if not email or not code or not new_password:
             return jsonify(error='Tüm alanları doldurmalısın.'), 400
+        if not ctx.login_slots.acquire(blocking=False):
+            return jsonify(error='Servis meşgul. Biraz sonra tekrar dene.'), 429
         try:
             ctx.accounts.reset_password(email, code, new_password)
         except ValueError as error:
             return jsonify(error=str(error)), 400
+        finally:
+            ctx.login_slots.release()
         return jsonify(ok=True, message='Şifren başarıyla yenilendi. Yeni şifrenle giriş yapabilirsin.')
 
     @bp.post(base + '/api/register')
@@ -246,6 +272,8 @@ def register_auth(ctx):
         code = payload.get('code')
         if not code:
             return jsonify(error='E-posta doğrulama kodu gerekli.'), 400
+        if not ctx.login_slots.acquire(blocking=False):
+            return jsonify(error='Kayıt servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             member_id = ctx.accounts.create(
                 payload.get('email'),
@@ -256,25 +284,18 @@ def register_auth(ctx):
             )
         except ValueError as error:
             return jsonify(error=str(error)), 400
+        finally:
+            ctx.login_slots.release()
         remember = payload.get('remember', True)
         remember = True if not isinstance(remember, bool) else remember
+        ctx.accounts.logout(ctx.request_cookie_token())
         token = ctx.accounts.issue_session(member_id, remember=remember, device=request.user_agent.string)
         max_age = ctx.COOKIE_DAYS * 86400 if remember else None
         session.clear()
         body = dict(ok=True, authenticated=True, message='Hesabın oluşturuldu ve giriş yapıldı.')
         if ctx.is_extension_request():
             body['session_token'] = token
-        response = jsonify(**body)
-        response.set_cookie(
-            ctx.COOKIE,
-            token,
-            max_age=max_age,
-            secure=True,
-            httponly=True,
-            samesite='Strict',
-            path=ctx.BASE,
-        )
-        return response, 201
+        return _set_auth_cookie(ctx, token, max_age, response=jsonify(**body)), 201
 
     @bp.post(base + '/api/logout')
     def logout():
@@ -411,10 +432,27 @@ def register_auth(ctx):
         payload = request.get_json() or {}
         if str(payload.get('confirm', '')).strip().upper() != 'SIL':
             return jsonify(error='Silmek için onay alanına SIL yazmalısın.'), 400
+        oauth_verified = False
+        if payload.get('credential') is not None or payload.get('access_token') is not None:
+            info, err_resp = _verify_google_oauth_info(payload)
+            if err_resp is not None:
+                return err_resp
+            if not ctx.accounts.verify_oauth_member(member_id, 'google', info.get('sub')):
+                return jsonify(error='Google kimliği mevcut hesapla eşleşmiyor.'), 403
+            oauth_verified = True
+        if not ctx.login_slots.acquire(blocking=False):
+            return jsonify(error='Servis meşgul. Biraz sonra tekrar dene.'), 429
         try:
-            ctx.accounts.delete_self(member_id, payload.get('password'))
+            ctx.accounts.delete_self(
+                member_id,
+                payload.get('password'),
+                code=payload.get('code'),
+                oauth_verified=oauth_verified,
+            )
         except ValueError as error:
             return jsonify(error=str(error)), 400
+        finally:
+            ctx.login_slots.release()
         avatar_media.delete_avatar(ctx.DATA, member_id)
         ctx.invalidate_member_jobs(member_id, True)
         return _clear_auth_cookie(ctx, jsonify(ok=True))

@@ -648,3 +648,41 @@ button.quality-option .quality-size {
 [hidden] {
   display: none !important;
 }
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --paper: #f5f5f7;
+    --ink: #19191d;
+    --muted: #565961;
+    --line: rgba(25, 25, 29, .16);
+  }
+  .ambient {
+    background: radial-gradient(ellipse at 80% 0%, #ffffff 0, #ededf2 70%);
+  }
+  .card, .recovery-stream-btn {
+    background: rgba(255, 255, 255, .86);
+    border-color: var(--line);
+  }
+  .format-controls {
+    background: rgba(25, 25, 29, .05);
+  }
+  .completed-meta {
+    color: var(--ink);
+  }
+}

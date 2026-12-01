@@ -192,6 +192,16 @@ repeat attempt for 120 {
         }
         if @mediaType == "audio" {
             const rawAudio = downloadURL("{jobURL}/file", {"Authorization": "Bearer {key}"})
+            const rawAudioName = getName(rawAudio)
+            const audioIsJson = matchText('\.json$', "{rawAudioName}", false)
+            if audioIsJson {
+                const audioPayload = getDictionary(rawAudio)
+                const audioErr = getValue(audioPayload, "error")
+                if audioErr {
+                    alert("Ses dosyası alınamadı.\n\n{audioErr}\n\nİşlem: {jobID}", "Linkten · Ses alınamadı")
+                    stop()
+                }
+            }
             const serverAudioName = getValue(@state, "download_filename")
             @audioName = "{serverAudioName}"
             if !@audioName {
@@ -203,6 +213,16 @@ repeat attempt for 120 {
             stop()
         }
         const movie = downloadURL("{jobURL}/file", {"Authorization": "Bearer {key}"})
+        const rawMovieName = getName(movie)
+        const movieIsJson = matchText('\.json$', "{rawMovieName}", false)
+        if movieIsJson {
+            const moviePayload = getDictionary(movie)
+            const movieErr = getValue(moviePayload, "error")
+            if movieErr {
+                alert("Video dosyası alınamadı.\n\n{movieErr}\n\nİşlem: {jobID}", "Linkten · Video alınamadı")
+                stop()
+            }
+        }
         const photosVideo = setName(movie, "LINKTEN-{jobID}.mp4")
         savePhoto(photosVideo)
         showNotification("Kaydedildi", "Linkten", true)

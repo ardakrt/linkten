@@ -1,12 +1,15 @@
 """Oracle-side client for dispatching media inspection/downloads to the AWS worker."""
 import json
 from pathlib import Path
+import re
 import shutil
 import time
 import urllib.error
 import urllib.request
 
 from media import download_details, extension
+
+SAFE_ARTIFACT_RE = re.compile(r'^(video\.(?:mp4|mp3|m4a|opus|flac|wav|srt|vtt)|photo-[0-9]+\.jpg|sample(?:-[0-9]+)?\.mp3)$')
 
 
 class RemoteWorkerUnavailable(Exception):
@@ -113,13 +116,16 @@ class RemoteWorkerClient:
                 job_snapshot['_oracle_auto_prepare'] = True
 
         sidecars = {}
-        for key, fname in (
+        sidecar_specs = [
             ('source_entries', 'source-entries.json'),
             ('source_photos', 'source-photos.json'),
             ('source_photo_music', 'source-photo-music.json'),
             ('spotify_track', 'spotify-track.json'),
             ('spotify_collection', 'spotify-collection.json'),
-        ):
+        ]
+        if action in ('download', 'preview'):
+            sidecar_specs.append(('source_info', 'source.info.json'))
+        for key, fname in sidecar_specs:
             val = _read_optional_json(directory / fname)
             if val is not None:
                 sidecars[key] = val
@@ -160,8 +166,12 @@ class RemoteWorkerClient:
 
         # Track cancellation and stream live progress back into Oracle's job dictionary.
         cancel_sent = False
+        poll_deadline = time.monotonic() + (180.0 if action in ('inspect', 'preview') else 1500.0)
         try:
             while True:
+                if time.monotonic() > poll_deadline:
+                    self.cancel_job(job_id)
+                    raise ctx.TransientError('Uzak işleyici zaman aşımına uğradı. Tekrar deneyebilirsin.', 'remote_timeout')
                 should_cancel = False
                 with ctx.lock:
                     if job.get('cancel_requested') and not cancel_sent:
@@ -216,6 +226,8 @@ class RemoteWorkerClient:
             artifacts = remote.get('artifacts') or []
             preview_dir = directory / 'preview'
             for fname in artifacts:
+                if not isinstance(fname, str) or not SAFE_ARTIFACT_RE.fullmatch(fname):
+                    raise RemoteWorkerUnavailable('Invalid remote preview artifact name')
                 self._download_artifact(job_id, fname, preview_dir / fname, timeout=45.0)
             with ctx.lock:
                 ready_list = list(job.get('_ready_previews') or [])
@@ -266,6 +278,8 @@ class RemoteWorkerClient:
         artifacts = remote.get('artifacts') or []
         downloaded_files = []
         for fname in artifacts:
+            if not isinstance(fname, str) or not SAFE_ARTIFACT_RE.fullmatch(fname):
+                raise RemoteWorkerUnavailable('Invalid remote artifact name')
             dest = directory / fname
             self._download_artifact(job_id, fname, dest, timeout=300.0)
             downloaded_files.append(dest)

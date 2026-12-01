@@ -787,7 +787,7 @@ def match_spotify_candidates(track, *, data_dir=None, ytdlp_search_fn=None, excl
             return [dict(
                 youtube_id=cached['youtube_id'],
                 url=f'https://www.youtube.com/watch?v={cached["youtube_id"]}',
-                title=cached.get('yt_title') or '',
+                title=cached.get('title') or cached.get('yt_title') or '',
                 duration=cached.get('duration'),
                 score=100.0,
                 from_cache=True,
@@ -927,7 +927,7 @@ def tag_spotify_mp3(mp3_path, track, directory, ffmpeg_dir, run_process, prefetc
             cmd.extend(['-metadata', f'album={album}'])
         if year:
             cmd.extend(['-metadata', f'date={year}'])
-        cmd.extend(['-metadata', 'comment=Akis'])
+        cmd.extend(['-metadata', 'comment=Linkten'])
         cmd.append(str(tagged_tmp))
         run_process(cmd)
         if tagged_tmp.is_file() and tagged_tmp.stat().st_size > 0:

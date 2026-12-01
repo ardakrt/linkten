@@ -28,6 +28,7 @@
     "tabs",
     "cookies",
     "storage",
+    "alarms",
     "downloads",
     "contextMenus",
     "clipboardRead",
@@ -35,7 +36,6 @@
   ],
   "host_permissions": [
     "https://linkten.app/*",
-    "https://video.ardakaratas.com.tr/*",
     "https://*.youtube.com/*",
     "https://youtu.be/*",
     "https://*.x.com/*",

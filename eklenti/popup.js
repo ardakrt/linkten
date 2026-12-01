@@ -502,8 +502,12 @@ async function pollJob(token) {
       $('cancelButton').hidden = true;
       $('qualitySettings').hidden = true;
       $('completed').hidden = false;
-      $('size').textContent =
-        'Hazır · ' + ((job.size || 0) / 1048576).toFixed(1) + ' MB (' + (job.mode === 'audio' ? 'MP3' : 'MP4') + ')';
+      const isImage = job.media_type === 'image';
+      const photoCount = Array.isArray(job.items) ? job.items.length : (job.image_count || 0);
+      const mb = ((job.size || 0) / 1048576).toFixed(1);
+      $('size').textContent = isImage
+        ? `Hazır · ${photoCount || 1} fotoğraf · ${mb} MB (ZIP)`
+        : `Hazır · ${mb} MB (${job.mode === 'audio' ? 'MP3' : 'MP4'})`;
       return;
     }
 
@@ -775,5 +779,5 @@ api('session')
   .then((res) => showAuth(Boolean(res.authenticated)))
   .catch(() => {
     showAuth(false);
-    showMessage('Akış sunucusuna bağlanılamadı.');
+    showMessage('Linkten sunucusuna bağlanılamadı.');
   });

@@ -455,7 +455,8 @@ class FeatureTests(unittest.TestCase):
         for route in ('/indir/gecmis','/indir/ayarlar'):
             response=self.client.get(route)
             self.assertEqual(response.status_code,302)
-            self.assertEqual(response.headers['Location'],'./?auth=1')
+            target=route.rsplit('/',1)[-1]
+            self.assertEqual(response.headers['Location'],f'./?auth=1&next={target}')
 
 
 if __name__=='__main__':unittest.main()

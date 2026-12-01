@@ -224,6 +224,9 @@ def register_web(ctx):
     def _member_page(filename):
         """Serve an authenticated static page or redirect guests back to the main page."""
         if not ctx.accounts.authenticate(request.cookies.get(ctx.COOKIE)):
+            target = (request.path or '').rstrip('/').rsplit('/', 1)[-1]
+            if target in ('gecmis', 'ayarlar', 'profil'):
+                return redirect(f'./?auth=1&next={target}')
             return redirect('./?auth=1')
         return send_file(ctx.ROOT / 'static' / filename)
 
@@ -257,7 +260,8 @@ def register_web(ctx):
         viewer = ctx.accounts.authenticate(request_cookie_token())
         is_owner = bool(viewer and data and viewer['id'] == data['id'])
         if not data or (not data['profile_public'] and not is_owner):
-            return Response(profile_view.render_not_found(), status=404, mimetype='text/html')
+            base_href = (base.rstrip('/') + '/') if base else '/'
+            return Response(profile_view.render_not_found(base_href=base_href), status=404, mimetype='text/html')
         if data['avatar_version'] and not avatar_media.avatar_exists(ctx.DATA, data['id']):
             data['avatar_version'] = 0
         return Response(
@@ -319,11 +323,13 @@ def register_web(ctx):
         api_prefixes = tuple(p for p in (f'{base}/api/', '/api/', f'{base}/internal/', '/internal/') if p)
         if path.startswith(api_prefixes):
             return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
+        base_href = (base.rstrip('/') + '/') if base else '/'
         return Response(
             profile_view.render_not_found(
                 title='Sayfa bulunamadı · Linkten',
                 heading='Aradığın sayfa bulunamadı',
                 description='Bağlantı hatalı olabilir ya da sayfa taşınmış olabilir.',
+                base_href=base_href,
             ),
             status=404,
             mimetype='text/html',

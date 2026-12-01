@@ -361,7 +361,7 @@
     return flushPreferences();
   }
 
-  function renderAvatarSlot(slot, avatarUrl, fallbackText = 'A') {
+  function renderAvatarSlot(slot, avatarUrl, fallbackText = 'L') {
     if (!slot) return;
     const kind = slot.dataset.avatarSlot || 'initial';
     if (avatarUrl && slot.querySelector('img.avatar-img')?.getAttribute('src') === avatarUrl) return;
@@ -434,7 +434,7 @@
   }
 
   function renderAvatars(avatarUrl, label = '') {
-    const initial = (String(label || '').trim() || 'A').slice(0, 1).toLocaleUpperCase('tr-TR');
+    const initial = (String(label || '').trim() || 'L').slice(0, 1).toLocaleUpperCase('tr-TR');
     for (const slot of document.querySelectorAll('[data-avatar-slot]')) {
       renderAvatarSlot(slot, avatarUrl, initial);
     }
@@ -443,7 +443,7 @@
   function hydrateAccount(account) {
     if (!account || typeof account !== 'object') return;
     renderAccountMeta(account);
-    renderAvatars(account.avatar_url || null, account.display_name || account.email || 'A');
+    renderAvatars(account.avatar_url || null, account.display_name || account.email || 'L');
     const prefs = account.preferences;
     if (!prefs || typeof prefs !== 'object') return;
     if (prefs.configured) {

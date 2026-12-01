@@ -419,13 +419,24 @@ function renderVideoEntries(job){
 // Shared links stay pending through login; no account key is placed in the URL.
 let sharedLinkPending = new URLSearchParams(location.hash.slice(1)).get('url') || '';
 let focusQueuePending = location.hash === '#queue';
+const ALLOWED_NEXT_PAGES = new Set(['gecmis', 'ayarlar', 'profil']);
 const startParams = new URLSearchParams(location.search);
 let authRedirectPending = startParams.get('auth') === '1';
+const rawNextParam = startParams.get('next');
+let nextRedirectPending = rawNextParam && ALLOWED_NEXT_PAGES.has(rawNextParam) ? rawNextParam : '';
 if (authRedirectPending) startParams.delete('auth');
-if (sharedLinkPending || focusQueuePending || authRedirectPending) {
+if (rawNextParam !== null) startParams.delete('next');
+if (sharedLinkPending || focusQueuePending || authRedirectPending || rawNextParam !== null) {
   const nextSearch = startParams.toString();
   const nextHash = (sharedLinkPending || focusQueuePending) ? '' : location.hash;
   history.replaceState(null, '', location.pathname + (nextSearch ? '?' + nextSearch : '') + nextHash);
+}
+function maybeRedirectNext() {
+  if (!nextRedirectPending) return false;
+  const target = nextRedirectPending;
+  nextRedirectPending = '';
+  location.assign(target);
+  return true;
 }
 async function resumeSharedDownload(){
   if(!sharedLinkPending||!document.body.classList.contains('authenticated'))return;
@@ -1034,6 +1045,7 @@ $('loginForm').addEventListener('submit', async event => {
       registerStep = 'details';
       lastSentRegisterEmail = '';
       setAuthNotice();
+      if (maybeRedirectNext()) return;
       showAuth(true);
       $('login').hidden = true;
       $('panel').hidden = false;
@@ -1046,6 +1058,7 @@ $('loginForm').addEventListener('submit', async event => {
     } else {
       resetCodeCountdown();
       setAuthNotice();
+      if (maybeRedirectNext()) return;
       showAuth(true);
       $('login').hidden = true;
       $('panel').hidden = false;
@@ -1378,6 +1391,7 @@ function initGoogleAuth(clientId) {
             await api('auth/google', { access_token: response.access_token });
             resetCodeCountdown();
             setAuthNotice();
+            if (maybeRedirectNext()) return;
             showAuth(true);
             $('login').hidden = true;
             $('panel').hidden = false;
@@ -1424,6 +1438,7 @@ $('googleSignInBtn')?.addEventListener('click', async () => {
       await api('auth/google', payload);
       resetCodeCountdown();
       setAuthNotice();
+      if (maybeRedirectNext()) return;
       showAuth(true);
       $('login').hidden = true;
       $('panel').hidden = false;
@@ -1457,6 +1472,7 @@ function applyInitialSession(result, items = null) {
   googleClientId = result.google_client_id || null;
   const oauthSection = document.querySelector('.oauth-section');
   if (oauthSection && !googleClientId) oauthSection.hidden = true;
+  if (result.authenticated && maybeRedirectNext()) return;
   showAuth(Boolean(result.authenticated), result.authenticated ? result : null, items);
   if (!result.authenticated) {
     if (authRedirectPending) {

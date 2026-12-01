@@ -7,6 +7,7 @@ import re
 import secrets
 import shutil
 import tempfile
+import threading
 from urllib.parse import quote, urlsplit
 import urllib.request
 import zipfile
@@ -683,34 +684,39 @@ def register_jobs(ctx):
         col_tracks_by_url = {}
         from_collection = False
         raw_col_id = body.get('collection_id')
-        if isinstance(raw_col_id, str) and re.fullmatch(r'[a-f0-9]{32}', raw_col_id):
+        if raw_col_id is not None:
+            if not isinstance(raw_col_id, str) or not re.fullmatch(r'[a-f0-9]{32}', raw_col_id):
+                return jsonify(error='Geçersiz koleksiyon kimliği.'), 400
             with ctx.lock:
                 col_job = owned_job(raw_col_id)
             col_file = ctx.DATA / raw_col_id / 'spotify-collection.json'
-            if col_job and col_file.is_file():
-                try:
-                    col_meta = json.loads(col_file.read_text(encoding='utf-8'))
-                    col_kind = col_job.get('spotify_kind') or col_meta.get('kind')
-                    if col_kind in ('playlist', 'album') or isinstance(col_meta.get('tracks'), list):
-                        from_collection = True
-                        col_thumb = col_meta.get('thumbnail')
-                        for tr in (col_meta.get('tracks') or []):
-                            if isinstance(tr, dict) and tr.get('url'):
-                                col_tracks_by_url[tr['url']] = dict(
-                                    kind='track',
-                                    id=tr.get('id') or '',
-                                    url=tr['url'],
-                                    title=tr.get('title') or 'Parça',
-                                    artists=tr.get('artists') or [],
-                                    artist=tr.get('artist') or '',
-                                    album=tr.get('album') or '',
-                                    release_year='',
-                                    duration=tr.get('duration'),
-                                    thumbnail=tr.get('thumbnail') or col_thumb,
-                                    isrc='',
-                                )
-                except (OSError, json.JSONDecodeError):
-                    pass
+            if not col_job or not col_file.is_file():
+                return jsonify(error='Liste bulunamadı.'), 404
+            try:
+                col_meta = json.loads(col_file.read_text(encoding='utf-8'))
+            except (OSError, json.JSONDecodeError):
+                return jsonify(error='Liste bilgileri okunamadı.'), 400
+            col_kind = col_job.get('spotify_kind') or col_meta.get('kind')
+            if col_kind in ('playlist', 'album') or isinstance(col_meta.get('tracks'), list):
+                col_thumb = col_meta.get('thumbnail')
+                for tr in (col_meta.get('tracks') or []):
+                    if isinstance(tr, dict) and tr.get('url'):
+                        col_tracks_by_url[tr['url']] = dict(
+                            kind='track',
+                            id=tr.get('id') or '',
+                            url=tr['url'],
+                            title=tr.get('title') or 'Parça',
+                            artists=tr.get('artists') or [],
+                            artist=tr.get('artist') or '',
+                            album=tr.get('album') or '',
+                            release_year='',
+                            duration=tr.get('duration'),
+                            thumbnail=tr.get('thumbnail') or col_thumb,
+                            isrc='',
+                        )
+            if not col_tracks_by_url or not all(u in col_tracks_by_url for u, _, _ in entries):
+                return jsonify(error='Listedeki tüm bağlantılar seçilen koleksiyona ait olmalı.'), 400
+            from_collection = True
         playlist_audio = bool(entries) and (all_spotify or (from_collection and batch_mode == 'audio'))
         if len(values) > 10 and not (all_spotify or from_collection):
             return jsonify(error='Bir defada 1–10 video bağlantısı ekle.'), 400
@@ -894,6 +900,8 @@ def register_jobs(ctx):
                 count += 1
         return jsonify(ok=True, count=count), 202
 
+    _archive_sem = threading.Semaphore(2)
+
     @bp.get(base + '/api/queue/archive')
     def queue_archive():
         raw_ids = (request.args.get('ids') or '').strip()
@@ -941,6 +949,12 @@ def register_jobs(ctx):
         )
         if total_bytes > 5 * 1024 ** 3:
             return jsonify(error='Toplu ZIP arşivi bir defada en fazla 5 GB olabilir.'), 413
+        try:
+            free_bytes = shutil.disk_usage(ctx.DATA).free
+        except OSError:
+            free_bytes = total_bytes + getattr(ctx, 'MIN_FREE_BYTES', 0)
+        if free_bytes - total_bytes < getattr(ctx, 'MIN_FREE_BYTES', 0):
+            return jsonify(error='Sunucu geçici alanı şu an dolu. Biraz sonra tekrar dene.'), 507
         disposition = (
             f'attachment; filename="{archive_fallback}.zip"; '
             f"filename*=UTF-8''{quote(archive_stem + '.zip')}"
@@ -955,18 +969,29 @@ def register_jobs(ctx):
                 },
             )
 
-        tmp_fd, tmp_path = tempfile.mkstemp(prefix='akis-queue-', suffix='.zip', dir=str(ctx.DATA))
-        os.close(tmp_fd)
+        if not _archive_sem.acquire(blocking=False):
+            return jsonify(error='Başka bir toplu ZIP hazırlanıyor. Biraz sonra tekrar dene.'), 429
+
+        try:
+            tmp_fd, tmp_path = tempfile.mkstemp(prefix='akis-queue-', suffix='.zip', dir=str(ctx.DATA))
+            os.close(tmp_fd)
+        except Exception:
+            _archive_sem.release()
+            raise
         cleaned = False
+        sem_released = False
 
         def cleanup_tmp():
-            nonlocal cleaned
+            nonlocal cleaned, sem_released
             if not cleaned:
                 cleaned = True
                 try:
                     os.unlink(tmp_path)
                 except OSError:
                     pass
+            if not sem_released:
+                sem_released = True
+                _archive_sem.release()
 
         try:
             used_names = {}

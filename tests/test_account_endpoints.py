@@ -31,7 +31,7 @@ class AccountEndpointTests(unittest.TestCase):
             body = response.get_data(as_text=True)
             self.assertIn(text, body)
             self.assertIn('static/linkten.svg?v=1', body)
-            self.assertIn('static/theme.js?v=36', body)
+            self.assertIn('static/theme.js?v=37', body)
             self.assertIn('static/style.css?v=107', body)
             self.assertIn('static/legal.js?v=2', body)
             self.assertIn('data-theme-toggle', body)
@@ -96,7 +96,8 @@ class AccountEndpointTests(unittest.TestCase):
         for path in ('/indir/gecmis', '/indir/ayarlar'):
             response = guest.get(path)
             self.assertEqual(response.status_code, 302)
-            self.assertEqual(response.headers['Location'], './?auth=1')
+            target = path.rsplit('/', 1)[-1]
+            self.assertEqual(response.headers['Location'], f'./?auth=1&next={target}')
 
     def test_guest_cannot_export(self):
         guest = main_app.app.test_client()

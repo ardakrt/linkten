@@ -31,7 +31,27 @@ class OciDownloads:
                     par_id TEXT, access_uri TEXT
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS oci_job_refs (
+                    job_id TEXT PRIMARY KEY,
+                    source_job_id TEXT NOT NULL
+                )
+            """)
             db.execute("CREATE INDEX IF NOT EXISTS oci_downloads_job ON oci_downloads(bucket, job_id)")
+            db.execute("CREATE INDEX IF NOT EXISTS oci_job_refs_source ON oci_job_refs(source_job_id)")
+
+    def register_ref(self, job_id, source_job_id):
+        """Track a reused job reference so the shared OCI object is not purged while active."""
+        if not job_id or not source_job_id or job_id == source_job_id:
+            return
+        try:
+            with self.state.db() as db:
+                db.execute(
+                    "INSERT OR REPLACE INTO oci_job_refs (job_id, source_job_id) VALUES (?,?)",
+                    (job_id, source_job_id),
+                )
+        except Exception as error:
+            self._report("register ref", error)
 
     def _call(self, action, *, fd=None, **details):
         payload = json.dumps(dict(action=action, bucket=self.bucket, **details)).encode() + b'\n'
@@ -124,6 +144,12 @@ class OciDownloads:
                         return None
             write_exp = min(float(expires), now + 1800)
             par = self._call('write_link', name=name, expires=write_exp)
+            with self._transfer_lock:
+                with self.state.db() as db:
+                    db.execute(
+                        "INSERT OR REPLACE INTO oci_downloads (name,bucket,job_id,bytes,expires,uploaded,par_id,access_uri) VALUES (?,?,?,?,?,0,?,NULL)",
+                        (name, self.bucket, job_id, 0, write_exp, par['id']),
+                    )
             return {'name': name, 'write_url': par['url'], 'write_par_id': par['id']}
         except Exception as error:
             self._report("write link", error)
@@ -139,7 +165,10 @@ class OciDownloads:
                     pass
             if not size or size <= 0 or size > self.max_bytes or time.time() >= expires:
                 self._delete('delete_object', name, 'ObjectNotFound')
+                with self.state.db() as db:
+                    db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
                 return False
+            quota_exceeded = False
             with self._transfer_lock:
                 with self.state.db() as db:
                     db.execute("BEGIN IMMEDIATE")
@@ -148,12 +177,16 @@ class OciDownloads:
                         (self.bucket,),
                     ).fetchone()
                     if used + size > self.max_bytes:
-                        self._delete('delete_object', name, 'ObjectNotFound')
-                        return False
-                    db.execute(
-                        "INSERT OR REPLACE INTO oci_downloads (name,bucket,job_id,bytes,expires,uploaded) VALUES (?,?,?,?,?,1)",
-                        (name, self.bucket, job_id, int(size), float(expires)),
-                    )
+                        db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
+                        quota_exceeded = True
+                    else:
+                        db.execute(
+                            "INSERT OR REPLACE INTO oci_downloads (name,bucket,job_id,bytes,expires,uploaded,par_id,access_uri) VALUES (?,?,?,?,?,1,NULL,NULL)",
+                            (name, self.bucket, job_id, int(size), float(expires)),
+                        )
+            if quota_exceeded:
+                self._delete('delete_object', name, 'ObjectNotFound')
+                return False
             return True
         except Exception as error:
             self._report("complete remote upload", error)
@@ -166,16 +199,26 @@ class OciDownloads:
                 self._delete('delete_link', write_par_id, 'PreauthenticatedRequestNotFound')
             if name:
                 self._delete('delete_object', name, 'ObjectNotFound')
+            if name:
+                with self.state.db() as db:
+                    db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
         except Exception:
             pass
 
     def purge_expired(self):
         try:
             with self.state.db() as db:
+                db.execute(
+                    "DELETE FROM oci_job_refs WHERE NOT EXISTS "
+                    "(SELECT 1 FROM snapshots WHERE snapshots.id=oci_job_refs.job_id)"
+                )
                 items = db.execute(
                     "SELECT name FROM oci_downloads WHERE bucket=? "
-                    "AND (expires<=? OR NOT EXISTS "
-                    "(SELECT 1 FROM snapshots WHERE snapshots.id=oci_downloads.job_id)) "
+                    "AND (expires<=? OR (NOT EXISTS "
+                    "(SELECT 1 FROM snapshots WHERE snapshots.id=oci_downloads.job_id) "
+                    "AND NOT EXISTS "
+                    "(SELECT 1 FROM oci_job_refs r JOIN snapshots s ON s.id=r.job_id "
+                    "WHERE r.source_job_id=oci_downloads.job_id))) "
                     "ORDER BY expires LIMIT 100",
                     (self.bucket, time.time()),
                 ).fetchall()
