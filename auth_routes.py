@@ -1,4 +1,4 @@
-"""Authentication, session, profile, and internal member routes for Akış."""
+"""Authentication, session, profile, and internal member routes for Linkten."""
 
 import hmac
 import json
@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, Response, g, jsonify, request, session
 
+import avatar_media
 import member_data
 
 
@@ -43,6 +44,39 @@ def _clear_auth_cookie(ctx, response):
     return response
 
 
+def _profile_for_client(ctx, member_id):
+    profile = ctx.accounts.profile(member_id)
+    if profile.get('avatar_version') and not avatar_media.avatar_exists(ctx.DATA, member_id):
+        profile['avatar_version'] = 0
+        profile['avatar_url'] = None
+    return profile
+
+
+def session_payload(ctx, user):
+    if not user:
+        return dict(
+            authenticated=False, email=None, is_vip=False,
+            plan='free', subscription_status='none', google_client_id=ctx.GOOGLE_CLIENT_ID,
+        )
+    try:
+        profile = _profile_for_client(ctx, user['id'])
+    except ValueError:
+        profile = None
+    is_vip = bool(profile['is_vip']) if profile else bool(user.get('is_vip'))
+    return dict(
+        authenticated=True,
+        email=user['email'],
+        display_name=profile['display_name'] if profile else user.get('display_name', ''),
+        is_vip=is_vip,
+        plan=profile.get('plan', 'plus' if is_vip else 'free') if profile else ('plus' if is_vip else 'free'),
+        subscription_status=profile.get('subscription_status', 'active') if profile else 'active',
+        avatar_url=profile['avatar_url'] if profile else None,
+        avatar_version=profile['avatar_version'] if profile else 0,
+        preferences=profile['preferences'] if profile else None,
+        google_client_id=ctx.GOOGLE_CLIENT_ID,
+    )
+
+
 def register_auth(ctx):
     """Register authentication, profile, account, and internal member endpoints on ctx.app."""
     base = ctx.BASE
@@ -50,12 +84,9 @@ def register_auth(ctx):
 
     @bp.get(base + '/api/session')
     def session_info():
-        user = getattr(g, 'video_user', None)
-        return jsonify(
-            authenticated=bool(user),
-            email=user['email'] if user else None,
-            google_client_id=ctx.GOOGLE_CLIENT_ID,
-        )
+        response = jsonify(session_payload(ctx, getattr(g, 'video_user', None)))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @bp.post(base + '/api/auth/google')
     def auth_google():
@@ -68,7 +99,7 @@ def register_auth(ctx):
         try:
             req = ctx.urllib.request.Request(
                 'https://oauth2.googleapis.com/tokeninfo?id_token=' + quote(credential),
-                headers={'User-Agent': 'Akis-OAuth/1.0'},
+                headers={'User-Agent': 'Linkten-OAuth/1.0'},
             )
             with ctx.urllib.request.urlopen(req, timeout=10) as resp:
                 info = json.loads(resp.read().decode('utf-8'))
@@ -179,7 +210,7 @@ def register_auth(ctx):
         if not code:
             return jsonify(error='E-posta doğrulama kodu gerekli.'), 400
         try:
-            ctx.accounts.create(
+            member_id = ctx.accounts.create(
                 payload.get('email'),
                 payload.get('password'),
                 approved=True,
@@ -188,7 +219,25 @@ def register_auth(ctx):
             )
         except ValueError as error:
             return jsonify(error=str(error)), 400
-        return jsonify(ok=True, message='Hesabın başarıyla oluşturuldu ve doğrulandı. Şimdi giriş yapabilirsin.'), 201
+        remember = payload.get('remember', True)
+        remember = True if not isinstance(remember, bool) else remember
+        token = ctx.accounts.issue_session(member_id, remember=remember, device=request.user_agent.string)
+        max_age = ctx.COOKIE_DAYS * 86400 if remember else None
+        session.clear()
+        body = dict(ok=True, authenticated=True, message='Hesabın oluşturuldu ve giriş yapıldı.')
+        if ctx.is_extension_request():
+            body['session_token'] = token
+        response = jsonify(**body)
+        response.set_cookie(
+            ctx.COOKIE,
+            token,
+            max_age=max_age,
+            secure=True,
+            httponly=True,
+            samesite='Strict',
+            path=ctx.BASE,
+        )
+        return response, 201
 
     @bp.post(base + '/api/logout')
     def logout():
@@ -203,17 +252,92 @@ def register_auth(ctx):
     def profile_settings():
         member_id = g.video_user['id']
         if request.method == 'GET':
-            return jsonify(profile=ctx.accounts.profile(member_id))
+            return jsonify(profile=_profile_for_client(ctx, member_id))
+        payload = request.get_json() or {}
+        action = payload.get('action')
+        if action == 'preferences':
+            if ctx.accounts.limited('preferences-update', member_id, 60, 300):
+                return jsonify(error='Çok fazla tercih değişikliği. Biraz sonra tekrar dene.'), 429
+            try:
+                profile = ctx.accounts.update_preferences(member_id, payload)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            return jsonify(ok=True, profile=profile)
+        if action == 'avatar_delete':
+            if ctx.accounts.limited('avatar-update', member_id, 15, 300):
+                return jsonify(error='Çok fazla fotoğraf değişikliği. Biraz sonra tekrar dene.'), 429
+            avatar_media.delete_avatar(ctx.DATA, member_id)
+            try:
+                profile = ctx.accounts.set_avatar_version(member_id, False)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            return jsonify(ok=True, profile=profile)
         if ctx.accounts.limited('profile-update', member_id, 15, 300):
             return jsonify(error='Çok fazla ayar değişikliği. 5 dakika sonra tekrar dene.'), 429
         if not ctx.login_slots.acquire(blocking=False):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
-            profile = ctx.accounts.update_profile(member_id, ctx.request_cookie_token(), request.get_json())
+            profile = ctx.accounts.update_profile(member_id, ctx.request_cookie_token(), payload)
         except ValueError as error:
             return jsonify(error=str(error)), 400
         finally:
             ctx.login_slots.release()
+        return jsonify(ok=True, profile=profile)
+
+    @bp.get(base + '/api/profile/summary')
+    def profile_summary():
+        member_id = g.video_user['id']
+        try:
+            tz = int(request.args.get('tz', '-180'))
+        except (TypeError, ValueError):
+            tz = -180
+        tz = max(-840, min(840, tz))
+        try:
+            summary = ctx.accounts.profile_summary(member_id, tz_offset=tz)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        if summary['profile'].get('avatar_version') and not avatar_media.avatar_exists(ctx.DATA, member_id):
+            summary['profile']['avatar_version'] = 0
+            summary['profile']['avatar_url'] = None
+        return jsonify(ok=True, **summary)
+
+    @bp.route(base + '/api/profile/avatar', methods=['GET', 'POST', 'DELETE'])
+    def profile_avatar():
+        member_id = g.video_user['id']
+        if request.method == 'GET':
+            try:
+                path = avatar_media.avatar_path(ctx.DATA, member_id)
+            except ValueError:
+                return jsonify(error='Profil fotoğrafı bulunamadı.'), 404
+            if not path.is_file():
+                return jsonify(error='Profil fotoğrafı bulunamadı.'), 404
+            try:
+                data = path.read_bytes()
+            except OSError:
+                return jsonify(error='Profil fotoğrafı bulunamadı.'), 404
+            return Response(data, mimetype='image/webp')
+        if ctx.accounts.limited('avatar-update', member_id, 15, 300):
+            return jsonify(error='Çok fazla fotoğraf değişikliği. Biraz sonra tekrar dene.'), 429
+        if request.method == 'DELETE':
+            avatar_media.delete_avatar(ctx.DATA, member_id)
+            try:
+                profile = ctx.accounts.set_avatar_version(member_id, False)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            return jsonify(ok=True, profile=profile)
+        uploaded = request.files.get('avatar') or request.files.get('file')
+        if not uploaded:
+            return jsonify(error='Bir görsel dosyası seç.'), 400
+        raw = uploaded.stream.read(avatar_media.AVATAR_MAX_BYTES + 1)
+        if len(raw) > avatar_media.AVATAR_MAX_BYTES:
+            return jsonify(error='Profil fotoğrafı en fazla 5 MB olabilir.'), 413
+        try:
+            avatar_media.save_avatar(ctx.DATA, member_id, raw, ffmpeg_dir=ctx.FFMPEG)
+            profile = ctx.accounts.set_avatar_version(member_id, True)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        except RuntimeError as error:
+            return jsonify(error=str(error)), 503
         return jsonify(ok=True, profile=profile)
 
     @bp.post(base + '/api/sessions/revoke')
@@ -235,7 +359,7 @@ def register_auth(ctx):
         if ctx.accounts.limited('account-export', member_id, 10, 3600):
             return jsonify(error='Çok fazla veri indirme isteği. Bir süre sonra tekrar dene.'), 429
         payload = member_data.export_json(ctx.accounts, member_id)
-        filename = 'akis-verilerim-' + time.strftime('%Y%m%d') + '.json'
+        filename = 'linkten-verilerim-' + time.strftime('%Y%m%d') + '.json'
         return Response(
             payload,
             mimetype='application/json',
@@ -254,6 +378,7 @@ def register_auth(ctx):
             ctx.accounts.delete_self(member_id, payload.get('password'))
         except ValueError as error:
             return jsonify(error=str(error)), 400
+        avatar_media.delete_avatar(ctx.DATA, member_id)
         with ctx.lock:
             ctx.invalidate_member_jobs(member_id, True)
         return _clear_auth_cookie(ctx, jsonify(ok=True))
@@ -277,6 +402,8 @@ def register_auth(ctx):
                 return jsonify(ok=True, id=member_id), 201
             with ctx.lock:
                 ctx.accounts.manage(payload.get('id'), payload.get('action'))
+                if payload.get('action') == 'delete':
+                    avatar_media.delete_avatar(ctx.DATA, payload['id'])
                 if payload.get('action') in ('revoke', 'delete'):
                     ctx.invalidate_member_jobs(payload['id'], payload['action'] == 'delete')
         except ValueError as error:

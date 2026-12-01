@@ -15,7 +15,12 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
   release-windows:
+    needs: test
     runs-on: windows-latest
     defaults:
       run:

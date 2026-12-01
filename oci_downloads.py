@@ -1,0 +1,218 @@
+"""Private, temporary delivery of Akış downloads through OCI Object Storage."""
+import json
+import socket
+import threading
+import time
+from uuid import uuid4
+
+
+class OciOperationError(Exception):
+    def __init__(self, code, status):
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
+
+class OciDownloads:
+    def __init__(self, state, bucket, max_bytes, logger, socket_path='/run/akis-oci-downloads/oci.sock'):
+        self.state = state
+        self.bucket = bucket
+        self.max_bytes = max_bytes
+        self.logger = logger
+        self.socket_path = socket_path
+        self._link_lock = threading.Lock()
+        self._transfer_lock = threading.Lock()
+        self._uploading = set()
+        with self.state.db() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS oci_downloads (
+                    name TEXT PRIMARY KEY, bucket TEXT NOT NULL, job_id TEXT NOT NULL,
+                    bytes INTEGER NOT NULL, expires REAL NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0,
+                    par_id TEXT, access_uri TEXT
+                )
+            """)
+            db.execute("CREATE INDEX IF NOT EXISTS oci_downloads_job ON oci_downloads(bucket, job_id)")
+
+    def _call(self, action, *, fd=None, **details):
+        payload = json.dumps(dict(action=action, bucket=self.bucket, **details)).encode() + b'\n'
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(135 if fd is not None else 15)
+            conn.connect(self.socket_path)
+            if fd is not None:
+                sent = socket.send_fds(conn, [payload], [fd])
+                conn.sendall(payload[sent:])
+            else:
+                conn.sendall(payload)
+            with conn.makefile('rb') as response:
+                result = json.loads(response.readline(8192))
+        if 'error' in result:
+            raise OciOperationError(result['error'], result.get('status'))
+        return result
+
+    def _report(self, operation, error):
+        # OCI errors may include URLs or other authentication details.
+        self.logger.warning("OCI downloads %s failed (%s, status=%s)",
+                            operation, type(error).__name__, getattr(error, "status", None))
+
+    def upload(self, job_id, path, expires, content_type, disposition):
+        name = f"akis/{uuid4().hex}/{path.name}"
+        try:
+            size = path.stat().st_size
+            if size <= 0 or size > self.max_bytes or time.time() >= expires:
+                return
+            with self._transfer_lock:
+                with self.state.db() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    used, = db.execute(
+                        "SELECT COALESCE(SUM(bytes), 0) FROM oci_downloads WHERE bucket=?",
+                        (self.bucket,),
+                    ).fetchone()
+                    if used + size > self.max_bytes:
+                        return
+                    db.execute("INSERT INTO oci_downloads (name,bucket,job_id,bytes,expires) VALUES (?,?,?,?,?)",
+                               (name, self.bucket, job_id, size, expires))
+                self._uploading.add(name)
+            try:
+                with path.open("rb") as stream:
+                    self._call('upload', fd=stream.fileno(), name=name, size=size,
+                               content_type=content_type, disposition=disposition)
+                with self.state.db() as db:
+                    db.execute("UPDATE oci_downloads SET uploaded=1 WHERE name=?", (name,))
+            finally:
+                with self._transfer_lock:
+                    self._uploading.discard(name)
+        except Exception as error:
+            self._report("upload", error)
+
+    def download_url(self, job_id, expires):
+        try:
+            with self._link_lock:
+                with self.state.db() as db:
+                    item = db.execute(
+                        "SELECT name, access_uri FROM oci_downloads WHERE bucket=? AND job_id=? "
+                        "AND expires=? AND expires>? AND uploaded=1 ORDER BY rowid DESC LIMIT 1",
+                        (self.bucket, job_id, expires, time.time()),
+                    ).fetchone()
+                if item is None:
+                    return None
+                name, access_uri = item
+                if access_uri is None:
+                    par = self._call('link', name=name, expires=expires)
+                    access_uri = par['url']
+                    with self.state.db() as db:
+                        db.execute("UPDATE oci_downloads SET par_id=?, access_uri=? WHERE name=?",
+                                   (par['id'], access_uri, name))
+                return access_uri
+        except Exception as error:
+            self._report("download link", error)
+            return None
+
+    def prepare_remote_upload(self, job_id, filename, expires):
+        """Create a short-lived ObjectWrite PAR URL for direct worker upload to OCI."""
+        name = f"akis/{uuid4().hex}/{filename}"
+        try:
+            now = time.time()
+            if now >= expires:
+                return None
+            with self._transfer_lock:
+                with self.state.db() as db:
+                    used, = db.execute(
+                        "SELECT COALESCE(SUM(bytes), 0) FROM oci_downloads WHERE bucket=?",
+                        (self.bucket,),
+                    ).fetchone()
+                    if used >= self.max_bytes:
+                        return None
+            write_exp = min(float(expires), now + 1800)
+            par = self._call('write_link', name=name, expires=write_exp)
+            return {'name': name, 'write_url': par['url'], 'write_par_id': par['id']}
+        except Exception as error:
+            self._report("write link", error)
+            return None
+
+    def complete_remote_upload(self, job_id, name, write_par_id, size, expires):
+        """Register a remotely uploaded OCI object and retire its one-time write PAR."""
+        try:
+            if write_par_id:
+                try:
+                    self._delete('delete_link', write_par_id, 'PreauthenticatedRequestNotFound')
+                except Exception:
+                    pass
+            if not size or size <= 0 or size > self.max_bytes or time.time() >= expires:
+                self._delete('delete_object', name, 'ObjectNotFound')
+                return False
+            with self._transfer_lock:
+                with self.state.db() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    used, = db.execute(
+                        "SELECT COALESCE(SUM(bytes), 0) FROM oci_downloads WHERE bucket=?",
+                        (self.bucket,),
+                    ).fetchone()
+                    if used + size > self.max_bytes:
+                        self._delete('delete_object', name, 'ObjectNotFound')
+                        return False
+                    db.execute(
+                        "INSERT OR REPLACE INTO oci_downloads (name,bucket,job_id,bytes,expires,uploaded) VALUES (?,?,?,?,?,1)",
+                        (name, self.bucket, job_id, int(size), float(expires)),
+                    )
+            return True
+        except Exception as error:
+            self._report("complete remote upload", error)
+            return False
+
+    def abort_remote_upload(self, name, write_par_id):
+        """Best-effort cleanup if a remote worker upload was cancelled or failed."""
+        try:
+            if write_par_id:
+                self._delete('delete_link', write_par_id, 'PreauthenticatedRequestNotFound')
+            if name:
+                self._delete('delete_object', name, 'ObjectNotFound')
+        except Exception:
+            pass
+
+    def purge_expired(self):
+        try:
+            with self.state.db() as db:
+                items = db.execute(
+                    "SELECT name FROM oci_downloads WHERE bucket=? "
+                    "AND (expires<=? OR NOT EXISTS "
+                    "(SELECT 1 FROM snapshots WHERE snapshots.id=oci_downloads.job_id)) "
+                    "ORDER BY expires LIMIT 100",
+                    (self.bucket, time.time()),
+                ).fetchall()
+            if not items:
+                return
+            for name, in items:
+                with self._link_lock:
+                    with self._transfer_lock:
+                        if name in self._uploading:
+                            continue
+                    # Read the latest PAR in case a download started after the sweep selected this row.
+                    with self.state.db() as db:
+                        current = db.execute(
+                            "SELECT par_id, bytes FROM oci_downloads WHERE name=?", (name,),
+                        ).fetchone()
+                    if current is None:
+                        continue
+                    par_id, remaining = current
+                    if remaining:
+                        self._delete('delete_object', name, 'ObjectNotFound')
+                        with self.state.db() as db:
+                            db.execute("UPDATE oci_downloads SET bytes=0, uploaded=0 WHERE name=?", (name,))
+                    if par_id:
+                        self._delete('delete_link', par_id, 'PreauthenticatedRequestNotFound')
+                    with self.state.db() as db:
+                        db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
+        except Exception as error:
+            self._report("cleanup", error)
+
+    def _delete(self, operation, identifier, not_found):
+        try:
+            self._call(operation, name=identifier)
+        except OciOperationError as error:
+            if error.status != 404 or error.code != not_found:
+                raise
+
+    def cleaner(self):
+        while True:
+            self.purge_expired()
+            time.sleep(60)

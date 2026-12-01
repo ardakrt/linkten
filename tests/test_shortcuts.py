@@ -23,7 +23,7 @@ class ShortcutTests(unittest.TestCase):
         self.browser=self.store.login('shortcut@example.invalid','original-password',True)
         self.token=self.store.rotate_shortcut(self.uid)
         self.headers={'Authorization':'Bearer '+self.token}
-        self.client=self.module.app.test_client();self.base='https://video.ardakaratas.com.tr'
+        self.client=self.module.app.test_client();self.base='https://linkten.app'
         for name,value in [('accounts',self.store),('jobs',{}),('DATA',Path(self.temp.name))]:
             p=patch.object(self.module,name,value);p.start();self.addCleanup(p.stop)
 
@@ -197,7 +197,7 @@ class ShortcutTests(unittest.TestCase):
         self.assertEqual(response.data,b'jpeg');self.assertIn('no-store',response.headers['Cache-Control']);response.close()
         encoded=self.get(path+'?encoding=base64',headers=self.headers)
         self.assertEqual(encoded.status_code,200)
-        self.assertEqual(encoded.json,dict(content_base64='anBlZw==',filename='AKIS-1.jpg',mime_type='image/jpeg'))
+        self.assertEqual(encoded.json,dict(content_base64='anBlZw==',filename='LINKTEN-1.jpg',mime_type='image/jpeg'))
         self.assertIn('no-store',encoded.headers['Cache-Control'])
         self.assertEqual(self.get(path+'?encoding=base64').status_code,401)
         self.assertEqual(self.get(path.replace('/0/','/1/'),headers=self.headers).status_code,404)

@@ -1,12 +1,80 @@
-const CACHE='akis-shell-v71';
-const SHELL=['/indir/static/home.css?v=1','/indir/static/home.js?v=2','/indir/static/result.css?v=59','/indir/static/preparation.js?v=59','/indir/static/download-options.js?v=47','/indir/static/enhancements.js?v=34','/indir/static/theme.js?v=33','/indir/','/indir/static/style.css?v=58','/indir/static/history.js?v=49','/indir/static/settings.js?v=54','/indir/static/app.js?v=64','/indir/static/extras.js?v=61','/indir/static/akis.svg?v=33'];
-self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));});
-self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('akis-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});
-self.addEventListener('fetch',event=>{
-  const url=new URL(event.request.url);
-  if(event.request.method!=='GET'||url.origin!==self.location.origin||url.pathname.startsWith('/indir/api/'))return;
-  if(event.request.mode==='navigate'&&url.pathname.startsWith('/indir/')){
-    event.respondWith(fetch(event.request).catch(()=>caches.match('/indir/')));return;
+const CACHE = 'linkten-shell-v163';
+const BASE = new URL('./', self.registration.scope).pathname;
+const OFFLINE_HOME = BASE + '?shell=1';
+const SHELL = [
+  'static/common.js?v=11',
+  'static/theme.js?v=37',
+  'static/style.css?v=102',
+  'static/result.css?v=79',
+  'static/home.css?v=34',
+  'static/grain.svg?v=1',
+  'static/enhancements.js?v=45',
+  'static/app.js?v=95',
+  'static/download-options.js?v=51',
+  'static/preparation.js?v=64',
+  'static/extras.js?v=74',
+  'static/home.js?v=19',
+  'static/profile.js?v=7',
+  'static/public-profile.js?v=2',
+  'static/linkten.svg?v=1',
+  'static/icon-192.png?v=34',
+  'static/icon-512.png?v=34',
+  'static/manifest.webmanifest?v=35',
+].map((asset) => BASE + asset).concat(OFFLINE_HOME);
+const SHELL_SET = new Set(SHELL.map((path) => new URL(path, self.location.origin).href));
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => cache.addAll(SHELL))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => (key.startsWith('akis-shell-') || key.startsWith('linkten-shell-')) && key !== CACHE)
+            .map((key) => caches.delete(key)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (
+    event.request.method !== 'GET' ||
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith(BASE + 'api/') ||
+    url.pathname.startsWith('/indir/api/') ||
+    url.pathname.startsWith('/api/')
+  ) {
+    return;
   }
-  if(SHELL.some(path=>new URL(path,self.location.origin).href===url.href))event.respondWith(caches.match(event.request).then(cached=>cached||fetch(event.request)));
+  if (event.request.mode === 'navigate' && url.pathname.startsWith(BASE)) {
+    event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE_HOME)));
+    return;
+  }
+  const isVersionedStatic = (url.pathname.startsWith(BASE + 'static/') || url.pathname.startsWith('/static/')) && url.searchParams.has('v');
+  if (SHELL_SET.has(url.href) || isVersionedStatic) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((resp) => {
+          if (resp && resp.ok && resp.type === 'basic') {
+            const copy = resp.clone();
+            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+          }
+          return resp;
+        });
+      }),
+    );
+  }
 });

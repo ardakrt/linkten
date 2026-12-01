@@ -38,7 +38,7 @@ const assert = require('node:assert/strict');
         });
         return {
           ok: true,
-          filePath: 'C:\\Users\\ardak\\Downloads\\Akış\\blocked-video.mp4',
+          filePath: 'C:\\Users\\ardak\\Downloads\\Linkten\\blocked-video.mp4',
           title: opts.title || 'Blocked X Video',
           platform: 'X',
           size: 5242880
@@ -155,8 +155,8 @@ const assert = require('node:assert/strict');
 
   const desktopCalls = await page.evaluate(() => window.__desktopCalls);
   assert.equal(desktopCalls.start.length, 1);
-  assert.equal(desktopCalls.opened[0], 'C:\\Users\\ardak\\Downloads\\Akış\\blocked-video.mp4');
-  assert.equal(desktopCalls.shown[0], 'C:\\Users\\ardak\\Downloads\\Akış\\blocked-video.mp4');
+  assert.equal(desktopCalls.opened[0], 'C:\\Users\\ardak\\Downloads\\Linkten\\blocked-video.mp4');
+  assert.equal(desktopCalls.shown[0], 'C:\\Users\\ardak\\Downloads\\Linkten\\blocked-video.mp4');
 
   // Mobile viewport overflow check
   await page.setViewportSize({ width: 390, height: 844 });

@@ -99,6 +99,31 @@ class FeatureTests(unittest.TestCase):
         job['audio_available']=False
         self.assertEqual(self.client.post('/indir/api/jobs/'+key+'/preview',json={}).status_code,409)
 
+    def test_multi_video_preview_targets_requested_video_index(self):
+        key,job=self.job();folder=self.root/key;folder.mkdir()
+        job['platform']='X'
+        job['url']='https://x.com/user/status/1234567890'
+        job['selected_video']=1
+        job['video_entries']=[
+            {'index':1,'title':'V1','audio_available':True,'qualities':['best',720]},
+            {'index':2,'title':'V2','audio_available':True,'qualities':['best',1080]},
+        ]
+        (folder/'source-entries.json').write_text('[{"id":"v1"},{"id":"v2"}]',encoding='utf-8')
+        res=self.client.post('/indir/api/jobs/'+key+'/preview',json={'video_index':2})
+        self.assertEqual(res.status_code,200)
+        self.assertEqual(job['_preview_video'],2)
+        def create(args,directory,*rest):
+            self.assertIn('--load-info-json',args)
+            self.assertIn('entry.info.json',args[args.index('--load-info-json')+1])
+            (directory/'source.m4a').write_bytes(b'audio-v2')
+            (directory/'sample-2.mp3').write_bytes(b'ID3-v2');return ''
+        with patch.object(self.module,'run_process',side_effect=create),patch.object(self.module.subprocess,'run') as probe:
+            probe.return_value.stdout='15.0';self.module.prepare_audio_preview(key)
+        self.assertEqual(self.client.get('/indir/api/jobs/'+key+'/preview?video_index=2').json['status'],'ready')
+        self.assertEqual(self.client.get('/indir/api/jobs/'+key+'/preview?video_index=1').json['status'],'idle')
+        fres=self.client.get('/indir/api/jobs/'+key+'/preview/file?video_index=2')
+        self.assertEqual(fres.status_code,200);self.assertEqual(fres.data,b'ID3-v2');fres.close()
+
     def test_history_period_and_kind_filters_compose_with_search(self):
         key,job=self.job('complete','a');self.store.record_download(self.uid,key,job)
         other,old=self.job('complete','b');old['mode']='audio';self.store.record_download(self.uid,other,old)
@@ -173,6 +198,19 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(self.module.jobs[first]['status'],'queued')
             self.assertEqual(self.module.jobs[second]['status'],'ready')
             self.assertEqual(self.module.jobs[third]['status'],'complete')
+
+    def test_restart_removes_expired_video_even_if_its_directory_is_recent(self):
+        key, job = self.job('complete', 'e')
+        folder = self.root / key
+        folder.mkdir()
+        (folder / 'video.mp4').write_bytes(b'test')
+        job['_expires_at'] = time.time() - 1
+        self.module.state.save(job)
+        self.module.jobs.pop(key)
+        with patch.object(self.module, 'work', JobQueue(self.module.jobs, self.module.state)):
+            self.module.restore_jobs()
+        self.assertFalse(folder.exists())
+        self.assertNotIn(key, self.module.jobs)
 
     def test_restart_preserves_complete_image_jobs_and_expires_missing_ones(self):
         ok_id, ok_job = self.job('complete', 'a')
@@ -272,6 +310,10 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(self.client.post('/indir/api/queue/clear',json={}).json['count'],2)
         remaining={j['id'] for j in self.client.get('/indir/api/jobs').json['items']}
         self.assertIn(k3,remaining);self.assertNotIn(k1,remaining);self.assertNotIn(k2,remaining)
+        k4,j4=self.job('ready','4');k5,j5=self.job('ready','5')
+        self.assertEqual(self.client.post('/indir/api/queue/clear',json={'include_ready':True,'exclude_id':k5}).json['count'],1)
+        remaining2={j['id'] for j in self.client.get('/indir/api/jobs').json['items']}
+        self.assertIn(k5,remaining2);self.assertNotIn(k4,remaining2)
 
     def test_cancel_stops_only_the_active_extractor(self):
         key,job=self.job('downloading');job['cancel_requested']=True
@@ -356,11 +398,14 @@ class FeatureTests(unittest.TestCase):
 
     def test_pwa_scope_icons_and_worker(self):
         manifest=json.loads((self.module.ROOT/'static/manifest.webmanifest').read_text(encoding='utf-8-sig'))
-        self.assertEqual(manifest['scope'],'/indir/')
+        self.assertEqual(manifest['scope'],'/')
+        self.assertEqual(manifest['start_url'],'/?source=app')
         for icon in manifest['icons']:
             self.assertTrue((self.module.ROOT/'static'/Path(urlsplit(icon['src']).path).name).is_file())
+        self.assertTrue((self.module.ROOT/'static/common.js').is_file())
         response=self.client.get('/indir/sw.js');self.assertEqual(response.status_code,200)
-        self.assertEqual(response.headers['Cache-Control'],'no-store');response.close()
+        self.assertEqual(response.headers['Cache-Control'],'no-store')
+        self.assertIn(b'static/common.js',response.data);response.close()
 
 
     def test_download_ignores_retired_clip_fields_and_saves_name(self):
@@ -402,11 +447,15 @@ class FeatureTests(unittest.TestCase):
             response=self.client.get(route)
             self.assertEqual(response.status_code,200)
             self.assertIn(marker,response.data);response.close()
+        for route,target in [('/indir/gecmis/','../gecmis'),('/indir/ayarlar/','../ayarlar'),('/indir/desktop-auth/','../desktop-auth')]:
+            response=self.client.get(route)
+            self.assertEqual(response.status_code,301)
+            self.assertEqual(response.headers['Location'],target)
         self.auth.return_value=None
         for route in ('/indir/gecmis','/indir/ayarlar'):
             response=self.client.get(route)
             self.assertEqual(response.status_code,302)
-            self.assertTrue(response.headers['Location'].endswith('/indir/'))
+            self.assertEqual(response.headers['Location'],'./?auth=1')
 
 
 if __name__=='__main__':unittest.main()

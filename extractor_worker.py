@@ -9,10 +9,140 @@ import yt_dlp
 from network_guard import install
 
 MAX_RUNS = int(os.environ.get('EXTRACTOR_MAX_RUNS', '24'))
+_SHARED_ADAPTERS = {}
+_EPHEMERAL_ACTIVE = False
+
+
+def _install_fast_paths():
+    """Keep TLS sockets warm across non-ephemeral runs and avoid wasted IG round-trips."""
+    with contextlib.suppress(Exception):
+        from yt_dlp.extractor import facebook, instagram, tiktok, twitter, youtube  # noqa: F401
+        import requests
+        import urllib3
+        from yt_dlp.networking._requests import RequestsHTTPAdapter, RequestsRH, RequestsSession
+
+        orig_create = RequestsRH._create_instance
+        orig_clear = RequestsRH._clear_instances
+
+        def pooled_create_instance(self, cookiejar, legacy_ssl_support=None):
+            if _EPHEMERAL_ACTIVE:
+                return orig_create(self, cookiejar, legacy_ssl_support=legacy_ssl_support)
+            key = (self.source_address, bool(legacy_ssl_support))
+            adapter = _SHARED_ADAPTERS.get(key)
+            if adapter is None:
+                adapter = RequestsHTTPAdapter(
+                    ssl_context=self._make_sslcontext(legacy_ssl_support=legacy_ssl_support),
+                    source_address=self.source_address,
+                    max_retries=urllib3.util.retry.Retry(False),
+                    pool_connections=16,
+                    pool_maxsize=16,
+                )
+                _SHARED_ADAPTERS[key] = adapter
+            session = RequestsSession()
+            session.adapters.clear()
+            session.headers = requests.models.CaseInsensitiveDict()
+            session.mount('https://', adapter)
+            session.mount('http://', adapter)
+            session.cookies = cookiejar
+            session.trust_env = False
+            return session
+
+        def pooled_clear_instances(self):
+            if _EPHEMERAL_ACTIVE:
+                return orig_clear(self)
+            self._InstanceStoreMixin__instances.clear()
+
+        RequestsRH._create_instance = pooled_create_instance
+        RequestsRH._clear_instances = pooled_clear_instances
+
+        ig_cls = instagram.InstagramIE
+        orig_ig_init = ig_cls._real_initialize
+        orig_ig_extract = ig_cls._real_extract
+        orig_ig_extract_product = ig_cls._extract_product
+        traverse_obj = instagram.traverse_obj
+
+        def _ig_music_from_product(product_info):
+            if not isinstance(product_info, dict):
+                return None
+            containers = []
+            mm = product_info.get('music_metadata')
+            if isinstance(mm, dict):
+                containers.append(mm.get('music_info'))
+            cm = product_info.get('clips_metadata')
+            if isinstance(cm, dict):
+                containers.append(cm)
+                containers.append(cm.get('music_info'))
+            for container in containers:
+                if not isinstance(container, dict):
+                    continue
+                asset = container.get('music_asset_info') or container.get('original_sound_info')
+                if not isinstance(asset, dict):
+                    continue
+                music_url = asset.get('progressive_download_url')
+                if isinstance(music_url, str) and music_url.startswith('https://'):
+                    cinfo = container.get('music_consumption_info') or asset.get('consumption_info') or {}
+                    start_ms = cinfo.get('audio_asset_start_time_in_ms')
+                    if start_ms is None and isinstance(asset.get('highlight_start_times_in_ms'), list) and asset['highlight_start_times_in_ms']:
+                        start_ms = asset['highlight_start_times_in_ms'][0]
+                    dur_ms = cinfo.get('overlap_duration_in_ms') or asset.get('duration_in_ms')
+                    music = {'url': music_url, 'ext': 'm4a'}
+                    if isinstance(start_ms, (int, float)) and start_ms > 0:
+                        music['start_ms'] = int(start_ms)
+                    if isinstance(dur_ms, (int, float)) and dur_ms > 0:
+                        music['duration_ms'] = int(dur_ms)
+                    return music
+            return None
+
+        def wrapped_ig_extract_product(self, product_info, video_id=None, get_comments=True):
+            info_dict = orig_ig_extract_product(self, product_info, video_id=video_id, get_comments=get_comments)
+            if isinstance(info_dict, dict):
+                has_videos = bool(info_dict.get('formats')) or any(
+                    isinstance(e, dict) and e.get('formats') for e in (info_dict.get('entries') or [])
+                )
+                if not has_videos:
+                    item = product_info[0] if isinstance(product_info, list) and product_info else product_info
+                    music = _ig_music_from_product(item)
+                    if music:
+                        info_dict['_akis_music'] = music
+            return info_dict
+
+        def fast_ig_init(self):
+            if self._is_logged_in or self._can_impersonate:
+                return orig_ig_init(self)
+
+        def fast_ig_extract(self, url):
+            if self._is_logged_in or self._can_impersonate:
+                return orig_ig_extract(self, url)
+            video_id, clean_url = self._match_valid_url(url).group('id', 'url')
+            try:
+                webpage, urlh = self._download_webpage_handle(
+                    f'https://www.instagram.com/p/{video_id}', video_id, impersonate=False)
+                if not self._is_login_redirect(urlh.url):
+                    media = traverse_obj(webpage, (
+                        {self._SJS_RE.findall}, ..., {json.loads},
+                        'require', ..., ..., ..., '__bbox', 'require',
+                        lambda _, v: v[0] == 'RelayPrefetchedStreamCache', ...,
+                        lambda _, v: v['__bbox']['result']['data']['xig_polaris_media'],
+                        '__bbox', 'result', 'data', 'xig_polaris_media', {dict}, any))
+                    product_info = traverse_obj(media, ('if_not_gated_logged_out', {dict}))
+                    if product_info:
+                        info_dict = self._extract_product(product_info, video_id=video_id, get_comments=False)
+                        if info_dict.get('_type') == 'playlist' or info_dict.get('formats'):
+                            return info_dict
+            except Exception:
+                pass
+            orig_ig_init(self)
+            return orig_ig_extract(self, clean_url)
+
+        ig_cls._extract_product = wrapped_ig_extract_product
+        ig_cls._real_initialize = fast_ig_init
+        ig_cls._real_extract = fast_ig_extract
 
 
 def main():
+    global _EPHEMERAL_ACTIVE
     install()
+    _install_fast_paths()
     # Recycle periodically to bound growth in library caches.
     for index in range(MAX_RUNS):
         line = sys.stdin.readline()
@@ -21,6 +151,7 @@ def main():
         request = json.loads(line)
         code = 0
         force_retire = bool(request.get('ephemeral'))
+        _EPHEMERAL_ACTIVE = force_retire
         with open(request['log'], 'w', encoding='utf-8', buffering=1) as log:
             with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
                 try:

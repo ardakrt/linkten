@@ -9,7 +9,7 @@ from contextlib import closing
 import control_center as control
 import library_catalog
 
-SERVICE_NODES=(('web','Nginx','nginx.service'),('akis','Akış','video-downloader.service'),
+SERVICE_NODES=(('web','Nginx','nginx.service'),('akis','Linkten','video-downloader.service'),
  ('jellyfin','Jellyfin','jellyfin.service'),('dashboard','JellyPanel','dashboard.service'),
  ('drive','Drive bağlantısı','jellyfin-metadata-mount.service'),('metadata','TMDB işleyicisi','tmdb-metadata.service'),
  ('sync','İçerik eşitleme','xtream-sync.service'),('minecraft','Minecraft','minecraft.service'))
@@ -71,9 +71,11 @@ def search(params):
         result=library_catalog.search({'q':q,'kind':'all'})
         return [{k:r.get(k) for k in ('title','year','kind','item_id')} for r in result['matches']],result['catalog_limited'] or result['more_results']
     def members():
-        columns=sql_rows(control.MEMBERS,'PRAGMA table_info(members)');name='display_name' if any(r['name']=='display_name' for r in columns) else "''"
-        rows=sql_rows(control.MEMBERS,f'SELECT id,email,{name} AS display_name,approved,video_access FROM members ORDER BY created DESC LIMIT 2001')
-        return [{'id':r['id'],'title':r['display_name'] or r['email'],'email':r['email'],'approved':bool(r['approved']),'video_access':bool(r['video_access'])} for r in rows[:2000] if matches(r['display_name'],r['email'],r['id'])],len(rows)>2000
+        columns=sql_rows(control.MEMBERS,'PRAGMA table_info(members)');col_names={r['name'] for r in columns}
+        name='display_name' if 'display_name' in col_names else "''"
+        vip='is_vip' if 'is_vip' in col_names else '0'
+        rows=sql_rows(control.MEMBERS,f'SELECT id,email,{name} AS display_name,approved,video_access,{vip} AS is_vip FROM members ORDER BY created DESC LIMIT 2001')
+        return [{'id':r['id'],'title':r['display_name'] or r['email'],'email':r['email'],'approved':bool(r['approved']),'video_access':bool(r['video_access']),'is_vip':bool(r['is_vip'])} for r in rows[:2000] if matches(r['display_name'],r['email'],r['id'])],len(rows)>2000
     def jobs():
         rows=sql_rows(control.MEMBERS,'SELECT m.job_id,m.platform,m.status,m.created,h.title FROM job_metrics m LEFT JOIN download_history h ON h.job_id=m.job_id ORDER BY m.created DESC LIMIT 1001')
         by_id={r['job_id']:{'id':r['job_id'],'title':r['title'] or str(r['platform'])+' · '+r['job_id'][:8],'platform':r['platform'],'status':r['status'],'created':r['created']} for r in rows[:1000]}

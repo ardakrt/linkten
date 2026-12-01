@@ -59,6 +59,26 @@ class HistoryTests(unittest.TestCase):
         self.store.manage(self.uid,'delete')
         with self.store.db() as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM download_history').fetchone()[0],0)
 
+    def test_object_download_redirect_still_checks_ownership_and_expiry(self):
+        from unittest.mock import Mock
+
+        self.job['_expires_at'] = time.time() + 3600
+        store = Mock()
+        store.download_url.return_value = 'https://objectstorage.example.test/p/test'
+        path = '/indir/api/jobs/' + self.job_id + '/file'
+        with patch.object(self.module, 'oci_downloads', store):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.location, store.download_url.return_value)
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            self.assertEqual(response.headers['Referrer-Policy'], 'no-referrer')
+            self.auth.return_value = {'id': self.other, 'email': 'other@example.com', 'remember': False}
+            self.assertEqual(self.client.get(path).status_code, 404)
+            self.auth.return_value = {'id': self.uid, 'email': 'history@example.com', 'remember': False}
+            self.job['_expires_at'] = time.time() - 1
+            self.assertEqual(self.client.get(path).status_code, 404)
+            store.download_url.assert_called_once()
+
     def test_history_pagination_and_invalid_offset(self):
         for index in range(52):self.store.record_download(self.uid,str(index),self.job)
         first,more=self.store.download_history(self.uid);second,more_second=self.store.download_history(self.uid,50)
@@ -74,5 +94,28 @@ class HistoryTests(unittest.TestCase):
         self.job['status']='complete';(self.root/self.job_id/'video.mp4').unlink()
         self.assertEqual(self.client.get('/indir/api/jobs/'+self.job_id+'/file').status_code,404)
         self.assertEqual(self.store.download_history(self.uid)[0],[])
+
+    def test_photo_history_availability_and_reprepare_includes_photos(self):
+        photo_id='a'*32
+        photo_job=dict(id=photo_id,owner='member:'+self.uid,status='complete',updated=time.time(),
+            title='Photo carousel',platform='Instagram',url='https://www.instagram.com/p/AbCdEf123/',
+            thumbnail=None,quality='best',size=2048,media_type='image',items=[{'index':0,'size':1024},{'index':1,'size':1024}])
+        self.module.jobs[photo_id]=photo_job
+        self.addCleanup(lambda:self.module.jobs.pop(photo_id,None))
+        pdir=self.root/photo_id;pdir.mkdir()
+        (pdir/'photo-0.jpg').write_bytes(b'jpg0');(pdir/'photo-1.jpg').write_bytes(b'jpg1')
+        self.store.record_download(self.uid,photo_id,photo_job)
+        items=self.client.get('/indir/api/history').json['items']
+        self.assertEqual(items[0]['media_type'],'image')
+        self.assertTrue(items[0]['available'])
+        self.module.jobs.pop(photo_id)
+        with patch.object(self.module,'validate_url',return_value=('https://www.instagram.com/p/AbCdEf123/','Instagram')), \
+             patch.object(self.module.work,'put_nowait') as mock_put:
+            res=self.client.post('/indir/api/history/'+photo_id+'/prepare',json={})
+            self.assertEqual(res.status_code,202)
+            new_id=res.json['id']
+            self.addCleanup(lambda:self.module.jobs.pop(new_id,None))
+            self.assertTrue(self.module.jobs[new_id]['include_photos'])
+            mock_put.assert_called_once_with((new_id,'inspect'))
 
 if __name__=='__main__':unittest.main()

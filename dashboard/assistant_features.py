@@ -26,7 +26,7 @@ UNITS={'backup':'jellyfin-backup.service','minecraft_backup':'minecraft-backup.s
 TASK_NAMES={'backup':'Jellyfin yedeği','minecraft_backup':'Minecraft yedeği','sync':'IPTV eşitleme',
             'metadata_start':'Metadata işleyicisi','monitor_check':'İzleme kontrolü','library_scan':'Kütüphane taraması'}
 LINKS={'backup_status':('Yedekler','protection'),'backup':('Yedekler','protection'),
-       'minecraft_backup':('Yedekler','protection'),'diagnose':('Akış işlemleri','akis'),
+       'minecraft_backup':('Yedekler','protection'),'diagnose':('Linkten işlemleri','akis'),
        'changes':('Bildirim merkezi','notifications'),'status':('Servisler','services'),
        'logs':('Günlükler','logs'),'library_recent':('Kütüphane','library'),
        'sync':('TMDB ve Drive','jobs'),'research_start':('TMDB ve Drive','jobs')}
@@ -189,7 +189,7 @@ def diagnose(args):
     return {'platform':platform,'stages':stages,'largest_measured_stage':max(measured,key=lambda p:p[1])[0] if measured else None,
             'jobs':rows,'active':[{k:j.get(k) for k in ('platform','status','phase','progress')} for j in data['active'][:10]],
             'incidents':control_center.query('incidents')['items'][:8], 'checked_at':time.time(),
-            'source':'Akış aşama kayıtları ve izleme olayları','note':'Son iş örnekleri aynı video/kalite değildir. En uzun ölçülen aşama kök neden kanıtı değildir; eksik süre tahmin edilmez. Hata günlükleri logs aracıyla ayrıca incelenir.'}
+            'source':'Linkten aşama kayıtları ve izleme olayları','note':'Son iş örnekleri aynı video/kalite değildir. En uzun ölçülen aşama kök neden kanıtı değildir; eksik süre tahmin edilmez. Hata günlükleri logs aracıyla ayrıca incelenir.'}
 
 
 def changes(args):

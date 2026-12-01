@@ -1,17 +1,22 @@
-"""Queue, inspection, download, preview, history, statistics, and media delivery routes for Akış."""
+"""Queue, inspection, download, preview, history, statistics, and media delivery routes for Linkten."""
 
 import hmac
 import json
+import os
 import re
 import secrets
 import shutil
+import tempfile
 from urllib.parse import quote, urlsplit
+import urllib.request
+import zipfile
 
-from flask import Blueprint, Response, g, jsonify, request, send_file, session
+from flask import Blueprint, Response, g, jsonify, redirect, request, send_file, session, stream_with_context
 
 from download_settings import settings as download_settings
-from media import AUDIO_RATES, extension
+from media import AUDIO_RATES, download_details, extension
 from shortcut_details import alternatives, resolve_quality
+from spotify_media import parse_spotify_url
 
 
 def send_media_file(ctx, accel_path, target_path, mimetype, inline, download_name, *,
@@ -54,7 +59,8 @@ def _selected_x_video(url, requested_index=None):
 
 
 def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
-                       include_photos, select_opt, options, selected_video=1):
+                       include_photos, select_opt, options, selected_video=1,
+                       client_version=None, photo_choice=False):
     """Return a JSON response tuple if an existing job satisfies this inspection request."""
     if requested_quality is not None:
         for previous in owned:
@@ -67,15 +73,20 @@ def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
                     or bool(previous.get('include_photos')) != include_photos
                     or previous.get('clip_start') is not None
                     or previous.get('clip_end') is not None
-                    or any(previous.get(field, '' if field == 'download_name' else None) != value
+                    or bool(previous.get('watermark')) != bool(options.get('watermark'))
+                    or any(previous.get(field, '' if field == 'download_name' else (False if field == 'watermark' else None)) != value
                            for field, value in options.items())
                     or ctx.job_expired(previous)):
                 continue
             if previous['status'] == 'complete' and ctx.job_output_exists(previous, ctx.DATA / previous['id']):
+                if client_version:
+                    previous['_client_version'] = client_version
                 previous['cache_hits'] = previous.get('cache_hits', 0) + 1
                 ctx.state.save(previous)
                 return jsonify(id=previous['id'], cached=True), 202
             if previous['status'] in ctx.ACTIVE:
+                if client_version:
+                    previous['_client_version'] = client_version
                 return jsonify(id=previous['id'], reused=True), 202
         return None
 
@@ -87,10 +98,17 @@ def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
                 or previous.get('auto_prepare')
                 or bool(previous.get('include_photos')) != include_photos
                 or bool(previous.get('select_quality')) != select_opt
+                or bool(previous.get('_photo_choice')) != photo_choice
                 or ctx.job_expired(previous)):
             continue
         meta_path = ctx.DATA / previous['id'] / 'source.info.json'
-        if meta_path.is_file() and ctx.time.time() - meta_path.stat().st_mtime < 300:
+        photos_path = ctx.DATA / previous['id'] / 'source-photos.json'
+        fresh_meta = (meta_path.is_file() and ctx.time.time() - meta_path.stat().st_mtime < 300) or (
+            photos_path.is_file() and ctx.time.time() - photos_path.stat().st_mtime < 300
+        )
+        if fresh_meta:
+            if client_version:
+                previous['_client_version'] = client_version
             previous['cache_hits'] = previous.get('cache_hits', 0) + 1
             ctx.state.save(previous)
             return jsonify(id=previous['id'], cached=True), 202
@@ -99,7 +117,8 @@ def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
 
 def _create_inspection_job(ctx, url, platform, *, key=None, requested_quality=None, mode='video',
                            ios_compatible=False, include_photos=False, select_quality=False,
-                           selected_video=1, options=None):
+                           selected_video=1, shortcut_auto_mode=None, client_version=None, options=None,
+                           photo_choice=False, exact_menu=False):
     """Create and enqueue an inspection job while the caller holds ctx.lock."""
     job_id = secrets.token_hex(16)
     owner = session['owner']
@@ -121,6 +140,10 @@ def _create_inspection_job(ctx, url, platform, *, key=None, requested_quality=No
         include_photos=include_photos,
         select_quality=select_quality,
         selected_video=selected_video,
+        **({'_photo_choice': True} if photo_choice else {}),
+        **({'_shortcut_auto_mode': shortcut_auto_mode} if shortcut_auto_mode else {}),
+        **({'_exact_menu': True} if exact_menu else {}),
+        **({'_client_version': client_version} if client_version else {}),
         **(options or {}),
     )
     if owner.startswith('guest:'):
@@ -129,6 +152,25 @@ def _create_inspection_job(ctx, url, platform, *, key=None, requested_quality=No
         ctx.accounts.add_job(job_id, g.video_user['id'], platform)
     ctx.work.put_nowait((job_id, 'inspect'))
     return job_id
+
+
+def mark_history_available(ctx, member_id, rows):
+    owner = 'member:' + member_id
+    with ctx.lock:
+        for row in rows:
+            job = ctx.jobs.get(row['job_id'])
+            if job and job['owner'] != owner:
+                job = None
+            is_image = row.get('media_type') == 'image' or (job is not None and job.get('media_type') == 'image')
+            if is_image:
+                row['media_type'] = 'image'
+            available = job and job['status'] == 'complete' and not ctx.job_expired(job)
+            folder = ctx.DATA / row['job_id']
+            row['available'] = bool(available and (
+                ctx.job_output_exists(job, folder) if is_image
+                else (folder / ('video.' + extension(row))).is_file()
+            ))
+    return rows
 
 
 def register_jobs(ctx):
@@ -166,35 +208,54 @@ def register_jobs(ctx):
         try:
             url, platform = ctx.validate_url(body.get('url'))
         except (ValueError, OSError):
-            return jsonify(error='Geçerli, herkese açık bir YouTube, X, TikTok, Instagram veya Facebook HTTPS bağlantısı gir.'), 400
+            return jsonify(error='Geçerli, herkese açık bir YouTube, Spotify, X, TikTok, Instagram veya Facebook HTTPS bağlantısı gir.'), 400
         try:
             selected_video = _selected_x_video(url, body.get('video_index')) if platform == 'X' else 1
         except ValueError as error:
             return jsonify(error=str(error)), 400
 
         select_opt = bool(shortcut_req and body.get('select_quality') is True)
+        photo_choice = bool(not shortcut_req and body.get('photo_choice') is True and requested_quality is None and include_photos)
+        shortcut_auto = body.get('_shortcut_auto_mode') if shortcut_req else None
+        exact_menu = bool(shortcut_req and body.get('_shortcut_exact_menu'))
+        client_version = body.get('_client_version') if shortcut_req else None
         with ctx.lock:
             owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
             key = ctx.video_key(url, platform, selected_video if platform == 'X' else None)
-            reused = _find_reusable_job(
+            reused = None if shortcut_auto else _find_reusable_job(
                 ctx, owned, key, requested_quality, mode, ios_compatible,
                 include_photos, select_opt, options, selected_video=selected_video,
+                client_version=client_version, photo_choice=photo_choice,
             )
             if reused is not None:
                 return reused
-            if len(owned) >= 24 or len(ctx.jobs) >= 96 or ctx.work.full():
+            ent = ctx.owner_entitlements(session['owner'])
+            unlimited = bool(ent and ent.get('unlimited'))
+            is_plus = bool(ent and ent.get('is_plus'))
+            owned_cap = (ent['quotas']['max_owned_jobs'] if is_plus else 140) if ent else 140
+            non_sp_cap = (ent['quotas']['max_owned_non_spotify'] if is_plus else 24) if ent else 24
+            owned_non_spotify = sum(1 for j in owned if j.get('platform') != 'Spotify')
+            if (not unlimited and (len(owned) >= owned_cap or (platform != 'Spotify' and owned_non_spotify >= non_sp_cap))) or len(ctx.jobs) >= 400 or ctx.work.full():
+                if not is_plus and session['owner'].startswith('member:') and len(ctx.jobs) < 400 and not ctx.work.full():
+                    return ctx.plus_upgrade_response('Free plan işlem sınırına ulaştın. Ücretsiz Linkten+ ile daha geniş kota kullanabilirsin.')
                 return jsonify(error='İşlem sınırına ulaşıldı. Daha sonra tekrar dene.'), 429
             try:
-                ctx.admit_work(session['owner'])
+                ctx.admit_work(session['owner'], spotify_audio=(platform == 'Spotify'))
             except ctx.JoinPrompt as error:
                 return ctx.join_response(error)
+            except ctx.PlusUpgradePrompt as error:
+                return ctx.plus_upgrade_response(error)
             except ValueError as error:
                 return jsonify(error=str(error)), 429
             job_id = _create_inspection_job(
                 ctx, url, platform, key=key, requested_quality=requested_quality, mode=mode,
                 ios_compatible=ios_compatible, include_photos=include_photos,
-                select_quality=select_opt, selected_video=selected_video, options=options,
+                select_quality=select_opt, selected_video=selected_video,
+                shortcut_auto_mode=shortcut_auto, client_version=client_version, options=options,
+                photo_choice=photo_choice, exact_menu=exact_menu,
             )
+            if select_opt and not shortcut_auto and not exact_menu and requested_quality is None and hasattr(ctx, 'setup_instant_menu'):
+                ctx.setup_instant_menu(ctx.jobs[job_id])
         return jsonify(id=job_id), 202
 
     def download(job_id, payload=None):
@@ -202,6 +263,8 @@ def register_jobs(ctx):
         quality = payload.get('quality')
         mode = payload.get('mode', 'video')
         req_video = payload.get('video_index')
+        if mode == 'photos':
+            return start_mixed_photos_download(job_id)
         if mode not in ('video', 'audio'):
             return jsonify(error='Geçerli bir dosya türü seç.'), 400
         if req_video is not None and (type(req_video) is not int or req_video < 1):
@@ -214,6 +277,10 @@ def register_jobs(ctx):
                 return jsonify(error='Önizleme hazırlanıyor. Biraz sonra kalite seçebilirsin.'), 409
             if job['status'] != 'ready':
                 return jsonify(error='Listeden bir kalite seç.'), 400
+            if job.get('spotify_kind') in ('playlist', 'album'):
+                return jsonify(error='Çalma listesinden veya albümden indirmek istediğin içerikleri seç.'), 400
+            if job.get('platform') == 'Spotify' and mode != 'audio':
+                return jsonify(error='Spotify şarkıları yalnızca MP3 ses olarak indirilebilir.'), 400
             if req_video is not None and req_video != job.get('selected_video', 1):
                 entries = job.get('video_entries') or []
                 if not entries or req_video > len(entries):
@@ -241,6 +308,12 @@ def register_jobs(ctx):
                     estimates=summary['estimates'],
                     audio_available=summary['audio_available'],
                 )
+                if 'quality_labels' in summary:
+                    job['quality_labels'] = summary['quality_labels']
+                if 'best_source_bytes' in summary:
+                    job['best_source_bytes'] = summary['best_source_bytes']
+                if 'instant_qualities' in summary:
+                    job['instant_qualities'] = summary['instant_qualities']
             allowed = (
                 (type(quality) is int and quality in AUDIO_RATES and job.get('audio_available', True))
                 if mode == 'audio'
@@ -253,15 +326,27 @@ def register_jobs(ctx):
             except ValueError as error:
                 return jsonify(error=str(error)), 400
             try:
-                ctx.admit_work(session['owner'])
+                ctx.admit_work(session['owner'], spotify_audio=(job.get('platform') == 'Spotify'))
             except ctx.JoinPrompt as error:
                 return ctx.join_response(error)
+            except ctx.PlusUpgradePrompt as error:
+                return ctx.plus_upgrade_response(error)
             except ValueError as error:
                 return jsonify(error=str(error)), 429
-            job.update(
-                status='queued', quality=quality, mode=mode,
-                updated=ctx.time.time(), progress=0, phase='queued', **options,
-            )
+            job.update({
+                **options,
+                'status': 'queued',
+                'quality': quality,
+                'mode': mode,
+                'watermark': bool(payload.get('watermark')),
+                'updated': ctx.time.time(),
+                'progress': 0,
+                'phase': 'queued',
+            })
+            if job.get('photo_post'):
+                job['_photo_retry_target'] = mode
+            else:
+                job.pop('_photo_retry_target', None)
             ctx.work.put_nowait((job_id, 'download'))
         return jsonify(ok=True), 202
 
@@ -271,28 +356,44 @@ def register_jobs(ctx):
             if not job or job['status'] != 'complete' or ctx.job_expired(job):
                 return jsonify(error='Dosya bulunamadı veya henüz hazır değil.'), 404
             ext = extension(job)
-            mime = 'audio/mpeg' if ext == 'mp3' else 'video/mp4'
             target = ctx.DATA / job_id / ('video.' + ext)
-            if not target.is_file():
+            expires = job.get('_expires_at')
+            oci_job_id = job.get('_oci_source_job_id') or job_id
+            has_local = target.is_file()
+            has_oci = bool(ctx.oci_downloads is not None and expires and (job.get('_oci_ready') or has_local))
+            if not has_local and not has_oci:
                 return jsonify(error='Dosyanın süresi doldu. Videoyu yeniden hazırla.'), 404
             if request.method == 'GET' and not inline and g.video_user:
                 ctx.accounts.record_download(g.video_user['id'], job_id, job)
-            title = re.sub(r'[^\w .-]', '', job.get('download_name') or job['title'])[:100].strip() or 'video'
-            filename = title + '.' + ext
-            fallback = re.sub(r'[^A-Za-z0-9 ._-]', '', title).strip() or 'video'
-            disposition = (
-                f'{"inline" if inline else "attachment"}; '
-                f'filename="{fallback}.{ext}"; filename*=UTF-8\'\'{quote(filename)}'
-            )
-            return send_media_file(
-                ctx,
-                f'/_video_files/{job_id}/video.{ext}',
-                target,
-                mime,
-                inline,
-                filename,
-                disposition=disposition,
-            )
+            mime, filename, disposition = download_details(job, inline)
+            if request.method == 'HEAD' and has_oci and not has_local:
+                return Response(
+                    b'',
+                    mimetype=mime,
+                    headers={
+                        'Content-Disposition': disposition,
+                        'Content-Length': str(job.get('size') or 0),
+                        'Cache-Control': 'private, no-store',
+                    },
+                )
+            if not has_oci or (has_local and inline) or (has_local and request.method != 'GET'):
+                return send_media_file(
+                    ctx, f'/_video_files/{job_id}/video.{ext}', target, mime, inline, filename,
+                    disposition=disposition,
+                )
+        location = ctx.oci_downloads.download_url(oci_job_id, expires)
+        with ctx.lock:
+            current = owned_job(job_id)
+            if current is not job or current['status'] != 'complete' or ctx.job_expired(current):
+                return jsonify(error='Dosya bulunamadı veya henüz hazır değil.'), 404
+            if location:
+                return redirect(location)
+            if target.is_file():
+                return send_media_file(
+                    ctx, f'/_video_files/{job_id}/video.{ext}', target, mime, inline, filename,
+                    disposition=disposition,
+                )
+            return jsonify(error='Dosyanın süresi doldu. Videoyu yeniden hazırla.'), 404
 
     @bp.post(base + '/api/inspect')
     def inspect():
@@ -312,6 +413,7 @@ def register_jobs(ctx):
                 return jsonify(error='Kayıtlı kalite geçerli değil. Bağlantıyı yeniden ekle.'), 400
         return enqueue_inspection(dict(
             url=row['url'], quality=quality, mode=row['mode'],
+            include_photos=(row.get('media_type') == 'image' or row['mode'] != 'audio'),
             download_name=row.get('download_name', ''),
         ))
 
@@ -328,7 +430,7 @@ def register_jobs(ctx):
                 item = public_job(job, True)
                 item['position'] = pending.index(job['id']) + 1 if job['id'] in pending else None
                 items.append(item)
-        return jsonify(items=items)
+        return jsonify(items=items, authenticated=bool(g.video_user))
 
     @bp.post(base + '/api/queue/move')
     def move_job():
@@ -371,7 +473,7 @@ def register_jobs(ctx):
         raw_cookies = body.get('ephemeral_cookies')
         if raw_cookies is not None:
             if getattr(g, 'shortcut_request', False) or not ctx.is_extension_request():
-                return jsonify(error='Geçici tarayıcı çerezleri yalnızca Akış Chrome eklentisinden kabul edilir.'), 403
+                return jsonify(error='Geçici tarayıcı çerezleri yalnızca Linkten Chrome eklentisinden kabul edilir.'), 403
             if body.get('ephemeral_confirm') is not True:
                 return jsonify(error='Geçici tarayıcı çerezi kullanımı için kullanıcı onayı gerekir.'), 400
         with ctx.lock:
@@ -404,9 +506,11 @@ def register_jobs(ctx):
             if ctx.work.full():
                 return jsonify(error='İndirme sırası dolu. Daha sonra tekrar dene.'), 429
             try:
-                ctx.admit_work(session['owner'])
+                ctx.admit_work(session['owner'], spotify_audio=(job.get('platform') == 'Spotify'))
             except ctx.JoinPrompt as error:
                 return ctx.join_response(error)
+            except ctx.PlusUpgradePrompt as error:
+                return ctx.plus_upgrade_response(error)
             except ValueError as error:
                 return jsonify(error=str(error)), 429
             if sanitized_cookies:
@@ -418,16 +522,25 @@ def register_jobs(ctx):
             job.update(
                 status='queued', phase='queued', progress=0, error=None,
                 cancel_requested=False, retry_count=0,
-                auto_prepare=selected is not None, requested_quality=selected,
+                auto_prepare=(selected is not None or job.get('_photo_retry_target') == 'photos'),
+                requested_quality=selected,
                 timings={}, updated=ctx.time.time(), error_kind=None,
                 error_code=None, retryable=False,
             )
             if getattr(g, 'shortcut_request', False):
                 job['manual_retries'] = job.get('manual_retries', 0) + 1
-            for field in ('_parts', 'downloaded_bytes', 'total_bytes', 'speed', 'eta'):
+            for field in ('_parts', 'downloaded_bytes', 'total_bytes', 'speed', 'eta',
+                          '_instant_menu', '_deferred_choice', '_deferred_mode',
+                          '_deferred_shortcut_short', '_deferred_watermark'):
                 job.pop(field, None)
             ctx.accounts.finish_job(job_id, 'queued', job)
             ctx.work.put_nowait((job_id, 'inspect'))
+        if getattr(g, 'shortcut_request', False) and body.get('inline_state') is True and hasattr(ctx, 'wait_for_shortcut_job'):
+            ctx.wait_for_shortcut_job(job_id, timeout=getattr(ctx, 'SHORTCUT_INLINE_WAIT', 12.0))
+            with ctx.lock:
+                cur = owned_job(job_id)
+                if cur and not ctx.job_expired(cur) and hasattr(ctx, 'build_shortcut_job_dict'):
+                    return jsonify(ok=True, accepted='yes', **ctx.build_shortcut_job_dict(job_id, cur)), 202
         return jsonify(id=job_id, ok=True, accepted='yes'), 202
 
     @bp.get(base + '/api/jobs/<job_id>')
@@ -438,41 +551,83 @@ def register_jobs(ctx):
                 return jsonify(error='İşlem bulunamadı veya süresi doldu. Linki yeniden gönder.'), 404
             return jsonify(public_job(job))
 
+    def _preview_video_target(job, raw_index):
+        entries = job.get('video_entries') or []
+        if raw_index is None or raw_index == '':
+            return int(job.get('selected_video') or 1)
+        if isinstance(raw_index, str):
+            if not raw_index.isdigit():
+                raise ValueError('Geçerli bir video seç.')
+            raw_index = int(raw_index)
+        idx = _parse_video_index(raw_index, maximum=max(len(entries), 1) if entries else 8)
+        if entries and idx > len(entries):
+            raise ValueError('Listeden geçerli bir video seç.')
+        return idx
+
+    def _preview_sample_path(job_id, target_video):
+        filename = f'sample-{target_video}.mp3' if target_video > 1 else 'sample.mp3'
+        return ctx.DATA / job_id / 'preview' / filename
+
     @bp.route(base + '/api/jobs/<job_id>/preview', methods=['GET', 'POST'])
     def audio_preview(job_id):
+        payload = request.get_json(silent=True) or {} if request.method == 'POST' else {}
+        raw_video = payload.get('video_index') if request.method == 'POST' else request.args.get('video_index')
         with ctx.lock:
             job = owned_job(job_id)
             if not job or ctx.job_expired(job):
                 return jsonify(error='İşlem bulunamadı.'), 404
-            if job['status'] not in ('ready', 'complete') or not job.get('audio_available', True):
+            try:
+                target_video = _preview_video_target(job, raw_video)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            entries = job.get('video_entries') or []
+            entry_audio = entries[target_video - 1].get('audio_available', True) if entries and target_video <= len(entries) else job.get('audio_available', True)
+            if job['status'] not in ('ready', 'complete') or not entry_audio:
                 return jsonify(error='Önce video bilgilerini al ve ses içeren bir video seç.'), 409
-            sample = ctx.DATA / job_id / 'preview' / 'sample.mp3'
-            status = job.get('preview_status', 'idle')
-            if status in ('queued', 'preparing') and job.get('_action') != 'preview':
-                status = 'idle'
-            if status == 'ready' and not sample.is_file():
+            sample = _preview_sample_path(job_id, target_video)
+            active_video = int(job.get('_preview_video') or job.get('selected_video') or 1)
+            ready_list = job.get('_ready_previews') or []
+            if sample.is_file() and (target_video in ready_list or (job.get('preview_status') == 'ready' and active_video == target_video)):
+                status = 'ready'
+            elif active_video == target_video and job.get('preview_status') in ('queued', 'preparing') and job.get('_action') == 'preview':
+                status = job['preview_status']
+            elif active_video == target_video and job.get('preview_status') == 'error':
+                status = 'error'
+            else:
                 status = 'idle'
             if request.method == 'POST' and status not in ('queued', 'preparing', 'ready'):
                 if job.get('_action') or ctx.work.full():
                     return jsonify(error='Başka bir işlem sürüyor. Biraz sonra tekrar dene.'), 409
                 try:
-                    ctx.admit_work(session['owner'])
+                    ctx.admit_work(session['owner'], spotify_audio=(job.get('platform') == 'Spotify'))
                 except ctx.JoinPrompt as error:
                     return ctx.join_response(error)
+                except ctx.PlusUpgradePrompt as error:
+                    return ctx.plus_upgrade_response(error)
                 except ValueError as error:
                     return jsonify(error=str(error)), 429
-                job.update(preview_status='queued', preview_error=None)
+                job.update(preview_status='queued', preview_error=None, _preview_video=target_video)
                 ctx.work.put_nowait((job_id, 'preview'))
                 status = 'queued'
             return jsonify(status=status, error=job.get('preview_error') if status == 'error' else None)
 
     @bp.get(base + '/api/jobs/<job_id>/preview/file')
     def audio_preview_file(job_id):
+        raw_video = request.args.get('video_index')
         with ctx.lock:
             job = owned_job(job_id)
-            if not job or ctx.job_expired(job) or job.get('preview_status') != 'ready':
+            if not job or ctx.job_expired(job):
                 return jsonify(error='Önizleme bulunamadı.'), 404
-            sample = ctx.DATA / job_id / 'preview' / 'sample.mp3'
+            try:
+                target_video = _preview_video_target(job, raw_video) if raw_video is not None else int(job.get('_preview_video') or job.get('selected_video') or 1)
+            except ValueError:
+                return jsonify(error='Önizleme bulunamadı.'), 404
+            ready_list = job.get('_ready_previews') or []
+            active_video = int(job.get('_preview_video') or job.get('selected_video') or 1)
+            is_ready = target_video in ready_list or (job.get('preview_status') == 'ready' and active_video == target_video)
+            if not is_ready:
+                return jsonify(error='Önizleme bulunamadı.'), 404
+            sample = _preview_sample_path(job_id, target_video)
             if not sample.is_file():
                 return jsonify(error='Önizleme bulunamadı.'), 404
         return send_file(sample, mimetype='audio/mpeg', conditional=True)
@@ -481,9 +636,23 @@ def register_jobs(ctx):
 
     @bp.post(base + '/api/batch')
     def batch_inspect():
-        values = request.get_json().get('urls')
-        if not isinstance(values, list) or not 1 <= len(values) <= 10:
-            return jsonify(error='Bir defada 1–10 bağlantı ekle.'), 400
+        body = request.get_json() or {}
+        values = body.get('urls')
+        batch_mode = body.get('mode')
+        batch_quality = body.get('quality')
+        if batch_mode is not None and batch_mode not in ('video', 'audio'):
+            return jsonify(error='Geçerli bir dosya türü seç.'), 400
+        if batch_quality is not None:
+            if batch_mode == 'audio':
+                if type(batch_quality) is not int or batch_quality not in AUDIO_RATES:
+                    return jsonify(error='Geçerli bir ses kalitesi seç.'), 400
+            elif batch_mode == 'video':
+                if batch_quality != 'best' and (type(batch_quality) is not int or batch_quality not in (360, 480, 720, 1080, 1440, 2160)):
+                    return jsonify(error='Geçerli bir video kalitesi seç.'), 400
+            else:
+                return jsonify(error='Geçerli bir dosya türü seç.'), 400
+        if not isinstance(values, list) or not 1 <= len(values) <= 100:
+            return jsonify(error='Bir defada en fazla 100 bağlantı ekle.'), 400
         entries = []
         seen = set()
         try:
@@ -495,6 +664,12 @@ def register_jobs(ctx):
                     raw_url = item
                     v_idx = None
                 url, platform = ctx.validate_url(raw_url)
+                if platform == 'Spotify':
+                    parsed = parse_spotify_url(url)
+                    if not parsed or parsed[0] != 'track':
+                        raise ValueError('Toplu kuyruğa yalnızca Spotify şarkı bağlantıları eklenebilir.')
+                    if batch_mode == 'video':
+                        raise ValueError('Spotify şarkıları yalnızca MP3 ses olarak indirilebilir.')
                 selected_video = _selected_x_video(url, v_idx) if platform == 'X' else 1
                 dedupe_key = (url, selected_video)
                 if dedupe_key in seen:
@@ -502,31 +677,95 @@ def register_jobs(ctx):
                 seen.add(dedupe_key)
                 entries.append((url, platform, selected_video))
         except (ValueError, TypeError, OSError):
-            return jsonify(error='Listedeki tüm bağlantılar geçerli ve desteklenen video bağlantıları olmalı.'), 400
+            return jsonify(error='Listedeki tüm bağlantılar geçerli ve desteklenen bağlantılar olmalı.'), 400
+        all_spotify = bool(entries) and all(p == 'Spotify' for _, p, _ in entries)
+        col_tracks_by_url = {}
+        from_collection = False
+        raw_col_id = body.get('collection_id')
+        if isinstance(raw_col_id, str) and re.fullmatch(r'[a-f0-9]{32}', raw_col_id):
+            with ctx.lock:
+                col_job = owned_job(raw_col_id)
+            col_file = ctx.DATA / raw_col_id / 'spotify-collection.json'
+            if col_job and col_file.is_file():
+                try:
+                    col_meta = json.loads(col_file.read_text(encoding='utf-8'))
+                    col_kind = col_job.get('spotify_kind') or col_meta.get('kind')
+                    if col_kind in ('playlist', 'album') or isinstance(col_meta.get('tracks'), list):
+                        from_collection = True
+                        col_thumb = col_meta.get('thumbnail')
+                        for tr in (col_meta.get('tracks') or []):
+                            if isinstance(tr, dict) and tr.get('url'):
+                                col_tracks_by_url[tr['url']] = dict(
+                                    kind='track',
+                                    id=tr.get('id') or '',
+                                    url=tr['url'],
+                                    title=tr.get('title') or 'Parça',
+                                    artists=tr.get('artists') or [],
+                                    artist=tr.get('artist') or '',
+                                    album=tr.get('album') or '',
+                                    release_year='',
+                                    duration=tr.get('duration'),
+                                    thumbnail=tr.get('thumbnail') or col_thumb,
+                                    isrc='',
+                                )
+                except (OSError, json.JSONDecodeError):
+                    pass
+        playlist_audio = bool(entries) and (all_spotify or (from_collection and batch_mode == 'audio'))
+        if len(values) > 10 and not (all_spotify or from_collection):
+            return jsonify(error='Bir defada 1–10 video bağlantısı ekle.'), 400
         with ctx.lock:
+            ent = ctx.owner_entitlements(session['owner'])
+            unlimited = bool(ent and ent.get('unlimited'))
+            is_plus = bool(ent and ent.get('is_plus'))
+            owned_cap = (ent['quotas']['max_owned_jobs'] if is_plus else 140) if ent else 140
+            non_sp_cap = (ent['quotas']['max_owned_non_spotify'] if is_plus else 24) if ent else 24
             owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
-            if (len(owned) + len(entries) > 24
-                    or len(ctx.jobs) + len(entries) > 96
-                    or ctx.work.qsize() + len(entries) > ctx.work.maxsize):
+            owned_non_spotify = sum(1 for j in owned if j.get('platform') != 'Spotify')
+            queue_over = ctx.work.maxsize > 0 and ctx.work.qsize() + len(entries) > ctx.work.maxsize
+            if (not unlimited and (
+                    len(owned) + len(entries) > owned_cap
+                    or (not playlist_audio and owned_non_spotify + len(entries) > non_sp_cap))) or len(ctx.jobs) + len(entries) > 400 or queue_over:
+                if not is_plus and session['owner'].startswith('member:') and len(ctx.jobs) + len(entries) <= 400 and not queue_over:
+                    return ctx.plus_upgrade_response('Free plan işlem sınırı dolu. Ücretsiz Linkten+ ile daha geniş kota kullanabilirsin.')
                 return jsonify(error='İşlem sınırı dolu. Devam eden işlemlerden sonra yeniden dene.'), 429
             try:
-                ctx.admit_work(session['owner'], len(entries))
+                ctx.admit_work(session['owner'], len(entries), spotify_audio=playlist_audio)
             except ctx.JoinPrompt as error:
                 return ctx.join_response(error)
+            except ctx.PlusUpgradePrompt as error:
+                return ctx.plus_upgrade_response(error)
             except ValueError as error:
                 return jsonify(error=str(error)), 429
-            result = [
-                dict(
-                    id=_create_inspection_job(
-                        ctx, url, platform,
-                        key=ctx.video_key(url, platform, selected_video if platform == 'X' else None),
-                        selected_video=selected_video,
-                    ),
-                    url=url,
-                    video_index=selected_video,
+            result = []
+            for url, platform, selected_video in entries:
+                jid = _create_inspection_job(
+                    ctx, url, platform,
+                    key=ctx.video_key(url, platform, selected_video if platform == 'X' else None),
+                    requested_quality=batch_quality if batch_mode in ('audio', 'video') else None,
+                    mode='audio' if (batch_mode == 'audio' or platform == 'Spotify') else 'video',
+                    selected_video=selected_video,
                 )
-                for url, platform, selected_video in entries
-            ]
+                if from_collection and batch_mode == 'audio' and platform != 'Spotify':
+                    ctx.jobs[jid]['_collection_audio'] = True
+                pre_track = col_tracks_by_url.get(url)
+                if pre_track:
+                    if platform == 'Spotify':
+                        jdir = ctx.DATA / jid
+                        jdir.mkdir(exist_ok=True)
+                        tpath = jdir / 'spotify-track.json'
+                        tpath.write_text(json.dumps(pre_track, ensure_ascii=False), encoding='utf-8')
+                        tpath.chmod(0o600)
+                    artist = (pre_track.get('artist') or '').strip()
+                    raw_t = (pre_track.get('title') or 'Parça').strip()
+                    use_artist_prefix = (platform == 'Spotify') or url.startswith('https://music.youtube.com/')
+                    display = f'{artist} - {raw_t}' if use_artist_prefix and artist and artist.lower() != 'spotify' and artist.lower() not in raw_t.lower() else raw_t
+                    ctx.jobs[jid].update(
+                        title=display,
+                        duration=pre_track.get('duration'),
+                        thumbnail=pre_track.get('thumbnail'),
+                    )
+                    ctx.state.save(ctx.jobs[jid])
+                result.append(dict(id=jid, url=url, video_index=selected_video))
         return jsonify(items=result), 202
 
     @bp.post(base + '/api/jobs/<job_id>/cancel')
@@ -547,6 +786,8 @@ def register_jobs(ctx):
                 ctx.accounts.finish_job(job_id, 'cancelled', job)
                 shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
             ctx.state.save(job)
+        if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
+            ctx.remote_worker.cancel_job(job_id)
         return jsonify(ok=True), 202
 
     @bp.post(base + '/api/jobs/<job_id>/dismiss')
@@ -570,21 +811,215 @@ def register_jobs(ctx):
                 if job['status'] not in ('complete', 'error'):
                     ctx.accounts.finish_job(job_id, 'cancelled', job)
                 shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
+        if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
+            ctx.remote_worker.cleanup_job(job_id)
         return jsonify(ok=True)
 
     @bp.post(base + '/api/queue/clear')
     def clear_finished():
+        body = request.get_json(silent=True) or {}
+        include_ready = body.get('include_ready') is True
+        exclude_id = body.get('exclude_id') if isinstance(body.get('exclude_id'), str) else ''
+        removable = ('complete', 'error', 'cancelled', 'ready') if include_ready else ('complete', 'error', 'cancelled')
         count = 0
         with ctx.lock:
             for key, job in list(ctx.jobs.items()):
-                if job['owner'] == session.get('owner') and job['status'] in ('complete', 'error', 'cancelled'):
+                if key == exclude_id:
+                    continue
+                if job['owner'] == session.get('owner') and job['status'] in removable:
+                    if job['status'] == 'ready' and job.get('_action'):
+                        continue
                     ctx.clear_ephemeral_cookies(key)
+                    ctx.cancel_prewarm(key)
                     ctx.work.discard(key)
                     ctx.jobs.pop(key, None)
                     ctx.state.delete(key)
                     shutil.rmtree(ctx.DATA / key, ignore_errors=True)
                     count += 1
         return jsonify(ok=True, count=count)
+
+    @bp.post(base + '/api/queue/retry-failed')
+    def retry_failed_queue():
+        count = 0
+        with ctx.lock:
+            owner = session.get('owner')
+            failed = sorted(
+                (j for j in ctx.jobs.values() if j.get('owner') == owner and j.get('status') == 'error'),
+                key=lambda j: j.get('_order', j.get('updated', 0)),
+            )
+            if not failed:
+                return jsonify(ok=True, count=0), 200
+            free_slots = max(0, ctx.work.maxsize - ctx.work.qsize()) if ctx.work.maxsize > 0 else len(failed)
+            to_retry = failed[:min(len(failed), free_slots, 100)]
+            if not to_retry:
+                return jsonify(error='İndirme sırası dolu. Biraz sonra tekrar dene.'), 429
+            all_spotify = all(j.get('platform') == 'Spotify' or j.get('_collection_audio') for j in to_retry)
+            try:
+                ctx.admit_work(owner, len(to_retry), spotify_audio=all_spotify)
+            except ctx.JoinPrompt as error:
+                return ctx.join_response(error)
+            except ctx.PlusUpgradePrompt as error:
+                return ctx.plus_upgrade_response(error)
+            except ValueError as error:
+                return jsonify(error=str(error)), 429
+            for job in to_retry:
+                jid = job['id']
+                selected = job.get('quality') or job.get('requested_quality')
+                if job.get('platform') == 'Spotify' and selected not in AUDIO_RATES:
+                    selected = 320
+                job.update(
+                    status='queued', phase='queued', progress=0, error=None,
+                    cancel_requested=False, retry_count=0,
+                    auto_prepare=(selected is not None or job.get('_photo_retry_target') == 'photos'),
+                    requested_quality=selected,
+                    timings={}, updated=ctx.time.time(), error_kind=None,
+                    error_code=None, retryable=False,
+                )
+                for field in ('_parts', 'downloaded_bytes', 'total_bytes', 'speed', 'eta',
+                              '_resolved_youtube_url', '_matched_youtube_id'):
+                    job.pop(field, None)
+                ctx.accounts.finish_job(jid, 'queued', job)
+                ctx.work.put_nowait((jid, 'inspect'))
+                count += 1
+        return jsonify(ok=True, count=count), 202
+
+    @bp.get(base + '/api/queue/archive')
+    def queue_archive():
+        raw_ids = (request.args.get('ids') or '').strip()
+        wanted_ids = None
+        if raw_ids:
+            parts = [p.strip() for p in raw_ids.split(',') if p.strip()]
+            if not 1 <= len(parts) <= 100 or not all(re.fullmatch(r'[a-f0-9]{32}', p) for p in parts):
+                return jsonify(error='Geçerli dosya listesi belirtilmedi.'), 400
+            wanted_ids = list(dict.fromkeys(parts))
+        exclude_id = (request.args.get('exclude_id') or '').strip()
+        raw_name = (request.args.get('name') or '').strip()
+        archive_stem = re.sub(r'[^\w .-]', '', raw_name)[:80].strip() or 'Linkten-Indirme-Listesi'
+        archive_fallback = re.sub(r'[^A-Za-z0-9 ._-]', '', archive_stem).strip() or 'Linkten-Indirme-Listesi'
+
+        files_to_pack = []
+        with ctx.lock:
+            owner = session.get('owner')
+            if wanted_ids is not None:
+                candidates = [ctx.jobs.get(jid) for jid in wanted_ids]
+            else:
+                candidates = sorted(
+                    (j for j in ctx.jobs.values() if j.get('owner') == owner),
+                    key=lambda j: j.get('_order', j.get('updated', 0)),
+                )
+            for job in candidates:
+                if not job or job.get('owner') != owner or job.get('id') == exclude_id:
+                    continue
+                if job.get('status') != 'complete' or ctx.job_expired(job) or job.get('media_type') == 'image':
+                    continue
+                ext = extension(job)
+                target = ctx.DATA / job['id'] / ('video.' + ext)
+                if target.is_file():
+                    files_to_pack.append((job, target, None))
+                elif job.get('_oci_ready') and ctx.oci_downloads is not None and job.get('_expires_at'):
+                    files_to_pack.append((job, None, job.get('_oci_source_job_id') or job['id']))
+
+        if not files_to_pack:
+            return jsonify(error='İndirilecek hazır dosya bulunamadı.'), 404
+        if len(files_to_pack) == 1:
+            return serve_job_file(files_to_pack[0][0]['id'])
+
+        total_bytes = sum(
+            (target.stat().st_size if target and target.is_file() else int(job.get('size') or 0))
+            for job, target, _ in files_to_pack
+        )
+        if total_bytes > 5 * 1024 ** 3:
+            return jsonify(error='Toplu ZIP arşivi bir defada en fazla 5 GB olabilir.'), 413
+        disposition = (
+            f'attachment; filename="{archive_fallback}.zip"; '
+            f"filename*=UTF-8''{quote(archive_stem + '.zip')}"
+        )
+        if request.method == 'HEAD':
+            return Response(
+                b'',
+                mimetype='application/zip',
+                headers={
+                    'Content-Disposition': disposition,
+                    'Cache-Control': 'private, no-store',
+                },
+            )
+
+        tmp_fd, tmp_path = tempfile.mkstemp(prefix='akis-queue-', suffix='.zip', dir=str(ctx.DATA))
+        os.close(tmp_fd)
+        cleaned = False
+
+        def cleanup_tmp():
+            nonlocal cleaned
+            if not cleaned:
+                cleaned = True
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
+        try:
+            used_names = {}
+            with zipfile.ZipFile(tmp_path, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+                for job, target, oci_id in files_to_pack:
+                    _, filename, _ = download_details(job)
+                    stem, dot, ext = filename.rpartition('.')
+                    if not dot:
+                        stem, ext = filename, 'mp3'
+                    key_lower = filename.lower()
+                    seen_count = used_names.get(key_lower, 0) + 1
+                    used_names[key_lower] = seen_count
+                    arcname = filename if seen_count == 1 else f'{stem} ({seen_count}).{ext}'
+                    if target is not None:
+                        try:
+                            zf.write(target, arcname=arcname)
+                        except FileNotFoundError:
+                            continue
+                    elif oci_id:
+                        dl_url = ctx.oci_downloads.download_url(oci_id, job.get('_expires_at'))
+                        if not dl_url:
+                            continue
+                        part_fd, part_path = tempfile.mkstemp(prefix='akis-oci-part-', dir=str(ctx.DATA))
+                        os.close(part_fd)
+                        try:
+                            with urllib.request.urlopen(dl_url, timeout=180) as resp, open(part_path, 'wb') as out_f:
+                                shutil.copyfileobj(resp, out_f, length=256 * 1024)
+                            zf.write(part_path, arcname=arcname)
+                        except Exception:
+                            continue
+                        finally:
+                            try:
+                                os.unlink(part_path)
+                            except OSError:
+                                pass
+                    if g.video_user:
+                        ctx.accounts.record_download(g.video_user['id'], job['id'], job)
+            zip_size = os.path.getsize(tmp_path)
+        except Exception:
+            cleanup_tmp()
+            raise
+
+        def generate():
+            try:
+                with open(tmp_path, 'rb') as fh:
+                    while True:
+                        chunk = fh.read(262144)
+                        if not chunk:
+                            break
+                        yield chunk
+            finally:
+                cleanup_tmp()
+
+        response = Response(
+            stream_with_context(generate()),
+            mimetype='application/zip',
+            headers={
+                'Content-Disposition': disposition,
+                'Content-Length': str(zip_size),
+                'Cache-Control': 'private, no-store',
+            },
+        )
+        response.call_on_close(cleanup_tmp)
+        return response
 
     @bp.post(base + '/api/history/delete')
     def delete_history():
@@ -654,14 +1089,7 @@ def register_jobs(ctx):
             since,
             kind,
         )
-        with ctx.lock:
-            for row in rows:
-                job = owned_job(row['job_id'])
-                row['available'] = bool(
-                    job and job['status'] == 'complete' and not ctx.job_expired(job)
-                    and (ctx.DATA / row['job_id'] / ('video.' + extension(row))).is_file()
-                )
-        return jsonify(items=rows, has_more=has_more)
+        return jsonify(items=mark_history_available(ctx, g.video_user['id'], rows), has_more=has_more)
 
     @bp.get(base + '/api/jobs/<job_id>/file')
     def file(job_id):
@@ -674,7 +1102,30 @@ def register_jobs(ctx):
     ctx.send_media_file = send_media_file
     ctx.owned_job = owned_job
     ctx.public_job = public_job
+    def start_mixed_photos_download(job_id):
+        with ctx.lock:
+            job = owned_job(job_id)
+            if not job or ctx.job_expired(job):
+                return jsonify(error='İşlem bulunamadı veya süresi doldu.'), 404
+            if job['status'] != 'ready' or not job.get('mixed_photo_count'):
+                return jsonify(error='Fotoğraf listesi hazır değil.'), 400
+            if not (ctx.DATA / job_id / 'source-photos.json').is_file():
+                return jsonify(error='Fotoğraf listesi yenilenmeli. Tekrar paylaş.'), 409
+            try:
+                ctx.admit_work(session['owner'])
+            except ctx.JoinPrompt as error:
+                return ctx.join_response(error)
+            except ctx.PlusUpgradePrompt as error:
+                return ctx.plus_upgrade_response(error)
+            except ValueError as error:
+                return jsonify(error=str(error)), 429
+            ctx.cancel_prewarm(job_id)
+            job.update(status='queued', phase='queued', progress=0, updated=ctx.time.time(), _photo_retry_target='photos')
+            ctx.work.put_nowait((job_id, 'photos'))
+        return jsonify(ok=True, accepted='yes'), 202
+
     ctx.enqueue_inspection = enqueue_inspection
     ctx.download_job = download
+    ctx.start_mixed_photos_download = start_mixed_photos_download
     ctx.serve_job_file = serve_job_file
     ctx.app.register_blueprint(bp)

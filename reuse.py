@@ -42,17 +42,29 @@ def reuse_output(job, jobs, data, expired, extension, ttl):
         if other['status'] != 'complete' or other.get('media_type', 'video') != 'video' or expired(other):
             continue
         if any(job.get(field, default) != other.get(field, default) for field, default in
-               [('quality', None), ('mode', 'video'), ('ios_compatible', False),
+               [('quality', None), ('mode', 'video'), ('ios_compatible', False), ('watermark', False),
                 ('clip_start', None), ('clip_end', None), ('selected_video', 1)]):
             continue
         source = data / other['id'] / ('video.' + extension(other))
         target = data / job['id'] / ('video.' + extension(job))
         try:
-            if not source.is_file() or source.stat().st_size <= 0:
-                continue
-            os.link(source, target)
-            return dict(size=target.stat().st_size,
-                        _expires_at=other.get('_expires_at', other['updated'] + ttl))
+            if source.is_file() and source.stat().st_size > 0:
+                os.link(source, target)
+                result = dict(size=target.stat().st_size,
+                              _expires_at=other.get('_expires_at', other['updated'] + ttl))
+                if job.get('platform') == 'Spotify':
+                    result['spotify_source'] = other.get('spotify_source')
+                return result
+            if other.get('_oci_ready') and isinstance(other.get('size'), int) and other['size'] > 0:
+                result = dict(
+                    size=other['size'],
+                    _expires_at=other.get('_expires_at', other['updated'] + ttl),
+                    _oci_ready=True,
+                    _oci_source_job_id=other.get('_oci_source_job_id') or other['id'],
+                )
+                if job.get('platform') == 'Spotify':
+                    result['spotify_source'] = other.get('spotify_source')
+                return result
         except OSError:
             continue
     return None

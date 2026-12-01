@@ -1,0 +1,244 @@
+"""Job exceptions, member/guest quotas, expiration checks, and job invalidation."""
+import hmac
+import ipaddress
+import shutil
+
+from flask import jsonify, request
+
+from media import extension
+
+ACTIVE = ('queued', 'inspecting', 'downloading', 'cancelling')
+MAX_BYTES = 2 * 1024 ** 3
+TTL = 3600
+MEMBER_PENDING = 4
+SPOTIFY_MEMBER_PENDING = 100
+GUEST_PENDING = 1
+GUEST_IP_PENDING = 2
+GUEST_GLOBAL_PENDING = 4
+MEMBER_DISK_BYTES = 4 * MAX_BYTES
+MEMBER_MAX_DURATION = 2700
+GUEST_DISK_BYTES = 300 * 1024 * 1024
+GUEST_MAX_DURATION = 900
+MIN_FREE_BYTES = 4 * MAX_BYTES + 1024 ** 3  # Two transfers with merge space and a 1 GiB reserve.
+
+
+class Cancelled(Exception):
+    pass
+
+
+class SizeLimitError(ValueError):
+    pass
+
+
+class JoinPrompt(ValueError):
+    """A guest reached a membership limit; the UI offers a friendly sign-up shortcut."""
+
+
+class PlusUpgradePrompt(ValueError):
+    """A Free member reached a quota limit; the UI offers a direct link to free Linkten+."""
+
+
+class GuestSizeLimit(SizeLimitError, JoinPrompt):
+    """Guest file-size cap: still retryable with a lower quality, but nudges sign-up."""
+
+
+def join_response(error, code=429):
+    return jsonify(error=str(error), upgrade=True), code
+
+
+def plus_upgrade_response(error, code=429):
+    return jsonify(error=str(error), plus_upgrade=True), code
+
+
+def register_quota_policy(ctx):
+    """Register quota constants, exception types, and admission/invalidation helpers on ctx."""
+
+    def check_job_access(job):
+        owner = job.get('owner', '')
+        if job.get('cancel_requested'):
+            raise Cancelled()
+        if owner.startswith('member:'):
+            if not ctx.accounts.authorized(owner.removeprefix('member:')):
+                raise Cancelled()
+        elif not owner.startswith('guest:'):
+            raise Cancelled()
+
+    def job_expired(job, now=None):
+        return (now or ctx.time.time()) >= job.get('_expires_at', job.get('updated', 0) + ctx.TTL)
+
+    def job_output_exists(job, directory):
+        """Return True when all completed output artifact(s) for job exist on disk or in OCI."""
+        if job.get('media_type') == 'image':
+            items = job.get('items') or []
+            return bool(items) and all((directory / f"photo-{item['index']}.jpg").is_file() for item in items)
+        if (directory / ('video.' + extension(job))).is_file():
+            return True
+        return bool(job.get('_oci_ready') and getattr(ctx, 'oci_downloads', None) is not None)
+
+    def owner_bytes(owner):
+        total = 0
+        for job in ctx.jobs.values():
+            if job['owner'] != owner:
+                continue
+            job_dir = ctx.DATA / job['id']
+            if job.get('status') == 'complete' and isinstance(job.get('size'), int) and job['size'] > 0 and (job_dir.is_dir() or job.get('_oci_ready')):
+                total += job['size']
+                continue
+            if not job_dir.is_dir():
+                continue
+            for path in job_dir.rglob('*'):
+                try:
+                    if path.is_file():
+                        total += path.stat().st_size
+                except FileNotFoundError:
+                    pass  # A finished cancellation can remove files during a scan.
+        return total
+
+    def guest_network():
+        address = ipaddress.ip_address(request.remote_addr or '127.0.0.1')
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        network = str(ipaddress.ip_network(str(address) + '/64', strict=False)) if address.version == 6 else str(address)
+        return hmac.new(ctx.app.secret_key.encode(), network.encode(), 'sha256').hexdigest()
+
+    def owner_entitlements(owner):
+        if isinstance(owner, str) and owner.startswith('member:'):
+            return ctx.accounts.entitlements(owner.removeprefix('member:'))
+        return None
+
+    def is_vip_owner(owner):
+        ent = owner_entitlements(owner)
+        return bool(ent and ent.get('is_plus'))
+
+    def member_disk_limit(owner):
+        if isinstance(owner, str) and owner.startswith('guest:'):
+            return ctx.GUEST_DISK_BYTES
+        ent = owner_entitlements(owner)
+        if not ent:
+            return ctx.MEMBER_DISK_BYTES
+        if ent.get('unlimited'):
+            return None
+        if ent.get('is_plus'):
+            return ent['quotas'].get('disk_bytes', 20 * 1024 ** 3)
+        return ctx.MEMBER_DISK_BYTES
+
+    def admit_work(owner, amount=1, *, spotify_audio=False):
+        """Caller holds lock; all routes and retries share this reservation check."""
+        is_guest = owner.startswith('guest:')
+        if ctx.work.maxsize > 0 and (ctx.work.full() or ctx.work.qsize() + amount > ctx.work.maxsize):
+            raise ValueError('Sıra dolu. Biraz sonra tekrar dene.')
+        ent = None if is_guest else owner_entitlements(owner)
+        if ent and ent.get('unlimited'):
+            return
+        is_plus = bool(ent and ent.get('is_plus'))
+        quotas = (ent.get('quotas') or {}) if ent else {}
+        if is_guest:
+            max_pending = ctx.GUEST_PENDING
+            disk_limit = ctx.GUEST_DISK_BYTES
+            budget_max = 10
+        elif is_plus:
+            max_pending = quotas.get('collection_pending', 100) if spotify_audio else quotas.get('pending', 12)
+            disk_limit = quotas.get('disk_bytes', 20 * 1024 ** 3)
+            budget_max = quotas.get('hourly_collection', 400) if spotify_audio else quotas.get('hourly_jobs', 200)
+        else:
+            max_pending = ctx.SPOTIFY_MEMBER_PENDING if spotify_audio else ctx.MEMBER_PENDING
+            disk_limit = ctx.MEMBER_DISK_BYTES
+            budget_max = 250 if spotify_audio else 60
+        budget_bucket = 'spotify-budget' if (not is_guest and spotify_audio) else 'job-budget'
+        is_col_audio = lambda j: j.get('platform') == 'Spotify' or bool(j.get('_collection_audio'))
+        pending_count = sum(
+            j['owner'] == owner
+            and (j['status'] in ctx.ACTIVE or j.get('_action') == 'preview')
+            and (is_guest or (is_col_audio(j) if spotify_audio else not is_col_audio(j)))
+            for j in ctx.jobs.values()
+        )
+        if pending_count + amount > max_pending:
+            if is_guest:
+                raise JoinPrompt('Şu an misafir olarak tek seferde bir işlem hazırlayabilirsin. Ücretsiz kayıt olursan toplu indirmeleri sıraya ekleyebilirsin.')
+            if spotify_audio:
+                raise ValueError(f'Şu an en fazla {max_pending} parça aynı anda sıraya eklenebilir.')
+            if not is_plus:
+                raise PlusUpgradePrompt(f'Free planda en fazla {max_pending} işlem aynı anda hazırlanabilir. Ücretsiz Linkten+ ile sınırını artırabilirsin.')
+            raise ValueError(f'Şu an en fazla {max_pending} işlem hazırlanıyor. Hazırlananları indirdikten sonra yeni işlem ekleyebilirsin.')
+        if ctx.owner_bytes(owner) >= disk_limit:
+            if is_guest:
+                raise JoinPrompt('Misafir kotan (300 MB) doldu. Ücretsiz kayıt olursan 8 GB kotayla daha fazla dosyayı saklayabilirsin.')
+            if not is_plus:
+                raise PlusUpgradePrompt('Free plan dosya kotan (8 GB) doldu. Ücretsiz Linkten+ ile 20 GB alana çıkabilirsin.')
+            raise ValueError('Dosya kotan doldu. Süresi dolan dosyalar temizlendiğinde tekrar deneyebilirsin.')
+        budget_owner = owner
+        if is_guest:
+            network = ctx.guest_network()
+            guest_jobs = [j for j in ctx.jobs.values() if j['owner'].startswith('guest:')]
+            pending = [j for j in guest_jobs if j['status'] in ctx.ACTIVE or j.get('_action') == 'preview']
+            if (len(pending) + amount > ctx.GUEST_GLOBAL_PENDING or
+                    sum(j.get('_guest_network') == network for j in pending) + amount > ctx.GUEST_IP_PENDING):
+                raise JoinPrompt('Misafir işlem sınırına ulaşıldı. Hazırlanan işlemlerin bitmesini bekle veya ücretsiz kayıt ol.')
+            owners = {j['owner'] for j in guest_jobs if j.get('_guest_network') == network}
+            if sum(ctx.owner_bytes(item) for item in owners) >= ctx.GUEST_DISK_BYTES:
+                raise JoinPrompt('Bu ağın misafir dosya kotası doldu. Dosyaların süresi dolunca tekrar dene veya ücretsiz kayıt ol.')
+            budget_owner = 'guest-network:' + network
+        if ctx.accounts.limited(budget_bucket, budget_owner, budget_max, 3600, amount):
+            if is_guest:
+                raise JoinPrompt('Misafir olarak saatte 10 işlem hazırlayabilirsin. Bu sınıra ulaştın; ücretsiz kayıt olursan saatte 60 işleme çıkabilirsin.')
+            if not is_plus:
+                raise PlusUpgradePrompt('Free plan saatlik işlem sınırına (60 işlem/saat) ulaştın. Ücretsiz Linkten+ ile saatte 200 işleme çıkabilirsin.')
+            raise ValueError('Saatlik işlem sınırına ulaştın. Kısa bir aradan sonra tekrar deneyebilirsin.')
+
+    def invalidate_member_jobs(member_id, delete=False):
+        """Cancel queued and running work without racing a worker holding a job reference."""
+        pending = {key for key, _action in ctx.work.pending()}
+        for key, job in list(ctx.jobs.items()):
+            if job['owner'] != 'member:' + member_id:
+                continue
+            ctx.clear_ephemeral_cookies(key)
+            job['cancel_requested'] = True
+            if delete:
+                job['_purge'] = True
+            ctx.cancel_prewarm(key)
+            running = job['status'] in ctx.ACTIVE and key not in pending
+            if key in pending:
+                ctx.work.discard(key)
+            job.update(status='cancelling' if running else 'cancelled', _action=None)
+            ctx.accounts.finish_job(key, 'cancelled', job)
+            ctx.state.save(job)
+            if not running:
+                shutil.rmtree(ctx.DATA / key, ignore_errors=True)
+                if delete:
+                    ctx.jobs.pop(key, None)
+            if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
+                ctx.remote_worker.cleanup_job(key)
+
+    for name, value in dict(
+        ACTIVE=ACTIVE,
+        MAX_BYTES=MAX_BYTES,
+        TTL=TTL,
+        MEMBER_PENDING=MEMBER_PENDING,
+        SPOTIFY_MEMBER_PENDING=SPOTIFY_MEMBER_PENDING,
+        GUEST_PENDING=GUEST_PENDING,
+        GUEST_IP_PENDING=GUEST_IP_PENDING,
+        GUEST_GLOBAL_PENDING=GUEST_GLOBAL_PENDING,
+        MEMBER_DISK_BYTES=MEMBER_DISK_BYTES,
+        MEMBER_MAX_DURATION=MEMBER_MAX_DURATION,
+        GUEST_DISK_BYTES=GUEST_DISK_BYTES,
+        GUEST_MAX_DURATION=GUEST_MAX_DURATION,
+        MIN_FREE_BYTES=MIN_FREE_BYTES,
+        Cancelled=Cancelled,
+        SizeLimitError=SizeLimitError,
+        JoinPrompt=JoinPrompt,
+        PlusUpgradePrompt=PlusUpgradePrompt,
+        GuestSizeLimit=GuestSizeLimit,
+        join_response=join_response,
+        plus_upgrade_response=plus_upgrade_response,
+        check_job_access=check_job_access,
+        job_expired=job_expired,
+        job_output_exists=job_output_exists,
+        owner_bytes=owner_bytes,
+        guest_network=guest_network,
+        admit_work=admit_work,
+        owner_entitlements=owner_entitlements,
+        member_disk_limit=member_disk_limit,
+        is_vip_owner=is_vip_owner,
+        invalidate_member_jobs=invalidate_member_jobs,
+    ).items():
+        setattr(ctx, name, value)

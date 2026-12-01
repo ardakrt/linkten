@@ -13,7 +13,9 @@ def export_member(accounts, member_id):
     """Return a JSON-serialisable copy of one member's data (no secrets or token hashes)."""
     with accounts.db() as db:
         member = db.execute(
-            'SELECT email,display_name,created,last_login,created_ip FROM members WHERE id=?',
+            'SELECT email,display_name,username,bio,profile_public,public_stats,is_vip,created,last_login,created_ip,shortcut_mode,'
+            'pref_theme,pref_mode,pref_video,pref_audio,prefs_updated,avatar_version '
+            'FROM members WHERE id=?',
             (member_id,)
         ).fetchone()
         if not member:
@@ -21,9 +23,23 @@ def export_member(accounts, member_id):
         account = {
             'email': member['email'],
             'display_name': member['display_name'] or '',
+            'username': member['username'] or '',
+            'bio': member['bio'] or '',
+            'profile_public': bool(member['profile_public']),
+            'public_stats': bool(member['public_stats']),
+            'is_vip': bool(member['is_vip']),
+            'has_avatar': bool(member['avatar_version']),
             'created_at': _iso(member['created']),
             'last_login_at': _iso(member['last_login']),
             'registration_ip': member['created_ip'] or '',
+            'preferences': {
+                'theme': member['pref_theme'] or 'dark',
+                'default_mode': member['pref_mode'] or 'video',
+                'favorite_video_quality': member['pref_video'] or '',
+                'favorite_audio_quality': member['pref_audio'] or '',
+                'shortcut_mode': member['shortcut_mode'] or 'ask',
+                'updated_at': _iso(member['prefs_updated']),
+            },
         }
         sessions = [
             {
@@ -107,11 +123,48 @@ def export_member(accounts, member_id):
                 (member['email'],)
             )
         ]
+        sub_row = db.execute(
+            'SELECT id,plan,status,provider,billing_cycle,price_amount,currency,started_at,'
+            'current_period_start,current_period_end,cancel_at_period_end,canceled_at,updated_at '
+            'FROM subscriptions WHERE member_id=?',
+            (member_id,),
+        ).fetchone()
+        subscription = {
+            'plan': sub_row['plan'] if sub_row else ('plus' if member['is_vip'] else 'free'),
+            'status': sub_row['status'] if sub_row else 'active',
+            'provider': sub_row['provider'] if sub_row else 'none',
+            'billing_cycle': sub_row['billing_cycle'] if sub_row else 'none',
+            'price_amount': int(sub_row['price_amount'] or 0) if sub_row else 0,
+            'currency': (sub_row['currency'] or 'TRY') if sub_row else 'TRY',
+            'started_at': _iso(sub_row['started_at']) if sub_row else None,
+            'current_period_start': _iso(sub_row['current_period_start']) if sub_row else None,
+            'current_period_end': _iso(sub_row['current_period_end']) if sub_row else None,
+            'cancel_at_period_end': bool(sub_row['cancel_at_period_end']) if sub_row else False,
+            'canceled_at': _iso(sub_row['canceled_at']) if sub_row else None,
+            'updated_at': _iso(sub_row['updated_at']) if sub_row else None,
+        }
+        sub_events = [
+            {
+                'event_type': row['event_type'],
+                'from_plan': row['from_plan'] or '',
+                'to_plan': row['to_plan'] or '',
+                'provider': row['provider'] or '',
+                'note': row['note'] or '',
+                'created_at': _iso(row['created']),
+            }
+            for row in db.execute(
+                'SELECT event_type,from_plan,to_plan,provider,note,created '
+                'FROM subscription_events WHERE member_id=? ORDER BY created DESC, id DESC',
+                (member_id,),
+            )
+        ]
 
     return {
         'export_version': 1,
         'generated_at': datetime.now(timezone.utc).isoformat(),
         'account': account,
+        'subscription': subscription,
+        'subscription_events': sub_events,
         'sessions': sessions,
         'download_history': history,
         'job_metrics': metrics,
@@ -125,7 +178,7 @@ def export_member(accounts, member_id):
         'membership_audit': audit,
         'email_verification_requests': code_requests,
         'notes': [
-            'Bu dosya Akış hesabındaki kişisel verilerin bir kopyasıdır.',
+            'Bu dosya Linkten hesabındaki kişisel verilerin bir kopyasıdır.',
             'Şifre özetleri, oturum çerezleri ve kestirme anahtarları güvenlik nedeniyle dışa aktarılmaz.',
         ],
     }

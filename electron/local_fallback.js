@@ -80,7 +80,7 @@ function detectPlatform(rawUrl) {
   }
 }
 
-function sanitizeFilename(rawName, fallback = 'akis-video') {
+function sanitizeFilename(rawName, fallback = 'linkten-video') {
   const cleaned = String(rawName || '')
     .replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -90,7 +90,7 @@ function sanitizeFilename(rawName, fallback = 'akis-video') {
 }
 
 function getDownloadDir(downloadsRoot) {
-  return path.join(path.resolve(downloadsRoot), 'Akış');
+  return path.join(path.resolve(downloadsRoot), 'Linkten');
 }
 
 function isPathInsideDir(targetPath, baseDir) {

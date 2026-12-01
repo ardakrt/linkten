@@ -1,5 +1,5 @@
-const BASE_ORIGIN = 'https://video.ardakaratas.com.tr';
-const BASE_URL = BASE_ORIGIN + '/indir';
+const BASE_ORIGIN = 'https://linkten.app';
+const BASE_URL = BASE_ORIGIN;
 const API_BASE = BASE_URL + '/api/';
 const COOKIE_NAME = 'video_member';
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
@@ -167,10 +167,10 @@ async function clearSessionToken() {
 async function apiRequest(path, body) {
   const token = await getSessionToken();
   const headers = {
-    'X-Akis-Client': 'chrome-extension'
+    'X-Linkten-Client': 'chrome-extension'
   };
   if (token) {
-    headers['X-Akis-Session'] = token;
+    headers['X-Linkten-Session'] = token;
   }
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -227,12 +227,12 @@ async function triggerFileDownload(jobId) {
 }
 
 function sanitizeDownloadFilename(rawTitle) {
-  const cleaned = String(rawTitle || 'akis-video')
+  const cleaned = String(rawTitle || 'linkten-video')
     .replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 96);
-  return (cleaned || 'akis-video') + '.mp4';
+  return (cleaned || 'linkten-video') + '.mp4';
 }
 
 async function downloadDirectStream(url, title) {
@@ -368,7 +368,7 @@ async function pollTrackedJob(jobId) {
             platform: job.platform || entry.platform
           });
           if (cap.streams && cap.streams.length > 0) {
-            await downloadDirectStream(cap.streams[0].url, cap.title || job.title || 'akis-video');
+            await downloadDirectStream(cap.streams[0].url, cap.title || job.title || 'linkten-video');
             trackedJobs.delete(jobId);
             await setGlobalBadge('✓', '#1f2421');
             notifyTab(entry.tabId, {

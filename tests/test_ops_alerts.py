@@ -47,7 +47,7 @@ class AlertsTests(unittest.TestCase):
     def test_new_failure_during_another_incident_sends_without_waiting(self):
         state,_=self.advance({'disk':('error','low',1)})
         state,send=self.advance({'disk':('error','lower',1),'service':('error','stopped',1)},state,1010)
-        send.assert_called_once();self.assertIn('Akış servisi',send.call_args.args[0])
+        send.assert_called_once();self.assertIn('Linkten servisi',send.call_args.args[0])
 
     def test_changed_detail_does_not_spam_but_severity_escalates(self):
         state,_=self.advance({'disk':('warning','5 GiB',1)})
@@ -111,15 +111,15 @@ class AlertsTests(unittest.TestCase):
 
     def test_maintenance_suppresses_only_scoped_checks_and_expires(self):
         with patch.object(ops_alerts,'maintenance_windows',return_value=[{'scope':'akis','expires':1100}]):
-            muted=ops_alerts.muted_checks('Akış',{'service':None},1000)
+            muted=ops_alerts.muted_checks('Linkten',{'service':None},1000)
             self.assertEqual(muted,{'service'})
             self.assertEqual(ops_alerts.muted_checks('Sunucu',{'drive':None},1000),set())
-            self.assertEqual(ops_alerts.muted_checks('Akış',{'service':None},1101),set())
+            self.assertEqual(ops_alerts.muted_checks('Linkten',{'service':None},1101),set())
         state,_=self.advance({'service':('error','down',1)})
         send=Mock(return_value=True)
-        state=update('Akış',{'service':('error','down',1)},state,send,1010,muted={'service'})
+        state=update('Linkten',{'service':('error','down',1)},state,send,1010,muted={'service'})
         send.assert_not_called()
-        state=update('Akış',{'service':('error','down',1)},state,send,1020)
+        state=update('Linkten',{'service':('error','down',1)},state,send,1020)
         send.assert_called_once()
 
     def test_real_maintenance_db_is_read_only_and_expiry_filtered(self):

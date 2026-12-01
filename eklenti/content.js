@@ -200,15 +200,16 @@
     dock.className = 'akis-dock';
     dock.hidden = true;
     dock.innerHTML = `
-      <span class="brand" title="Akış Hızlı İndir">
+      <span class="brand" title="Linkten Hızlı İndir">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-hidden="true">
           <rect width="48" height="48" rx="14" fill="#f6f6f7"/>
-          <g fill="none" stroke="#101114" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m12 35 10-21q2-4 4 0l10 21"/>
-            <path d="M17 28c6-5 8 5 14 0"/>
+          <g fill="none" stroke="#101114" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 13v17.5q0 4 4 4h15"/>
+            <path d="M33 14 22.5 24.5"/>
+            <path d="M22.5 17.5v7h7"/>
           </g>
         </svg>
-        <span>Akış</span>
+        <span>Linkten</span>
       </span>
       <div class="actions" id="actionGroup">
         <button type="button" class="primary" id="btnMp4" title="Kaynak kalitesinde MP4 indir">MP4 İndir</button>

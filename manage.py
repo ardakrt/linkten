@@ -61,7 +61,7 @@ def main(argv=None):
     sub.add_parser('list', help='Üyeleri listele')
     p = sub.add_parser('show', help='Tek üyeyi göster'); p.add_argument('email')
     p = sub.add_parser('create', help='Onaylı üye oluştur'); p.add_argument('email'); p.add_argument('--password-stdin', action='store_true')
-    for name, text in [('approve', 'Üyeliği onayla'), ('grant', 'Video erişimini aç'), ('revoke', 'Video erişimini kapat')]:
+    for name, text in [('approve', 'Üyeliği onayla'), ('grant', 'Video erişimini aç'), ('revoke', 'Video erişimini kapat'), ('grant-vip', 'VIP üyelik ver'), ('revoke-vip', 'VIP üyeliği kaldır')]:
         p = sub.add_parser(name, help=text); p.add_argument('member_id')
     p = sub.add_parser('delete', help='Üyeyi ve verilerini sil'); p.add_argument('member_id'); p.add_argument('--yes', action='store_true')
     p = sub.add_parser('reset-password', help='Şifreyi yönetici olarak sıfırla'); p.add_argument('email'); p.add_argument('--password-stdin', action='store_true')
@@ -85,10 +85,10 @@ def main(argv=None):
             if args.json:
                 print(json.dumps(rows, ensure_ascii=False, indent=2))
                 return 0
-            print(f"{'ID':<34} {'E-posta':<38} {'Onay':<4} {'Video':<5} {'Oturum':>6}  {'Kayıt':<16} {'Son giriş':<16}")
+            print(f"{'ID':<34} {'E-posta':<38} {'Onay':<4} {'Video':<5} {'VIP':<3} {'Oturum':>6}  {'Kayıt':<16} {'Son giriş':<16}")
             for row in rows:
                 print(f"{row['id']:<34} {row['email']:<38} {'evet' if row['approved'] else 'hayır':<4} "
-                      f"{'evet' if row['video_access'] else 'hayır':<5} {row['sessions']:>6}  "
+                      f"{'evet' if row['video_access'] else 'hayır':<5} {'evet' if row.get('is_vip') else 'hayır':<3} {row['sessions']:>6}  "
                       f"{when(row['created']):<16} {when(row['last_login']):<16}")
             print(f'\nToplam {len(rows)} üye.')
             return 0
@@ -105,6 +105,7 @@ def main(argv=None):
                 print(f"ID: {member_id}\nE-posta: {profile['email']}\nAd: {profile['display_name'] or '-'}\n"
                       f"Kayıt: {when(profile['created'])}\nSon giriş: {when(row.get('last_login'))}\n"
                       f"Onay: {'evet' if row.get('approved') else 'hayır'}\nVideo erişimi: {'evet' if row.get('video_access') else 'hayır'}\n"
+                      f"VIP: {'evet' if row.get('is_vip') else 'hayır'}\n"
                       f"Açık oturum: {row.get('sessions', 0)}")
             return 0
 
@@ -116,9 +117,16 @@ def main(argv=None):
             print('E-posta doğrulaması yönetici oluşturmasında atlanır; üye hemen giriş yapabilir.')
             return 0
 
-        if args.command in ('approve', 'grant', 'revoke'):
-            accounts.manage(args.member_id, args.command)
-            print({'approve': 'Üyelik onaylandı.', 'grant': 'Video erişimi açıldı.', 'revoke': 'Video erişimi kapatıldı.'}[args.command])
+        if args.command in ('approve', 'grant', 'revoke', 'grant-vip', 'revoke-vip'):
+            action_key = {'grant-vip': 'grant_vip', 'revoke-vip': 'revoke_vip'}.get(args.command, args.command)
+            accounts.manage(args.member_id, action_key)
+            print({
+                'approve': 'Üyelik onaylandı.',
+                'grant': 'Video erişimi açıldı.',
+                'revoke': 'Video erişimi kapatıldı.',
+                'grant-vip': 'VIP üyelik verildi.',
+                'revoke-vip': 'VIP üyelik kaldırıldı.',
+            }[args.command])
             return 0
 
         if args.command == 'delete':

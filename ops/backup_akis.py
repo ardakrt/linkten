@@ -135,6 +135,9 @@ def stage():
     cookies = DATA / 'youtube-cookies.txt'
     if cookies.exists():
         copy_file(cookies, STAGE / 'var/lib/video-downloader/youtube-cookies.txt')
+    avatars = DATA / 'avatars'
+    if avatars.is_dir():
+        copy_tree(avatars, STAGE / 'var/lib/video-downloader/avatars')
 
     ignore = shutil.ignore_patterns(
         '.venv', 'bin', 'yt-runtime', 'photo-runtime', 'data', '__pycache__', '*.pyc',

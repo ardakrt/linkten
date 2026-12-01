@@ -41,11 +41,15 @@ fi
 rm -rf -- "$TARGET"
 mkdir -p "$TARGET"
 "${CMD[@]}" restore "$SNAPSHOT" --target "$TARGET"
-STAGE="$TARGET/opt/backups/akis/staging"
-if [ ! -d "$STAGE" ]; then
-  echo "Beklenen staging dizini bulunamadı: $STAGE" >&2
+STAGE="$TARGET"
+if [ ! -f "$STAGE/manifest.json" ] && [ -d "$TARGET/opt/backups/akis/staging" ]; then
+  STAGE="$TARGET/opt/backups/akis/staging"
+fi
+if [ ! -d "$STAGE/var" ] && [ ! -d "$STAGE/etc" ]; then
+  echo "Beklenen yedek dizinleri bulunamadı: $STAGE" >&2
   exit 1
 fi
 echo "Dosyalar $STAGE içinden / üzerine kopyalanıyor..."
 cp -a "$STAGE/." /
+rm -f /manifest.json
 echo "Geri yükleme tamam. Servisi yeniden başlatmadan önce sahiplik/izinleri kontrol et."

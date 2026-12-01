@@ -1,31 +1,741 @@
 <!doctype html>
 <html lang="tr">
-<head><meta charset="utf-8"><base href="/indir/"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#08090b"><title>Ayarlar · Akış</title><link rel="manifest" href="static/manifest.webmanifest?v=33"><link rel="apple-touch-icon" href="static/icon-192.png?v=33"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" type="image/svg+xml" href="static/akis.svg?v=33"><script src="static/theme.js?v=33"></script><link rel="stylesheet" href="static/style.css?v=58"><script src="static/download-options.js?v=47" defer></script><script src="static/settings.js?v=54" defer></script></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#08090b">
+  <title>Ayarlar · Linkten</title>
+  <link rel="manifest" href="static/manifest.webmanifest?v=35">
+  <link rel="apple-touch-icon" href="static/icon-192.png?v=34">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
+  <script src="static/theme.js?v=36"></script>
+  <link rel="stylesheet" href="static/style.css?v=102">
+  <script src="static/common.js?v=11" defer></script>
+  <script src="static/download-options.js?v=51" defer></script>
+  <script src="static/settings.js?v=69" defer></script>
+</head>
 <body class="authenticated settings-page">
-<div class="ambient" aria-hidden="true"><div class="ambient-halo"></div><div class="ambient-arc"></div></div>
-<a class="skip-link" href="#main">İçeriğe geç</a>
-<header><a class="brand" href="./" aria-label="Akış ana sayfa"><img src="static/akis.svg?v=33" width="36" height="36" alt="">Akış</a><div class="account-controls"><button id="accountMenuToggle" class="quiet account-toggle" type="button" aria-expanded="false" aria-controls="accountNav">Hesap <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><nav id="accountNav" class="header-actions" aria-label="Hesap"><a class="quiet" href="./">Video indir</a><a id="historyButton" class="quiet" href="gecmis"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>İndirme geçmişi</a><button id="logout" class="quiet" type="button">Çıkış yap</button></nav></div></header>
-<main id="main">
-<section id="sessionsPanel" aria-labelledby="sessionsTitle"><div class="history-heading"><div><h1 id="sessionsTitle" tabindex="-1">Ayarlar</h1><p class="intro">İndirme tercihlerin, hesabın ve bağlı cihazların.</p></div><a id="sessionsBack" class="quiet" href="./">Videoya dön <span aria-hidden="true">→</span></a></div><div id="settingsContent" class="settings-content" aria-busy="true">
-<p id="settingsNotice" class="hint" role="status">Profil yükleniyor…</p>
-<div class="profile-summary"><span id="profileInitial" class="profile-initial" aria-hidden="true">A</span><div><h2 id="profileHeading">Profilin</h2><p id="profileJoined" class="hint"></p></div></div>
-<div class="settings-layout"><nav class="settings-nav" aria-label="Ayar bölümleri"><a href="ayarlar#tercihler" data-settings-link="tercihler" aria-current="page"><strong>Tercihler</strong><span>İndirme ve görünüm</span></a><a href="ayarlar#hesap" data-settings-link="hesap"><strong>Hesap</strong><span>Ad ve e-posta</span></a><a href="ayarlar#guvenlik" data-settings-link="guvenlik"><strong>Güvenlik</strong><span>Şifre ve oturumlar</span></a><a href="ayarlar#baglantilar" data-settings-link="baglantilar"><strong>Bağlantılar</strong><span>iPhone ve tarayıcı</span></a><a href="ayarlar#hakkinda" data-settings-link="hakkinda"><strong>Hakkında</strong><span>Sürüm ve uygulama</span></a></nav><div class="settings-panes"><div id="tercihler" class="settings-pane" aria-labelledby="tercihlerTitle"><div class="settings-pane-heading"><h2 id="tercihlerTitle" tabindex="-1">Tercihler</h2><p class="hint">Bu bölümdeki seçimler hemen kaydedilir ve bu tarayıcıda geçerlidir.</p></div><section class="settings-section" aria-labelledby="favoriteLabel"><div><h3 id="favoriteLabel">İndirme tercihleri</h3><p class="hint">Favori kaliten seçimlerde öne çıkar. İndirmeyi yine sen başlatırsın. Tercihlerin bu tarayıcıda saklanır.</p></div><div id="downloadPreferences" class="download-preferences"><fieldset class="preference-group"><legend>Varsayılan dosya türü</legend><div class="preference-formats"><label class="preference-choice "><input type="radio" name="favorite-mode" value="video"><span><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span class="preference-format-copy"><strong>Video</strong><small>MP4</small></span></span></label><label class="preference-choice "><input type="radio" name="favorite-mode" value="audio"><span><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 17V5l11-2v12M9 8l11-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg><span class="preference-format-copy"><strong>Yalnızca ses</strong><small>MP3</small></span></span></label></div></fieldset><fieldset class="preference-group"><legend>Favori video kalitesi</legend><div class="preference-video"><label class="preference-choice preference-wide"><input type="radio" name="favorite-video" value=""><span>Tercihim yok</span></label><label class="preference-choice preference-wide"><input type="radio" name="favorite-video" value="best"><span>Kaynak kalitesi</span></label><label class="preference-choice "><input type="radio" name="favorite-video" value="360"><span>360p</span></label><label class="preference-choice "><input type="radio" name="favorite-video" value="480"><span>480p</span></label><label class="preference-choice "><input type="radio" name="favorite-video" value="720"><span>720p</span></label><label class="preference-choice "><input type="radio" name="favorite-video" value="1080"><span>1080p</span></label><label class="preference-choice "><input type="radio" name="favorite-video" value="1440"><span>1440p</span></label><label class="preference-choice "><input type="radio" name="favorite-video" value="2160"><span>2160p</span></label></div></fieldset><fieldset class="preference-group"><legend>Favori ses kalitesi</legend><div class="preference-audio"><label class="preference-choice "><input type="radio" name="favorite-audio" value=""><span>Tercihim yok</span></label><label class="preference-choice "><input type="radio" name="favorite-audio" value="128"><span>128 kbps</span></label><label class="preference-choice "><input type="radio" name="favorite-audio" value="192"><span>192 kbps</span></label><label class="preference-choice "><input type="radio" name="favorite-audio" value="320"><span>320 kbps</span></label></div></fieldset><p id="favoriteNotice" class="hint preference-notice" role="status" aria-live="polite"></p></div></section><section class="settings-section" aria-labelledby="appearanceLabel"><div><h3 id="appearanceLabel">Görünüm</h3><p class="hint">Akış’ı istediğin tonda kullan. Tercihin bu tarayıcıda saklanır.</p></div><div><fieldset class="theme-picker"><legend class="sr-only">Tema</legend><label><input type="radio" name="appearance" value="light"><span>Açık</span></label><label><input type="radio" name="appearance" value="dark" checked><span>Koyu</span></label><label><input type="radio" name="appearance" value="system"><span>Sistem</span></label></fieldset><p class="hint">Sistem seçeneği cihazının açık veya koyu görünümünü izler.</p><p id="themeNotice" class="hint" role="status"></p></div></section></div><div id="hesap" class="settings-pane" hidden aria-labelledby="hesapTitle"><div class="settings-pane-heading"><h2 id="hesapTitle" tabindex="-1">Hesap</h2><p class="hint">Profil bilgilerini buradan düzenleyebilirsin. Her değişikliği kendi bölümünden kaydet.</p></div><section class="settings-section" aria-labelledby="profileLabel"><div><h3 id="profileLabel">Profil</h3><p class="hint">Akış’ta kullanmak istediğin ad.</p></div><form id="profileForm" class="settings-form"><label for="profileName">Görünen ad</label><input id="profileName" autocomplete="nickname" maxlength="80" placeholder="Adın"><div class="settings-action"><button type="submit" disabled>Profili kaydet</button><p id="profileNotice" role="status" class="hint"></p></div></form></section><section class="settings-section" aria-labelledby="emailLabel"><div><h3 id="emailLabel">E-posta</h3><p class="hint">Giriş yaparken bu adresi kullanırsın. Değiştirince diğer cihazlardaki oturumların kapanır.</p></div><form id="emailForm" class="settings-form"><label for="profileEmail">E-posta adresi</label><input id="profileEmail" type="email" autocomplete="email" maxlength="254" required><div class="settings-action"><button id="emailSendCode" type="button" class="quiet" disabled>Doğrulama kodu gönder</button></div><label for="emailCode">Yeni adrese gelen kod</label><input id="emailCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required><label for="emailPassword">Mevcut şifre</label><input id="emailPassword" type="password" autocomplete="current-password" maxlength="128" required><div class="settings-action"><button type="submit" disabled>E-postayı güncelle</button><p id="emailNotice" role="status" class="hint"></p></div></form></section></div><div id="guvenlik" class="settings-pane" hidden aria-labelledby="guvenlikTitle"><div class="settings-pane-heading"><h2 id="guvenlikTitle" tabindex="-1">Güvenlik</h2><p class="hint">Şifreni güncelle ve hesabına erişen cihazları yönet.</p></div><section class="settings-section" aria-labelledby="passwordLabel"><div><h3 id="passwordLabel">Şifre</h3><p class="hint">En az 10 karakter kullan. Değiştirince bu cihazda açık kalır, diğer cihazlardan çıkış yaparsın.</p></div><form id="passwordForm" class="settings-form"><label for="settingsCurrentPassword">Mevcut şifre</label><input id="settingsCurrentPassword" type="password" autocomplete="current-password" maxlength="128" required><label for="settingsNewPassword">Yeni şifre</label><input id="settingsNewPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required><label for="settingsConfirmPassword">Yeni şifre tekrar</label><input id="settingsConfirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required><div class="settings-action"><button type="submit" disabled>Şifreyi değiştir</button><p id="passwordNotice" role="status" class="hint"></p></div></form></section><section class="settings-session-block" aria-labelledby="openSessionsTitle"><div class="settings-sessions"><h3 id="openSessionsTitle">Açık oturumlar</h3><p class="hint">Tanımadığın bir oturum varsa kapatabilirsin.</p></div><p id="sessionsNotice" role="status" class="hint"></p><div id="sessionsList" class="history-list"></div><div class="session-footer"><p id="logoutAllQuestion" role="status" class="hint" hidden>Bu cihaz dahil tüm oturumların kapanacak. Devam etmek istiyor musun?</p><div class="session-footer-actions"><button id="logoutAll" class="quiet" type="button">Tüm cihazlardan çıkış yap</button><button id="logoutAllCancel" class="quiet" type="button" hidden>Vazgeç</button></div></div></section><section class="settings-section" aria-labelledby="privacyDataLabel"><div><h3 id="privacyDataLabel">Verilerim ve hesabım</h3><p class="hint">Hesabındaki verileri indirebilir veya hesabını kalıcı olarak silebilirsin.</p></div><div class="account-data-actions"><div class="settings-action"><button id="exportData" type="button" class="quiet">Verilerimi indir (.json)</button><p id="exportNotice" class="hint" role="status"></p></div><div class="danger-zone"><h4>Hesabımı sil</h4><p class="hint">Bu işlem geri alınamaz. Oturumların, indirme geçmişin ve hesabına bağlı veriler silinir. Google ile giriş yaptıysan ve şifren yoksa, önce çıkış yapıp “Şifremi unuttum” ile bir şifre belirle.</p><form id="deleteAccountForm" class="settings-form"><label for="deletePassword">Mevcut şifre</label><input id="deletePassword" type="password" autocomplete="current-password" maxlength="128" required><label for="deleteConfirm">Onay için SIL yaz</label><input id="deleteConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="3" placeholder="SIL" required><div class="settings-action"><button id="deleteAccountButton" type="submit" class="danger" disabled>Hesabımı kalıcı olarak sil</button><p id="deleteNotice" role="status" class="hint"></p></div></form></div></div></section></div><div id="baglantilar" class="settings-pane" hidden aria-labelledby="baglantilarTitle"><div class="settings-pane-heading"><h2 id="baglantilarTitle" tabindex="-1">Bağlantılar</h2><p class="hint">AKIŞ’ı iPhone paylaşım menüsünden veya bilgisayarındaki tarayıcıdan kullan.</p></div><section class="settings-section" aria-labelledby="shortcutLabel"><div><h3 id="shortcutLabel">iOS Kestirmeler</h3><p class="hint">Hazır kestirmeyi yükle; videoları ve fotoğrafları paylaşım menüsünden kaydet.</p></div><div class="shortcut-settings"><p id="shortcutStatus" class="hint" role="status"></p><div class="settings-action"><button id="shortcutCreate" type="button" disabled>Bağlantıyı etkinleştir</button><button id="shortcutRevoke" type="button" class="quiet" hidden>Erişimi kapat</button></div><p class="hint">Yeni anahtar önceki kestirmenin erişimini kapatır. Şifre veya e-posta değişikliğinde ve tüm cihazlardan çıkışta anahtar iptal edilir.</p><div id="shortcutSecret" class="settings-form" hidden><label for="shortcutToken">Kişisel kestirme anahtarın</label><div class="password-field"><input id="shortcutToken" type="password" readonly autocomplete="off" spellcheck="false"><button id="shortcutReveal" type="button" class="quiet password-toggle" aria-controls="shortcutToken" aria-pressed="false" disabled>Göster</button></div><button id="shortcutCopy" type="button" class="quiet" disabled>Anahtarı kopyala</button><p class="hint">Bu anahtarı veya anahtarı içeren kestirmeni paylaşma. Sayfadan ayrılınca anahtar gizlenir.</p></div><div id="shortcutConfirm" class="inline-confirm" hidden><p id="shortcutConfirmText" class="hint"></p><div class="settings-action"><button id="shortcutConfirmAction" type="button">Onayla</button><button id="shortcutConfirmCancel" class="quiet" type="button">Vazgeç</button></div></div><p id="shortcutNotice" class="hint" role="status"></p>
-<div class="shortcut-install"><a class="button" href="static/ios/AKIS-v13.shortcut">iPhone kestirmesini yükle <span aria-hidden="true">→</span></a><p class="hint">iPhone’da açıp Kestirmeler’e ekle. Kurulumda kendi anahtarını kullan.</p></div>
-<details class="shortcut-guide"><summary>Kurulum ve kullanım</summary><ol><li><strong>iPhone kestirmesini yükle</strong> düğmesine dokun ve Kestirmeler’e ekle.</li><li>Bu sayfadan kişisel anahtarını oluşturup kopyala. Anahtarı yalnızca kendi kestirmendeki anahtar alanına ekle.</li><li>Desteklenen uygulamada <strong>Paylaş → AKIŞ ile İndir</strong> seç. Videoda kaliteyi seç; dosya Fotoğraflar’a kaydedilsin.</li></ol><p class="hint">İlk kullanımda bağlantı ve Fotoğraflar izinleri istenebilir. Anahtarın etkinse kestirmeyi tekrar yüklemek için yeni anahtar oluşturman gerekmez.</p></details></div></section><section class="settings-section" aria-labelledby="extensionLabel"><div><h3 id="extensionLabel">Chrome eklentisi</h3><p class="hint">YouTube, X, TikTok, Instagram ve Facebook videolarını aktif sekmeden veya sayfa içi hızlı butonla tek tıkla indir.</p></div><div class="shortcut-settings"><div class="settings-action"><a class="button" href="static/akis-chrome-extension.zip" download="akis-chrome-extension.zip">Eklentiyi indir (.zip)</a></div><p class="hint">Chrome, Brave ve Edge (Chromium) tarayıcılarıyla uyumludur.</p><details class="shortcut-guide"><summary>Tarayıcıya nasıl kurulur?</summary><ol><li>İndirdiğin <code>akis-chrome-extension.zip</code> dosyasını bir klasöre çıkart.</li><li>Tarayıcı adres çubuğuna <code>chrome://extensions</code> yazıp aç ve sağ üstten <strong>Geliştirici modu</strong> anahtarını etkinleştir.</li><li>Sol üstteki <strong>Paketlenmemiş öğe yükle</strong> düğmesine tıkla ve çıkarttığın klasörü seç.</li></ol></details></div></section></div><div id="hakkinda" class="settings-pane" hidden aria-labelledby="hakkindaTitle">
-<div class="settings-pane-heading"><h2 id="hakkindaTitle" tabindex="-1">Hakkında</h2></div>
-<section class="settings-section" aria-labelledby="aboutAppLabel">
-<div class="about-brand-card"><img src="static/akis.svg?v=33" width="48" height="48" alt=""><div class="about-brand-copy"><div class="about-brand-head"><h3 id="aboutAppLabel">Akış</h3><span id="aboutVersionBadge" class="about-badge">v1.0.0</span></div><p class="hint">Video ve seslerini tek bir yerden indir.</p></div></div>
-<dl class="about-facts">
-<div class="about-fact"><dt>Desteklenen platformlar</dt><dd>YouTube · X · TikTok · Instagram · Facebook</dd></div>
-<div class="about-fact"><dt>İndirme seçenekleri</dt><dd>MP4 video · MP3 ses · Fotoğraf</dd></div>
-</dl>
-<p class="hint">Kalite seçimi, dosya önizleme ve indirme geçmişi bir arada.</p>
-<div class="settings-action"><a class="quiet" href="https://github.com/ardakrt/akis" target="_blank" rel="noopener noreferrer">GitHub'da görüntüle <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><a class="quiet" href="https://github.com/ardakrt/akis/releases" target="_blank" rel="noopener noreferrer">Sürüm notları</a></div>
-<!-- Compatibility hook for installed desktop clients. -->
-<span id="aboutClient" hidden aria-hidden="true"></span>
-<div id="aboutDesktopUpdater" class="settings-action" hidden><button id="aboutCheckUpdate" type="button" class="quiet">Güncellemeleri denetle</button><p id="aboutUpdateNotice" class="hint" role="status"></p></div>
-</section>
-</div></div></div></div></section>
-<p id="message" role="alert" hidden></p><p id="announce" class="sr-only" role="status" aria-live="polite"></p>
-</main><div id="offlineNotice" class="offline-notice" role="status" hidden>İnternet bağlantısı yok. İndirme işlemleri bağlantı geri geldiğinde kullanılabilir.</div><footer><span class="footer-brand">Akış <span class="footer-dot" aria-hidden="true"></span></span><div class="install-area"><button id="installApp" class="quiet" type="button">Ana ekrana ekle</button><p id="installHelp" class="hint" hidden>iPhone: Safari’de Paylaş → Ana Ekrana Ekle. Android veya bilgisayar: tarayıcı menüsünden Uygulamayı yükle / Ana ekrana ekle.</p></div><nav class="footer-links" aria-label="Yasal sayfalar"><a href="gizlilik">Gizlilik</a><a href="kullanim-sartlari">Kullanım Şartları</a></nav></footer>
-</body></html>
+  <div class="ambient" aria-hidden="true">
+    <div class="ambient-halo"></div>
+    <div class="ambient-arc"></div>
+  </div>
+  <a class="skip-link" href="#main">İçeriğe geç</a>
+  <header>
+    <a class="brand" href="./" aria-label="Linkten ana sayfa">
+      <img src="static/linkten.svg?v=1" width="36" height="36" alt="">Linkten
+    </a>
+    <div class="header-right">
+      <button class="quiet theme-toggle" type="button" data-theme-toggle aria-label="Açık temaya geç" title="Açık temaya geç">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      </button>
+      <div class="account-controls">
+        <button id="accountMenuToggle" class="quiet account-toggle account-trigger" type="button" aria-expanded="false" aria-controls="accountNav" aria-label="Hesap menüsü" title="Hesap menüsü">
+          <span class="account-trigger-avatar" data-avatar-slot="nav">A</span>
+          <span class="account-trigger-name" data-account-name>Hesabın</span>
+          <svg class="account-chevron" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
+        <div id="accountNav" class="account-dropdown glass" role="region" aria-label="Hesap menüsü" hidden>
+          <div class="account-dropdown-head">
+            <span class="account-dropdown-avatar" data-avatar-slot="menu">A</span>
+            <div class="account-dropdown-copy">
+              <div class="account-name-row">
+                <strong data-account-name>Hesabın</strong>
+                <span class="vip-badge vip-badge-compact" data-vip-badge title="Linkten+ Üyesi" hidden>Linkten+</span>
+              </div>
+              <span class="hint" data-account-email></span>
+            </div>
+          </div>
+          <nav class="account-dropdown-nav" aria-label="Hesap">
+            <a id="profileNavButton" class="account-dropdown-item" href="profil">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+              <span>Profil</span>
+            </a>
+            <a id="sessionsButton" class="account-dropdown-item" href="ayarlar#tercihler">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/></svg>
+              <span>Ayarlar</span>
+            </a>
+            <a id="subscriptionNavButton" class="account-dropdown-item account-dropdown-sub" href="ayarlar#abonelik" data-sub-nav>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z"/></svg>
+              <span data-sub-label>Linkten+’a geç</span>
+              <span class="dropdown-sub-tag" data-sub-tag>Ücretsiz</span>
+            </a>
+            <a id="historyButton" class="account-dropdown-item" href="gecmis">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>
+              <span>İndirme geçmişi</span>
+            </a>
+          </nav>
+          <div class="account-dropdown-foot">
+            <button id="logout" class="account-dropdown-item account-dropdown-logout" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9"/></svg>
+              <span>Çıkış yap</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="sessionsPanel" aria-labelledby="sessionsTitle">
+      <div class="settings-topbar">
+        <div>
+          <h1 id="sessionsTitle" tabindex="-1">Ayarlar</h1>
+        </div>
+        <div class="profile-pill">
+          <span id="profileInitial" class="profile-initial" data-avatar-slot="pill" aria-hidden="true">A</span>
+          <div class="profile-pill-copy">
+            <strong id="profileHeading">Profilin</strong>
+            <span id="profileEmailSummary" class="hint"></span>
+          </div>
+        </div>
+      </div>
+
+      <div id="settingsContent" class="settings-content" aria-busy="true">
+        <p id="settingsNotice" class="hint settings-loading-note" role="status">Profil yükleniyor…</p>
+
+        <div class="settings-layout">
+          <aside class="settings-sidebar">
+            <nav class="settings-nav" aria-label="Ayar bölümleri">
+              <a href="ayarlar#tercihler" data-settings-link="tercihler" aria-current="page">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/></svg>
+                <span><strong>Tercihler</strong><small>İndirme ve tema</small></span>
+              </a>
+              <a href="ayarlar#hesap" data-settings-link="hesap">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+                <span><strong>Hesap</strong><small>Profil, gizlilik ve e-posta</small></span>
+              </a>
+              <a href="ayarlar#abonelik" data-settings-link="abonelik">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z"/></svg>
+                <span><strong>Abonelik</strong><small>Plan ve kota</small></span>
+              </a>
+              <a href="ayarlar#guvenlik" data-settings-link="guvenlik">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3 5 6v6c0 5 3.5 8 7 9 3.5-1 7-4 7-9V6Z"/></svg>
+                <span><strong>Güvenlik</strong><small>Şifre, cihaz ve veri</small></span>
+              </a>
+              <a href="ayarlar#baglantilar" data-settings-link="baglantilar">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></svg>
+                <span><strong>Bağlantılar</strong><small>iPhone ve eklenti</small></span>
+              </a>
+              <a href="ayarlar#hakkinda" data-settings-link="hakkinda">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/></svg>
+                <span><strong>Hakkında</strong><small>Linkten ve bağlantılar</small></span>
+              </a>
+            </nav>
+          </aside>
+
+          <div class="settings-panes">
+            <!-- TAB 1: TERCIHLER -->
+            <div id="tercihler" class="settings-pane" aria-labelledby="tercihlerTitle">
+              <h2 id="tercihlerTitle" class="sr-only" tabindex="-1">Tercihler</h2>
+
+              <section class="settings-card glass" aria-labelledby="favoriteLabel">
+                <div class="settings-card-head">
+                  <div>
+                    <h3 id="favoriteLabel">İndirme tercihleri</h3>
+                    <p class="hint">Favori kaliten seçim ekranında öne çıkar. Tercihlerin hesabına kaydedilir ve tüm cihazlarında geçerli olur.</p>
+                  </div>
+                </div>
+
+                <div id="downloadPreferences" class="download-preferences">
+                  <fieldset class="preference-group">
+                    <legend>Varsayılan dosya türü</legend>
+                    <div class="preference-formats">
+                      <label class="preference-choice">
+                        <input type="radio" name="favorite-mode" value="video">
+                        <span>
+                          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg>
+                          <span class="preference-format-copy"><strong>Video</strong><small>MP4</small></span>
+                        </span>
+                      </label>
+                      <label class="preference-choice">
+                        <input type="radio" name="favorite-mode" value="audio">
+                        <span>
+                          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 17V5l11-2v12M9 8l11-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg>
+                          <span class="preference-format-copy"><strong>Yalnızca ses</strong><small>MP3</small></span>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <fieldset id="videoPrefGroup" class="preference-group">
+                    <legend>Favori video kalitesi</legend>
+                    <div class="preference-video">
+                      <label class="preference-choice preference-wide"><input type="radio" name="favorite-video" value=""><span>Tercihim yok</span></label>
+                      <label class="preference-choice preference-wide"><input type="radio" name="favorite-video" value="best"><span>Kaynak kalitesi</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-video" value="360"><span>360p</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-video" value="480"><span>480p</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-video" value="720"><span>720p</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-video" value="1080"><span>1080p</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-video" value="1440"><span>1440p</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-video" value="2160"><span>2160p</span></label>
+                    </div>
+                  </fieldset>
+
+                  <fieldset id="audioPrefGroup" class="preference-group">
+                    <legend>Favori ses kalitesi</legend>
+                    <div class="preference-audio">
+                      <label class="preference-choice"><input type="radio" name="favorite-audio" value=""><span>Tercihim yok</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-audio" value="128"><span>128 kbps</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-audio" value="192"><span>192 kbps</span></label>
+                      <label class="preference-choice"><input type="radio" name="favorite-audio" value="320"><span>320 kbps</span></label>
+                    </div>
+                  </fieldset>
+
+                  <button id="secondaryPrefToggle" type="button" class="quiet pref-secondary-toggle" hidden></button>
+                  <p id="favoriteNotice" class="hint preference-notice" role="status" aria-live="polite"></p>
+                </div>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="appearanceLabel">
+                <div class="settings-inline-row">
+                  <div>
+                    <h3 id="appearanceLabel">Görünüm</h3>
+                    <p class="hint">Sistem seçeneği cihazının temasını otomatik izler.</p>
+                  </div>
+                  <fieldset class="theme-picker">
+                    <legend class="sr-only">Tema</legend>
+                    <label><input type="radio" name="appearance" value="light"><span>Açık</span></label>
+                    <label><input type="radio" name="appearance" value="dark" checked><span>Koyu</span></label>
+                    <label><input type="radio" name="appearance" value="system"><span>Sistem</span></label>
+                  </fieldset>
+                </div>
+                <p id="themeNotice" class="hint settings-inline-notice" role="status"></p>
+              </section>
+            </div>
+
+            <!-- TAB 2: HESAP -->
+            <div id="hesap" class="settings-pane" hidden aria-labelledby="hesapTitle">
+              <h2 id="hesapTitle" class="sr-only" tabindex="-1">Hesap</h2>
+
+              <section class="settings-card glass" aria-labelledby="profileLabel">
+                <div class="settings-card-head">
+                  <div>
+                    <div class="account-name-row">
+                      <h3 id="profileLabel">Profil</h3>
+                      <span class="vip-badge vip-badge-compact" data-vip-badge title="Linkten+ Üyesi" hidden>Linkten+</span>
+                    </div>
+                    <p id="profileJoined" class="hint"></p>
+                  </div>
+                </div>
+
+                <div class="avatar-editor">
+                  <button id="avatarTrigger" type="button" class="avatar-preview-btn" aria-label="Profil fotoğrafı yükle veya değiştir" disabled>
+                    <span id="profileAvatarSlot" class="avatar-frame" data-avatar-slot="lg">A</span>
+                    <span class="avatar-edit-badge" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/></svg>
+                    </span>
+                  </button>
+                  <div class="avatar-editor-body">
+                    <h4>Profil fotoğrafı</h4>
+                    <p class="hint">JPG, PNG veya WebP · en fazla 5 MB. Otomatik kare kırpılır.</p>
+                    <div class="avatar-actions">
+                      <input id="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+                      <button id="avatarUploadBtn" type="button" class="quiet" disabled>Fotoğraf yükle</button>
+                      <button id="avatarRemoveBtn" type="button" class="quiet danger-outline" hidden>Kaldır</button>
+                    </div>
+                    <p id="avatarNotice" role="status" class="hint settings-inline-notice"></p>
+                  </div>
+                </div>
+
+                <div class="settings-divider-row">
+                  <form id="profileForm" class="settings-form">
+                    <div class="settings-field-stack">
+                      <div class="settings-field">
+                        <label for="profileName">Görünen ad</label>
+                        <input id="profileName" autocomplete="nickname" maxlength="80" placeholder="Adın">
+                      </div>
+                      <div class="settings-field">
+                        <label for="profileUsername">Kullanıcı adı</label>
+                        <div class="username-input-wrap">
+                          <span class="username-prefix" aria-hidden="true">@</span>
+                          <input id="profileUsername" autocomplete="username" maxlength="30" placeholder="ornek_ad" spellcheck="false" autocapitalize="none">
+                        </div>
+                        <p class="hint">3–30 karakter · küçük harf, rakam, nokta, alt çizgi veya tire. Herkese açık bağlantın için kullanılır.</p>
+                      </div>
+                      <div class="settings-field">
+                        <label for="profileBio">Hakkımda</label>
+                        <textarea id="profileBio" rows="2" maxlength="160" placeholder="Kısa bir tanıtım notu (isteğe bağlı)"></textarea>
+                      </div>
+                    </div>
+                    <div class="settings-form-actions">
+                      <button type="submit" disabled>Profili kaydet</button>
+                      <a class="quiet" href="profil">Profil sayfanı aç</a>
+                    </div>
+                    <p id="profileNotice" role="status" class="hint settings-inline-notice"></p>
+                  </form>
+                </div>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="privacyVisibilityLabel">
+                <div class="settings-card-head settings-visibility-head">
+                  <div>
+                    <h3 id="privacyVisibilityLabel">Profil gizliliği</h3>
+                    <p class="hint">Profilinin başkalarına görünüp görünmeyeceğini buradan kontrol et. E-posta adresin ve indirme geçmişin her zaman gizli kalır.</p>
+                  </div>
+                  <span id="visibilityStatusPill" class="profile-visibility-pill" data-public="false">Gizli</span>
+                </div>
+
+                <fieldset id="profileVisibilityGroup" class="visibility-picker">
+                  <legend class="sr-only">Profil görünürlüğü</legend>
+                  <label class="visibility-choice">
+                    <input type="radio" name="profile-visibility" value="private" checked>
+                    <span class="visibility-choice-body">
+                      <strong>Gizli</strong>
+                      <small>Yalnızca sen önizleyebilirsin. Misafirler bulunamadı görür.</small>
+                    </span>
+                  </label>
+                  <label class="visibility-choice">
+                    <input type="radio" name="profile-visibility" value="public">
+                    <span class="visibility-choice-body">
+                      <strong>Herkese açık</strong>
+                      <small>@kullanıcıadı bağlantınla profil kartın ve seçtiğin özet görünür.</small>
+                    </span>
+                  </label>
+                </fieldset>
+
+                <label class="visibility-stats-toggle" for="publicStatsToggle">
+                  <input id="publicStatsToggle" type="checkbox" checked disabled>
+                  <span>
+                    <strong>Özet istatistikleri herkese açık profilde göster</strong>
+                    <small class="hint">Toplam indirme, platform dağılımı ve 14 günlük ritim kartları görünür. Video başlıkları ve e-posta adresin hiçbir zaman paylaşılmaz.</small>
+                  </span>
+                </label>
+
+                <div id="publicUrlPreviewRow" class="public-url-bar" hidden>
+                  <a id="publicProfilePreviewLink" class="public-url-link" href="#"></a>
+                  <button id="publicProfileCopy" type="button" class="quiet">Bağlantıyı kopyala</button>
+                </div>
+                <p id="visibilityNotice" role="status" class="hint settings-inline-notice"></p>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="emailLabel">
+                <div class="settings-summary-row">
+                  <div class="settings-summary-copy">
+                    <h3 id="emailLabel">E-posta adresi</h3>
+                    <p id="emailCurrentValue" class="settings-summary-value"></p>
+                    <p class="hint">Giriş yaparken bu adresi kullanırsın. Değiştirince diğer oturumların kapanır.</p>
+                  </div>
+                  <button id="emailDisclosureToggle" type="button" class="quiet" aria-expanded="false" aria-controls="emailDisclosureBody">Değiştir</button>
+                </div>
+
+                <div id="emailDisclosureBody" class="settings-disclosure-body" hidden>
+                  <form id="emailForm" class="settings-form">
+                    <label for="profileEmail">Yeni e-posta adresi</label>
+                    <div class="email-input-wrap">
+                      <input id="profileEmail" type="email" autocomplete="email" maxlength="254" required>
+                      <button id="emailSendCode" type="button" class="button-code" disabled>Kod Gönder</button>
+                    </div>
+                    <label for="emailCode">Yeni adrese gelen 6 haneli kod</label>
+                    <input id="emailCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
+                    <label for="emailPassword">Mevcut şifre</label>
+                    <input id="emailPassword" type="password" autocomplete="current-password" maxlength="128" required>
+                    <div class="settings-action">
+                      <button type="submit" disabled>E-postayı güncelle</button>
+                      <p id="emailNotice" role="status" class="hint"></p>
+                    </div>
+                  </form>
+                </div>
+              </section>
+            </div>
+
+            <!-- TAB 3: ABONELIK -->
+            <div id="abonelik" class="settings-pane" hidden aria-labelledby="abonelikTitle">
+              <h2 id="abonelikTitle" class="sr-only" tabindex="-1">Abonelik</h2>
+
+              <section id="subHeroCard" class="settings-card glass sub-hero-card" aria-labelledby="subPlanName">
+                <div class="sub-hero-top">
+                  <div class="sub-hero-title-group">
+                    <div class="sub-plan-row">
+                      <h3 id="subPlanName">Linkten Free</h3>
+                      <span id="subStatusLabel" class="sub-status-label">Aktif</span>
+                    </div>
+                    <p id="subHeroDesc" class="hint">Abonelik bilgilerin yükleniyor…</p>
+                  </div>
+                  <div class="sub-price-box">
+                    <strong id="subPriceDisplay">Ücretsiz</strong>
+                    <span id="subPriceNote" class="hint">Ödeme bilgisi gerekmez</span>
+                  </div>
+                </div>
+
+                <div id="subPeriodMeta" class="sub-period-meta" hidden>
+                  <div class="sub-meta-item">
+                    <span id="subPeriodLabel">Sonraki yenileme</span>
+                    <strong id="subPeriodValue">—</strong>
+                  </div>
+                  <div class="sub-meta-item">
+                    <span>Yenileme</span>
+                    <strong id="subBillingValue">Aylık ücretsiz dönem</strong>
+                  </div>
+                </div>
+
+                <div id="subCancelingBanner" class="sub-canceling-banner" hidden>
+                  <p id="subCancelingText"></p>
+                </div>
+
+                <div class="sub-actions">
+                  <button id="subActivateBtn" type="button" class="button sub-plus-btn" hidden>Linkten+’a geç · Ücretsiz</button>
+                  <button id="subResumeBtn" type="button" class="button sub-plus-btn" hidden>Aboneliği devam ettir</button>
+                  <button id="subCancelToggle" type="button" class="quiet" hidden>Aboneliği iptal et</button>
+                </div>
+
+                <div id="subCancelConfirm" class="confirm-box" hidden>
+                  <p id="subCancelConfirmText" class="hint">İptal edersen mevcut dönemin sonuna kadar Linkten+ ayrıcalıkların devam eder, ardından hesabın otomatik olarak Linkten Free planına geçer. Dilediğin zaman yeniden etkinleştirebilirsin.</p>
+                  <div class="confirm-actions">
+                    <button id="subCancelKeep" type="button" class="quiet">Vazgeç</button>
+                    <button id="subCancelConfirmBtn" type="button" class="quiet danger-outline">Dönem sonunda iptal et</button>
+                  </div>
+                </div>
+
+                <p id="subNotice" class="hint settings-inline-notice" role="status" aria-live="polite"></p>
+                <p class="hint sub-legal-note">Linkten+ şu an tamamen ücretsizdir; ödeme veya kart bilgisi alınmaz ve açık onayın olmadan hiçbir ücretlendirme yapılmaz. <a href="kullanim-sartlari#teknik-sinirlar">Koşullar</a></p>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="subUsageLabel">
+                <div class="settings-card-head">
+                  <div>
+                    <h3 id="subUsageLabel">Canlı kullanım özeti</h3>
+                    <p id="subUsageSubtitle" class="hint">Anlık indirme sıran, saatlik işlem bütçen ve geçici alanın.</p>
+                  </div>
+                </div>
+                <div id="subUsageGrid" class="sub-usage-grid">
+                  <div class="sub-usage-tile">
+                    <div class="sub-usage-head">
+                      <span>Eşzamanlı işlem</span>
+                      <strong id="subUsagePending">—</strong>
+                    </div>
+                    <div class="sub-usage-track"><span id="subBarPending" class="sub-usage-fill"></span></div>
+                  </div>
+                  <div class="sub-usage-tile">
+                    <div class="sub-usage-head">
+                      <span>Saatlik işlem</span>
+                      <strong id="subUsageHourly">—</strong>
+                    </div>
+                    <div class="sub-usage-track"><span id="subBarHourly" class="sub-usage-fill"></span></div>
+                  </div>
+                  <div class="sub-usage-tile">
+                    <div class="sub-usage-head">
+                      <span>Geçici alan</span>
+                      <strong id="subUsageDisk">—</strong>
+                    </div>
+                    <div class="sub-usage-track"><span id="subBarDisk" class="sub-usage-fill"></span></div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="subCompareLabel">
+                <div class="settings-card-head">
+                  <div>
+                    <h3 id="subCompareLabel">Plan karşılaştırması</h3>
+                    <p class="hint">Her iki plan da şu an tamamen ücretsizdir; dilediğin zaman plan değiştirebilirsin.</p>
+                  </div>
+                </div>
+                <div id="subCompareGrid" class="sub-compare-grid"></div>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="subHistoryLabel">
+                <div class="settings-card-head">
+                  <div>
+                    <h3 id="subHistoryLabel">Abonelik geçmişi</h3>
+                    <p class="hint">Plan değişikliklerin ve ücretsiz dönem kayıtların.</p>
+                  </div>
+                </div>
+                <ul id="subEventsList" class="sub-events-list"></ul>
+                <p id="subEventsEmpty" class="hint" hidden>Henüz abonelik hareketi yok.</p>
+              </section>
+            </div>
+
+            <!-- TAB 4: GUVENLIK -->
+            <div id="guvenlik" class="settings-pane" hidden aria-labelledby="guvenlikTitle">
+              <h2 id="guvenlikTitle" class="sr-only" tabindex="-1">Güvenlik</h2>
+
+              <section class="settings-card glass" aria-labelledby="passwordLabel">
+                <div class="settings-summary-row">
+                  <div class="settings-summary-copy">
+                    <h3 id="passwordLabel">Şifre</h3>
+                    <p class="hint">En az 10 karakter. Değiştirince diğer cihazlardan çıkış yapılır.</p>
+                  </div>
+                  <button id="passwordDisclosureToggle" type="button" class="quiet" aria-expanded="false" aria-controls="passwordDisclosureBody">Değiştir</button>
+                </div>
+
+                <div id="passwordDisclosureBody" class="settings-disclosure-body" hidden>
+                  <form id="passwordForm" class="settings-form">
+                    <label for="settingsCurrentPassword">Mevcut şifre</label>
+                    <input id="settingsCurrentPassword" type="password" autocomplete="current-password" maxlength="128" required>
+                    <label for="settingsNewPassword">Yeni şifre</label>
+                    <input id="settingsNewPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+                    <label for="settingsConfirmPassword">Yeni şifre tekrar</label>
+                    <input id="settingsConfirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+                    <div class="settings-action">
+                      <button type="submit" disabled>Şifreyi değiştir</button>
+                      <p id="passwordNotice" role="status" class="hint"></p>
+                    </div>
+                  </form>
+                </div>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="openSessionsTitle">
+                <div class="settings-card-head settings-sessions-head">
+                  <div>
+                    <div class="settings-title-with-badge">
+                      <h3 id="openSessionsTitle">Açık oturumlar</h3>
+                      <span id="sessionsNotice" role="status" class="about-badge"></span>
+                    </div>
+                    <p class="hint">Tanımadığın bir cihaz varsa tek tıkla kapatabilirsin.</p>
+                  </div>
+                  <div class="session-footer-actions">
+                    <button id="logoutAll" class="quiet" type="button">Tümünden çık</button>
+                    <button id="logoutAllCancel" class="quiet" type="button" hidden>Vazgeç</button>
+                  </div>
+                </div>
+                <p id="logoutAllQuestion" role="status" class="hint settings-confirm-banner" hidden>Bu cihaz dahil tüm oturumların kapanacak. Eminsen tekrar “Evet, tümünden çık” düğmesine bas.</p>
+                <div id="sessionsList" class="history-list settings-session-list"></div>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="privacyDataLabel">
+                <div class="settings-summary-row">
+                  <div class="settings-summary-copy">
+                    <h3 id="privacyDataLabel">Verilerim</h3>
+                    <p class="hint">Hesap bilgilerini ve indirme geçmişini JSON dosyası olarak indir.</p>
+                  </div>
+                  <button id="exportData" type="button" class="quiet">Verilerimi indir (.json)</button>
+                </div>
+                <p id="exportNotice" class="hint settings-inline-notice" role="status"></p>
+
+                <div class="danger-row">
+                  <div class="settings-summary-row">
+                    <div class="settings-summary-copy">
+                      <h4>Hesabı kalıcı olarak sil</h4>
+                      <p class="hint">Geri alınamaz. Tüm oturumların ve geçmişin silinir.</p>
+                    </div>
+                    <button id="deleteDisclosureToggle" type="button" class="quiet danger-outline" aria-expanded="false" aria-controls="deleteDisclosureBody">Hesabı sil…</button>
+                  </div>
+
+                  <div id="deleteDisclosureBody" class="settings-disclosure-body" hidden>
+                    <p class="hint">Google ile giriş yaptıysan ve şifren yoksa, önce çıkış yapıp “Şifremi unuttum” ile bir şifre belirle.</p>
+                    <form id="deleteAccountForm" class="settings-form">
+                      <label for="deletePassword">Mevcut şifre</label>
+                      <input id="deletePassword" type="password" autocomplete="current-password" maxlength="128" required>
+                      <label for="deleteConfirm">Onay için SİL yaz</label>
+                      <input id="deleteConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="3" placeholder="SİL" required>
+                      <div class="settings-action">
+                        <button id="deleteAccountButton" type="submit" class="danger" disabled>Hesabımı kalıcı olarak sil</button>
+                        <p id="deleteNotice" role="status" class="hint"></p>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- TAB 4: BAGLANTILAR -->
+            <div id="baglantilar" class="settings-pane" hidden aria-labelledby="baglantilarTitle">
+              <h2 id="baglantilarTitle" class="sr-only" tabindex="-1">Bağlantılar</h2>
+
+              <section class="settings-card glass shortcut-card" aria-labelledby="shortcutLabel">
+                <div class="settings-summary-row">
+                  <div class="settings-summary-copy">
+                    <div class="settings-title-with-badge">
+                      <h3 id="shortcutLabel">iOS Kestirmeler</h3>
+                      <span id="shortcutStatus" class="status-pill" role="status">Kontrol ediliyor…</span>
+                    </div>
+                    <p class="hint">iPhone paylaşım menüsünden video ve fotoğrafları tek dokunuşla Fotoğraflar’a kaydet.</p>
+                  </div>
+                  <div class="shortcut-install">
+                    <a class="button" href="static/ios/LINKTEN-v16.shortcut">Kestirmeyi yükle (v16) <span aria-hidden="true">→</span></a>
+                  </div>
+                </div>
+
+                <div class="settings-divider-row">
+                  <div class="settings-summary-row">
+                    <div class="settings-summary-copy">
+                      <h4>Kestirme anahtarı</h4>
+                      <p class="hint">Yeni anahtar önceki kestirmenin erişimini kapatır. Şifre veya e-posta değişiminde iptal edilir.</p>
+                    </div>
+                    <div class="shortcut-key-actions">
+                      <button id="shortcutCreate" type="button" class="quiet" disabled>Bağlantıyı etkinleştir</button>
+                      <button id="shortcutRevoke" type="button" class="quiet danger-outline" hidden>Erişimi kapat</button>
+                    </div>
+                  </div>
+
+                  <div id="shortcutSecret" class="settings-form shortcut-secret-box" hidden>
+                    <label for="shortcutToken">Kişisel kestirme anahtarın (yalnızca bu kez gösterilir)</label>
+                    <div class="password-field">
+                      <input id="shortcutToken" type="password" readonly autocomplete="off" spellcheck="false">
+                      <button id="shortcutReveal" type="button" class="quiet password-toggle" aria-controls="shortcutToken" aria-pressed="false" disabled>Göster</button>
+                    </div>
+                    <div class="settings-action">
+                      <button id="shortcutCopy" type="button" class="button" disabled>Anahtarı kopyala</button>
+                      <p class="hint">Kestirmeni veya anahtarını kimseyle paylaşma.</p>
+                    </div>
+                  </div>
+
+                  <div id="shortcutConfirm" class="inline-confirm" hidden>
+                    <p id="shortcutConfirmText" class="hint"></p>
+                    <div class="settings-action">
+                      <button id="shortcutConfirmAction" type="button">Onayla</button>
+                      <button id="shortcutConfirmCancel" class="quiet" type="button">Vazgeç</button>
+                    </div>
+                  </div>
+                  <p id="shortcutNotice" class="hint settings-inline-notice" role="status"></p>
+                </div>
+
+                <div class="settings-divider-row">
+                  <div class="settings-summary-row shortcut-mode-row">
+                    <div class="settings-summary-copy">
+                      <h4 id="shortcutModeLabel">İndirme davranışı</h4>
+                      <p id="shortcutModeDesc" class="hint">Her videoda kalite menüsü açılır. Kestirmeyi yeniden yüklemeden değişir.</p>
+                    </div>
+                    <div id="shortcutModeControl" class="shortcut-select">
+                      <select id="shortcutModeSelect" name="shortcut-mode" class="sr-only" tabindex="-1" aria-hidden="true">
+                        <option value="ask" data-desc="Her videoda kalite menüsü açılır.">Kaliteyi sor</option>
+                        <option value="exact" data-desc="Kesin çözünürlük ve tahmini boyutla sorar.">Gerçek kaliteler</option>
+                        <option value="smart" data-desc="Tek seçenek varsa sormadan indirir.">Tek kaliteyse sorma</option>
+                        <option value="best" data-desc="Her zaman mevcut en iyi kaliteyi indirir.">Sormadan en yüksek</option>
+                        <option value="720" data-desc="En hızlı hazırlama ve düşük dosya boyutu.">Sormadan 720p</option>
+                      </select>
+                      <button id="shortcutModeTrigger" type="button" class="filter-trigger shortcut-mode-trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="shortcutModeLabel shortcutModeTriggerText">
+                        <span class="filter-trigger-content">
+                          <svg class="filter-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/></svg>
+                          <span id="shortcutModeTriggerText" class="filter-trigger-text">Kaliteyi sor</span>
+                        </span>
+                        <svg class="filter-chevron" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+                      </button>
+                      <div id="shortcutModeMenu" class="filter-menu shortcut-mode-menu" role="listbox" aria-labelledby="shortcutModeLabel" hidden></div>
+                    </div>
+                  </div>
+                  <p id="shortcutModeHint" class="hint settings-inline-notice" role="status"></p>
+                </div>
+
+                <details class="shortcut-guide">
+                  <summary>Kurulum adımları</summary>
+                  <ol>
+                    <li><strong>Kestirmeyi yükle (v16)</strong> düğmesine dokunup iPhone Kestirmeler’e ekle.</li>
+                    <li><strong>Anahtar oluştur</strong> deyip kopyala ve kestirmedeki anahtar alanına yapıştır.</li>
+                    <li>Uygulamada <strong>Paylaş → Linkten ile İndir</strong> seç; dosya Fotoğraflar’a kaydedilsin.</li>
+                  </ol>
+                </details>
+              </section>
+
+              <section class="settings-card glass" aria-labelledby="extensionLabel">
+                <div class="settings-summary-row">
+                  <div class="settings-summary-copy">
+                    <div class="settings-title-with-badge">
+                      <h3 id="extensionLabel">Chrome eklentisi</h3>
+                      <span class="about-badge">Chrome · Brave · Edge</span>
+                    </div>
+                    <p class="hint">Aktif sekmeden veya sayfa içi hızlı butonla tek tıkla indir.</p>
+                  </div>
+                  <a class="button" href="static/linkten-chrome-extension.zip" download="linkten-chrome-extension.zip">Eklentiyi indir (.zip)</a>
+                </div>
+                <details class="shortcut-guide">
+                  <summary>Tarayıcıya nasıl kurulur?</summary>
+                  <ol>
+                    <li>İndirdiğin <code>linkten-chrome-extension.zip</code> dosyasını bir klasöre çıkart.</li>
+                    <li>Adres çubuğuna <code>chrome://extensions</code> yazıp <strong>Geliştirici modu</strong>nu aç.</li>
+                    <li><strong>Paketlenmemiş öğe yükle</strong> deyip çıkarttığın klasörü seç.</li>
+                  </ol>
+                </details>
+              </section>
+            </div>
+
+            <!-- TAB 5: HAKKINDA -->
+            <div id="hakkinda" class="settings-pane" hidden aria-labelledby="hakkindaTitle">
+              <h2 id="hakkindaTitle" class="sr-only" tabindex="-1">Hakkında</h2>
+
+              <section class="settings-card glass" aria-labelledby="aboutAppLabel">
+                <div class="about-brand-row">
+                  <img class="about-brand-icon" src="static/linkten.svg?v=1" width="48" height="48" alt="">
+                  <div class="settings-summary-copy">
+                    <div class="settings-title-with-badge">
+                      <h3 id="aboutAppLabel">Linkten</h3>
+                      <span id="aboutVersionBadge" class="about-badge">Web</span>
+                    </div>
+                    <p class="hint">Sevdiğin videoları, sesleri ve fotoğrafları reklamsız ve zahmetsizce sakla.</p>
+                  </div>
+                </div>
+
+                <div class="about-highlights">
+                  <div class="about-highlight">
+                    <span class="about-highlight-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7Z"/><path d="m9 12 2 2 4-4"/></svg>
+                    </span>
+                    <h4>Reklamsız ve sade</h4>
+                    <p class="hint">Açılır pencere veya bekleme ekranı olmadan doğrudan indir.</p>
+                  </div>
+                  <div class="about-highlight">
+                    <span class="about-highlight-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="18" height="18"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg>
+                    </span>
+                    <h4>Video, ses ve fotoğraf</h4>
+                    <p class="hint">YouTube, X, Instagram, TikTok ve Facebook içeriklerini yüksek kalitede kaydet.</p>
+                  </div>
+                  <div class="about-highlight">
+                    <span class="about-highlight-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="18" height="18"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></svg>
+                    </span>
+                    <h4>Her cihazda yanında</h4>
+                    <p class="hint">Web’de, iPhone Kestirmeler’de ve tarayıcı eklentisiyle tek hesaptan kullan.</p>
+                  </div>
+                </div>
+
+                <div id="aboutDesktopUpdater" class="settings-divider-row" hidden>
+                  <div class="settings-summary-row">
+                    <div class="settings-summary-copy">
+                      <h4><span id="aboutClient">Web uygulaması</span> · <span id="aboutVersion">Güncel</span></h4>
+                      <p id="aboutUpdateNotice" class="hint" role="status">Masaüstü uygulaması güncellemeleri buradan denetlenir.</p>
+                    </div>
+                    <button id="aboutCheckUpdate" type="button" class="quiet">Güncellemeleri denetle</button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="settings-card glass about-links-card" aria-labelledby="aboutLinksLabel">
+                <h3 id="aboutLinksLabel">Bağlantılar ve yasal</h3>
+                <div class="about-link-list">
+                  <a class="about-link-row" href="gizlilik">
+                    <span><strong>Gizlilik Politikası</strong><small>Verilerinin nasıl korunduğunu incele</small></span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                  </a>
+                  <a class="about-link-row" href="kullanim-sartlari">
+                    <span><strong>Kullanım Şartları</strong><small>Hizmet kuralları ve indirme sınırları</small></span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                  </a>
+                  <a class="about-link-row" href="mailto:member@example.com">
+                    <span><strong>İletişim</strong><small>Öneri veya geri bildirim için bize yaz</small></span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                  </a>
+                  <a class="about-link-row" href="https://github.com/ardakrt/akis" target="_blank" rel="noopener noreferrer">
+                    <span><strong>GitHub</strong><small>Açık kaynak kodunu ve yenilikleri gör</small></span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                  </a>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p id="message" role="alert" hidden></p>
+    <p id="announce" class="sr-only" role="status" aria-live="polite"></p>
+  </main>
+
+  <div id="offlineNotice" class="offline-notice" role="status" hidden>İnternet bağlantısı yok. İndirme işlemleri bağlantı geri geldiğinde kullanılabilir.</div>
+
+  <footer>
+    <span class="footer-brand">Linkten</span>
+    <div class="install-area">
+      <button id="installApp" class="quiet" type="button">Ana ekrana ekle</button>
+      <p id="installHelp" class="hint" hidden>iPhone: Safari’de Paylaş → Ana Ekrana Ekle. Android veya bilgisayar: tarayıcı menüsünden Uygulamayı yükle / Ana ekrana ekle.</p>
+    </div>
+    <nav class="footer-links" aria-label="Yasal sayfalar">
+      <a href="gizlilik">Gizlilik</a>
+      <a href="kullanim-sartlari">Kullanım Şartları</a>
+    </nav>
+  </footer>
+</body>
+</html>

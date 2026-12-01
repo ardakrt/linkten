@@ -1,5 +1,84 @@
 /* A deliberate quality selection prepares the file. Download remains a separate action. */
-let selectedQuality=null;
+let selectedQuality=null,disposeActivePlayer=null;
+
+function setPreviewButtonLabel(open){
+  const btn=$('previewFile'),lbl=$('previewFileLabel'),ico=btn?.querySelector('.preview-toggle-icon');
+  if(!btn)return;
+  btn.setAttribute('aria-expanded',String(open));
+  btn.classList.toggle('is-open',open);
+  if(ico){
+    ico.innerHTML=open
+      ?'<path d="m18 15-6-6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+      :'<polygon points="6 4 20 12 6 20 6 4"/>';
+  }
+  if(lbl)lbl.textContent=open?'Önizlemeyi kapat':'Önizle';
+  else btn.textContent=open?'Önizlemeyi kapat':'Önizle';
+}
+
+function setPreviewCardAmbient(url){
+  const fp=$('filePreview'),img=$('previewAmbientImg');
+  if(!fp||!img)return;
+  if(url&&/^https:\/\//.test(url)){
+    if(img.getAttribute('src')!==url)img.src=url;
+    img.hidden=false;
+    fp.classList.add('has-ambient');
+  }else{
+    img.hidden=true;
+    img.removeAttribute('src');
+    fp.classList.remove('has-ambient');
+  }
+}
+$('previewAmbientImg')?.addEventListener('error',()=>setPreviewCardAmbient(null));
+
+function dockPreviewInsideResult(){
+  const fp=$('filePreview'),res=$('result'),anchor=res?.querySelector('.result-retry-actions');
+  if(!fp||!res)return;
+  fp.classList.remove('glass','is-standalone','has-ambient');
+  if($('closePreviewButton'))$('closePreviewButton').hidden=true;
+  if($('previewKindBadge'))$('previewKindBadge').hidden=true;
+  if($('previewMetaPills')){$('previewMetaPills').hidden=true;$('previewMetaPills').replaceChildren();}
+  setPreviewCardAmbient(null);
+  if(fp.parentElement!==res)res.insertBefore(fp,anchor||null);
+}
+
+function dockPreviewStandalone(job){
+  const fp=$('filePreview'),res=$('result');
+  if(!fp||!res)return;
+  if(fp.previousElementSibling!==res)res.after(fp);
+  fp.classList.add('glass','is-standalone');
+  if($('closePreviewButton'))$('closePreviewButton').hidden=false;
+  const badge=$('previewKindBadge');
+  if(badge){
+    badge.hidden=false;
+    badge.innerHTML=job?.mode==='audio'
+      ?'<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M9 17V6l10-2v11"/><circle cx="6" cy="17" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>'
+      :'<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+  }
+  const pills=$('previewMetaPills');
+  if(pills){
+    pills.replaceChildren();
+    const metaItems=[
+      job?.platform?{platform:job.platform}:'',
+      typeof qualityLabel==='function'?qualityLabel(job):'',
+      AkisCommon.formatBytes(job?.size),
+      job?.duration?duration(job.duration):''
+    ].filter(Boolean);
+    for(const item of metaItems){
+      const pill=document.createElement('span');
+      pill.className='preview-meta-pill';
+      if(typeof item==='object'&&item.platform&&typeof setPlatformBadge==='function'){
+        pill.classList.add('is-platform');
+        setPlatformBadge(pill,item.platform,typeof currentUrl!=='undefined'?currentUrl:'',12);
+      }else{
+        pill.textContent=typeof item==='object'?item.platform:item;
+      }
+      pills.append(pill);
+    }
+    pills.hidden=!metaItems.length;
+  }
+  setPreviewCardAmbient(job?.thumbnail);
+}
+
 function selectQuality(quality){
   if(active||!readyForSelection||!jobId)return;
   const source=typeof activeEntrySource==='function'?activeEntrySource(inspectedJob):inspectedJob;
@@ -11,42 +90,503 @@ function selectQuality(quality){
   $('qualityOptions').children[index]?.setAttribute('aria-pressed','true');
   prepare(quality);
 }
+
 function clearFilePreview(){
+  if(disposeActivePlayer){try{disposeActivePlayer();}catch{}disposeActivePlayer=null;}
   for(const media of $('previewContent').querySelectorAll('video,audio')){media.pause();media.removeAttribute('src');media.load();}
   $('previewContent').replaceChildren();$('filePreview').hidden=true;
-  $('previewNotice').textContent='';$('previewFile').setAttribute('aria-expanded','false');
+  $('previewNotice').textContent='';
+  setPreviewButtonLabel(false);
+  dockPreviewInsideResult();
   $('result').classList.remove('is-photo');delete $('previewContent').dataset.photoJob;closePhotoViewer();
 }
+
 function renderCompletedMedia(job){
   const photos=job.media_type==='image';
   $('result').classList.toggle('is-photo',photos);$('result').setAttribute('aria-label',photos?'Fotoğraf gönderisi':'Video işlemi');
   $('file').hidden=photos;$('previewFile').hidden=photos;
-  $('previewFile').textContent='Önizle';
+  setPreviewButtonLabel(!$('filePreview').hidden&&!photos);
   $('chosenQuality').textContent=photos?job.image_count+' fotoğraf':qualityLabel(job);
   if(photos){
+    dockPreviewInsideResult();
     if($('previewContent').dataset.photoJob!==jobId){clearFilePreview();$('result').classList.add('is-photo');renderPhotoGallery(job);}
+    if(!$('result').classList.contains('has-ambient')&&Array.isArray(job.items)&&job.items.length&&typeof setAmbientSource==='function'){
+      setAmbientSource(photoEndpoint(jobId,job.items[0].index??0)+'?inline=1');
+    }
   }else{$('filePreview').querySelector('h3').textContent='Dosya önizlemesi';}
 }
+
+function formatClock(sec){
+  if(!Number.isFinite(sec)||sec<0)return '0:00';
+  const total=Math.floor(sec),h=Math.floor(total/3600),m=Math.floor((total%3600)/60),s=total%60;
+  return h>0?`${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`:`${m}:${String(s).padStart(2,'0')}`;
+}
+
+const PLAYER_ICONS={
+  play:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5.2v13.6c0 .7.78 1.13 1.38.76l11-6.8a.9.9 0 0 0 0-1.52l-11-6.8A.9.9 0 0 0 7 5.2Z" fill="currentColor" stroke="none"/></svg>',
+  pause:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/></svg>',
+  replay:'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg>',
+  volHigh:'<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>',
+  volLow:'<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>',
+  volMute:'<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6m0-6 6 6"/></svg>',
+  fsEnter:'<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>',
+  fsExit:'<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>',
+  pip:'<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="2" y="4" width="20" height="15" rx="2.5"/><rect x="12" y="11" width="8" height="6" rx="1.2" fill="currentColor"/></svg>'
+};
+
+function createScrubber(media,fallbackDuration=0){
+  const wrap=document.createElement('div');
+  wrap.className='akis-scrubber';
+  wrap.tabIndex=0;
+  wrap.setAttribute('role','slider');
+  wrap.setAttribute('aria-label','Oynatma konumu');
+  wrap.setAttribute('aria-valuemin','0');
+  wrap.setAttribute('aria-valuemax','100');
+  wrap.setAttribute('aria-valuenow','0');
+
+  const track=document.createElement('div');track.className='akis-scrub-track';
+  const buf=document.createElement('span');buf.className='akis-scrub-buf';
+  const fill=document.createElement('span');fill.className='akis-scrub-fill';
+  const thumb=document.createElement('span');thumb.className='akis-scrub-thumb';
+  const tip=document.createElement('span');tip.className='akis-scrub-tip';tip.hidden=true;
+  track.append(buf,fill,thumb);
+  wrap.append(track,tip);
+
+  let dragging=false;
+  const getDur=()=>Number.isFinite(media.duration)&&media.duration>0?media.duration:(Number(fallbackDuration)||0);
+
+  function sync(){
+    const dur=getDur(),cur=Number.isFinite(media.currentTime)?media.currentTime:0;
+    const pct=dur>0?Math.max(0,Math.min(100,(cur/dur)*100)):0;
+    fill.style.width=pct+'%';
+    thumb.style.left=pct+'%';
+    wrap.setAttribute('aria-valuenow',String(Math.round(pct)));
+    wrap.setAttribute('aria-valuetext',`${formatClock(cur)} / ${formatClock(dur)}`);
+    if(dur>0&&media.buffered?.length){
+      try{
+        const end=media.buffered.end(media.buffered.length-1);
+        buf.style.width=Math.max(0,Math.min(100,(end/dur)*100))+'%';
+      }catch{}
+    }else buf.style.width='0%';
+  }
+
+  function ratioFromEvent(e){
+    const rect=wrap.getBoundingClientRect();
+    if(!rect.width)return 0;
+    return Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
+  }
+
+  function updateTip(e){
+    const dur=getDur();
+    if(dur<=0){tip.hidden=true;return;}
+    const r=ratioFromEvent(e);
+    tip.textContent=formatClock(r*dur);
+    tip.style.left=(r*100)+'%';
+    tip.hidden=false;
+  }
+
+  function seekToEvent(e){
+    const dur=getDur();
+    if(dur<=0)return;
+    const r=ratioFromEvent(e);
+    try{media.currentTime=r*dur;}catch{}
+    sync();
+  }
+
+  wrap.addEventListener('pointermove',e=>{updateTip(e);if(dragging)seekToEvent(e);});
+  wrap.addEventListener('pointerleave',()=>{if(!dragging)tip.hidden=true;});
+  wrap.addEventListener('pointerdown',e=>{
+    if(e.button!==0&&e.pointerType==='mouse')return;
+    dragging=true;wrap.classList.add('is-dragging');
+    try{wrap.setPointerCapture(e.pointerId);}catch{}
+    seekToEvent(e);updateTip(e);
+  });
+  const endDrag=e=>{
+    if(!dragging)return;
+    dragging=false;wrap.classList.remove('is-dragging');
+    try{wrap.releasePointerCapture(e.pointerId);}catch{}
+    tip.hidden=true;
+  };
+  wrap.addEventListener('pointerup',endDrag);
+  wrap.addEventListener('pointercancel',endDrag);
+  wrap.addEventListener('keydown',e=>{
+    const dur=getDur();if(dur<=0)return;
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+      e.preventDefault();e.stopPropagation();
+      media.currentTime=Math.max(0,Math.min(dur,(media.currentTime||0)+(e.key==='ArrowRight'?5:-5)));
+      sync();
+    }
+  });
+
+  media.addEventListener('timeupdate',sync);
+  media.addEventListener('loadedmetadata',sync);
+  media.addEventListener('durationchange',sync);
+  media.addEventListener('progress',sync);
+  sync();
+  return {el:wrap,sync,isDragging:()=>dragging};
+}
+
+function buildCustomVideoPlayer(video,job){
+  const root=document.createElement('div');
+  root.className='akis-player is-video';
+  root.tabIndex=0;
+  root.setAttribute('aria-label',(job?.title||'Video')+' oynatıcısı');
+
+  const stage=document.createElement('div');
+  stage.className='akis-video-stage';
+
+  if(job?.thumbnail&&/^https:\/\//.test(job.thumbnail)){
+    video.poster=job.thumbnail;
+    const bg=document.createElement('img');
+    bg.className='akis-stage-backdrop';
+    bg.src=job.thumbnail;bg.alt='';bg.referrerPolicy='no-referrer';
+    bg.addEventListener('error',()=>bg.remove());
+    stage.append(bg);
+  }
+
+  const spinner=document.createElement('div');
+  spinner.className='akis-spinner';spinner.setAttribute('aria-hidden','true');
+
+  const bigPlay=document.createElement('button');
+  bigPlay.type='button';bigPlay.className='akis-big-play';
+  bigPlay.setAttribute('aria-label','Videoyu oynat');
+  bigPlay.innerHTML=PLAYER_ICONS.play;
+
+  const badgeBar=document.createElement('div');
+  badgeBar.className='akis-stage-top';
+  const orientPill=document.createElement('button');
+  orientPill.type='button';orientPill.className='akis-stage-pill';orientPill.hidden=true;
+  let cinemaWide=false;
+  orientPill.textContent='Sinema görünümü';
+  orientPill.addEventListener('click',e=>{
+    e.stopPropagation();
+    cinemaWide=!cinemaWide;
+    root.classList.toggle('is-cinema-wide',cinemaWide);
+    orientPill.textContent=cinemaWide?'Dikey çerçeve':'Sinema görünümü';
+  });
+  badgeBar.append(orientPill);
+
+  const controls=document.createElement('div');
+  controls.className='akis-controls';
+  const scrubber=createScrubber(video,job?.duration);
+
+  const row=document.createElement('div');row.className='akis-bar-row';
+  const left=document.createElement('div');left.className='akis-bar-left';
+  const right=document.createElement('div');right.className='akis-bar-right';
+
+  const playBtn=document.createElement('button');
+  playBtn.type='button';playBtn.className='akis-ctrl-btn';playBtn.setAttribute('aria-label','Oynat');
+  playBtn.innerHTML=PLAYER_ICONS.play;
+
+  const volGroup=document.createElement('div');volGroup.className='akis-vol-group';
+  const muteBtn=document.createElement('button');
+  muteBtn.type='button';muteBtn.className='akis-ctrl-btn';muteBtn.setAttribute('aria-label','Sesi kapat');
+  muteBtn.innerHTML=PLAYER_ICONS.volHigh;
+  const volInput=document.createElement('input');
+  volInput.type='range';volInput.className='akis-vol-slider';
+  volInput.min='0';volInput.max='1';volInput.step='0.02';volInput.value='1';
+  volInput.setAttribute('aria-label','Ses düzeyi');
+  volGroup.append(muteBtn,volInput);
+
+  const timeEl=document.createElement('span');
+  timeEl.className='akis-time';
+  timeEl.innerHTML='<strong class="akis-time-cur">0:00</strong><span> / </span><span class="akis-time-dur">'+(job?.duration?formatClock(job.duration):'0:00')+'</span>';
+  const curSpan=timeEl.querySelector('.akis-time-cur'),durSpan=timeEl.querySelector('.akis-time-dur');
+
+  const speeds=[1,1.25,1.5,2,0.75];
+  let speedIdx=0;
+  const speedBtn=document.createElement('button');
+  speedBtn.type='button';speedBtn.className='akis-speed-btn';speedBtn.textContent='1x';
+  speedBtn.setAttribute('aria-label','Oynatma hızı: 1x');
+  speedBtn.title='Oynatma hızı';
+  speedBtn.addEventListener('click',()=>{
+    speedIdx=(speedIdx+1)%speeds.length;
+    const rate=speeds[speedIdx];
+    video.playbackRate=rate;
+    speedBtn.textContent=rate+'x';
+    speedBtn.setAttribute('aria-label','Oynatma hızı: '+rate+'x');
+  });
+
+  const pipBtn=document.createElement('button');
+  pipBtn.type='button';pipBtn.className='akis-ctrl-btn';pipBtn.setAttribute('aria-label','Pencere içinde pencere');
+  pipBtn.title='Pencere içinde pencere';pipBtn.innerHTML=PLAYER_ICONS.pip;
+  pipBtn.hidden=!(document.pictureInPictureEnabled&&!video.disablePictureInPicture);
+  pipBtn.addEventListener('click',async()=>{
+    try{
+      if(document.pictureInPictureElement)await document.exitPictureInPicture();
+      else await video.requestPictureInPicture();
+    }catch{}
+  });
+
+  const fsBtn=document.createElement('button');
+  fsBtn.type='button';fsBtn.className='akis-ctrl-btn';fsBtn.setAttribute('aria-label','Tam ekran');
+  fsBtn.title='Tam ekran';fsBtn.innerHTML=PLAYER_ICONS.fsEnter;
+
+  left.append(playBtn,volGroup,timeEl);
+  right.append(speedBtn,pipBtn,fsBtn);
+  row.append(left,right);
+  controls.append(scrubber.el,row);
+
+  stage.append(video,spinner,bigPlay,badgeBar,controls);
+  root.append(stage);
+
+  let idleTimer=null;
+  function clearIdle(){clearTimeout(idleTimer);root.classList.remove('is-idle');}
+  function scheduleIdle(){
+    clearIdle();
+    if(video.paused||video.ended||scrubber.isDragging())return;
+    idleTimer=setTimeout(()=>{if(!video.paused&&!video.ended&&!scrubber.isDragging())root.classList.add('is-idle');},2300);
+  }
+
+  function togglePlay(){
+    if(root.classList.contains('has-error'))return;
+    if(video.paused||video.ended){video.play().catch(()=>{});}
+    else video.pause();
+  }
+
+  function toggleFullscreen(){
+    if(document.fullscreenElement){document.exitFullscreen?.().catch(()=>{});return;}
+    if(stage.requestFullscreen){stage.requestFullscreen().catch(()=>{});}
+    else if(video.webkitEnterFullscreen){try{video.webkitEnterFullscreen();}catch{}}
+  }
+
+  function syncPlayState(){
+    const playing=!video.paused&&!video.ended;
+    root.classList.toggle('is-playing',playing);
+    root.classList.toggle('is-ended',video.ended);
+    const icon=video.ended?PLAYER_ICONS.replay:(playing?PLAYER_ICONS.pause:PLAYER_ICONS.play);
+    playBtn.innerHTML=icon;
+    playBtn.setAttribute('aria-label',playing?'Duraklat':(video.ended?'Yeniden oynat':'Oynat'));
+    bigPlay.innerHTML=video.ended?PLAYER_ICONS.replay:PLAYER_ICONS.play;
+    bigPlay.setAttribute('aria-label',video.ended?'Yeniden oynat':'Videoyu oynat');
+    if(playing)scheduleIdle();else clearIdle();
+  }
+
+  function syncVolume(){
+    const v=video.muted?0:video.volume;
+    volInput.value=String(v);
+    volInput.style.setProperty('--vol-pct',Math.round(v*100)+'%');
+    muteBtn.innerHTML=v===0?PLAYER_ICONS.volMute:(v<0.5?PLAYER_ICONS.volLow:PLAYER_ICONS.volHigh);
+    muteBtn.setAttribute('aria-label',v===0?'Sesi aç':'Sesi kapat');
+  }
+
+  function syncTime(){
+    curSpan.textContent=formatClock(video.currentTime||0);
+    const d=Number.isFinite(video.duration)&&video.duration>0?video.duration:(Number(job?.duration)||0);
+    durSpan.textContent=formatClock(d);
+  }
+
+  function syncFs(){
+    const isFs=Boolean(document.fullscreenElement);
+    root.classList.toggle('is-fullscreen',isFs);
+    fsBtn.innerHTML=isFs?PLAYER_ICONS.fsExit:PLAYER_ICONS.fsEnter;
+    fsBtn.setAttribute('aria-label',isFs?'Tam ekrandan çık':'Tam ekran');
+  }
+
+  playBtn.addEventListener('click',togglePlay);
+  bigPlay.addEventListener('click',e=>{e.stopPropagation();togglePlay();});
+  video.addEventListener('click',togglePlay);
+  video.addEventListener('dblclick',toggleFullscreen);
+  muteBtn.addEventListener('click',()=>{
+    if(video.muted||video.volume===0){video.muted=false;if(video.volume===0)video.volume=0.8;}
+    else video.muted=true;
+    syncVolume();
+  });
+  volInput.addEventListener('input',()=>{
+    const val=Number(volInput.value);
+    video.volume=val;video.muted=val===0;
+    syncVolume();
+  });
+  fsBtn.addEventListener('click',toggleFullscreen);
+
+  stage.addEventListener('pointermove',scheduleIdle);
+  stage.addEventListener('pointerdown',scheduleIdle);
+  controls.addEventListener('pointerenter',clearIdle);
+
+  function syncDimensions(){
+    if(video.videoWidth&&video.videoHeight){
+      const portrait=video.videoHeight>video.videoWidth*1.06;
+      root.classList.toggle('is-portrait',portrait);
+      orientPill.hidden=!portrait;
+    }
+  }
+
+  video.addEventListener('play',()=>{stopAllAudioPreviews();syncPlayState();});
+  video.addEventListener('pause',syncPlayState);
+  video.addEventListener('ended',syncPlayState);
+  video.addEventListener('waiting',()=>root.classList.add('is-buffering'));
+  video.addEventListener('playing',()=>{root.classList.remove('is-buffering');syncPlayState();});
+  video.addEventListener('canplay',()=>root.classList.remove('is-buffering'));
+  video.addEventListener('timeupdate',syncTime);
+  video.addEventListener('volumechange',syncVolume);
+  video.addEventListener('loadedmetadata',()=>{syncTime();syncDimensions();});
+  video.addEventListener('loadeddata',syncDimensions);
+  video.addEventListener('resize',syncDimensions);
+  video.addEventListener('error',()=>{root.classList.remove('is-buffering','is-playing');root.classList.add('has-error');clearIdle();});
+
+  root.addEventListener('keydown',e=>{
+    if(e.target.closest('input'))return;
+    if((e.key===' '||e.key==='k'||e.key==='K')&&!e.target.closest('button')){e.preventDefault();togglePlay();}
+    else if(e.key==='m'||e.key==='M'){e.preventDefault();muteBtn.click();}
+    else if(e.key==='f'||e.key==='F'){e.preventDefault();toggleFullscreen();}
+    else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+      const d=Number.isFinite(video.duration)?video.duration:0;
+      if(d>0){e.preventDefault();video.currentTime=Math.max(0,Math.min(d,(video.currentTime||0)+(e.key==='ArrowRight'?5:-5)));}
+    }
+  });
+
+  document.addEventListener('fullscreenchange',syncFs);
+  syncVolume();syncTime();syncPlayState();syncDimensions();
+
+  return {
+    el:root,
+    dispose(){
+      clearTimeout(idleTimer);
+      document.removeEventListener('fullscreenchange',syncFs);
+    }
+  };
+}
+
+function buildCustomAudioPlayer(audio,job,opts={}){
+  const compact=Boolean(opts.compact);
+  const root=document.createElement('div');
+  root.className='akis-player is-audio'+(compact?' is-compact':'');
+
+  const top=document.createElement('div');top.className='akis-audio-main';
+
+  if(!compact){
+    const art=document.createElement('div');art.className='akis-audio-art';
+    art.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 17V6l10-2v11"/><circle cx="6" cy="17" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>';
+    if(job?.thumbnail&&/^https:\/\//.test(job.thumbnail)){
+      const img=document.createElement('img');
+      img.src=job.thumbnail;img.alt='';img.referrerPolicy='no-referrer';
+      img.addEventListener('error',()=>img.remove());
+      art.append(img);
+    }
+    const eq=document.createElement('span');eq.className='akis-eq';eq.setAttribute('aria-hidden','true');
+    eq.innerHTML='<i></i><i></i><i></i>';
+    art.append(eq);
+    top.append(art);
+  }
+
+  const playBtn=document.createElement('button');
+  playBtn.type='button';playBtn.className='akis-audio-play';playBtn.setAttribute('aria-label','Sesi oynat');
+  playBtn.innerHTML=PLAYER_ICONS.play;
+
+  const body=document.createElement('div');body.className='akis-audio-body';
+  if(!compact){
+    const head=document.createElement('div');head.className='akis-audio-head';
+    const title=document.createElement('strong');title.className='akis-audio-title';
+    title.textContent=job?.title||'Ses dosyası';
+    const sub=document.createElement('span');sub.className='akis-audio-sub';
+    sub.textContent=[typeof qualityLabel==='function'?qualityLabel(job):'MP3',AkisCommon.formatBytes(job?.size)].filter(Boolean).join(' · ');
+    head.append(title,sub);
+    body.append(head);
+  }
+
+  const scrubber=createScrubber(audio,opts.fallbackDuration??job?.duration??0);
+  const foot=document.createElement('div');foot.className='akis-audio-foot';
+  const timeEl=document.createElement('span');timeEl.className='akis-time';
+  const initDur=opts.fallbackDuration??job?.duration??0;
+  timeEl.innerHTML='<strong class="akis-time-cur">0:00</strong><span> / </span><span class="akis-time-dur">'+(initDur?formatClock(initDur):'0:00')+'</span>';
+  const curSpan=timeEl.querySelector('.akis-time-cur'),durSpan=timeEl.querySelector('.akis-time-dur');
+
+  const actions=document.createElement('div');actions.className='akis-audio-actions';
+  const muteBtn=document.createElement('button');
+  muteBtn.type='button';muteBtn.className='akis-ctrl-btn';muteBtn.setAttribute('aria-label','Sesi kapat');
+  muteBtn.innerHTML=PLAYER_ICONS.volHigh;
+
+  const speeds=[1,1.25,1.5,2,0.75];
+  let speedIdx=0;
+  const speedBtn=document.createElement('button');
+  speedBtn.type='button';speedBtn.className='akis-speed-btn';speedBtn.textContent='1x';
+  speedBtn.setAttribute('aria-label','Oynatma hızı: 1x');
+  speedBtn.addEventListener('click',()=>{
+    speedIdx=(speedIdx+1)%speeds.length;
+    const rate=speeds[speedIdx];
+    audio.playbackRate=rate;
+    speedBtn.textContent=rate+'x';
+  });
+
+  actions.append(muteBtn);
+  if(!compact)actions.append(speedBtn);
+  foot.append(timeEl,actions);
+  body.append(scrubber.el,foot);
+
+  if(compact)top.append(playBtn,body);
+  else top.append(body,playBtn);
+  root.append(top,audio);
+
+  function syncPlay(){
+    const playing=!audio.paused&&!audio.ended;
+    root.classList.toggle('is-playing',playing);
+    playBtn.innerHTML=audio.ended?PLAYER_ICONS.replay:(playing?PLAYER_ICONS.pause:PLAYER_ICONS.play);
+    playBtn.setAttribute('aria-label',playing?'Duraklat':'Sesi oynat');
+  }
+  function syncTime(){
+    curSpan.textContent=formatClock(audio.currentTime||0);
+    const d=Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:(Number(initDur)||0);
+    durSpan.textContent=formatClock(d);
+  }
+  function syncVol(){
+    const muted=audio.muted||audio.volume===0;
+    muteBtn.innerHTML=muted?PLAYER_ICONS.volMute:PLAYER_ICONS.volHigh;
+    muteBtn.setAttribute('aria-label',muted?'Sesi aç':'Sesi kapat');
+  }
+
+  playBtn.addEventListener('click',()=>{
+    if(root.classList.contains('has-error'))return;
+    if(audio.paused||audio.ended)audio.play().catch(()=>{});
+    else audio.pause();
+  });
+  muteBtn.addEventListener('click',()=>{audio.muted=!audio.muted;syncVol();});
+  audio.addEventListener('play',syncPlay);
+  audio.addEventListener('pause',syncPlay);
+  audio.addEventListener('ended',syncPlay);
+  audio.addEventListener('timeupdate',syncTime);
+  audio.addEventListener('loadedmetadata',syncTime);
+  audio.addEventListener('durationchange',syncTime);
+  audio.addEventListener('volumechange',syncVol);
+  audio.addEventListener('error',()=>root.classList.add('has-error'));
+  syncPlay();syncTime();syncVol();
+
+  return {el:root,dispose(){}};
+}
+window.AkisBuildAudioPlayer=buildCustomAudioPlayer;
+
+$('closePreviewButton')?.addEventListener('click',()=>{
+  clearFilePreview();
+  $('previewFile')?.focus();
+});
+
 $('previewFile').addEventListener('click',()=>{
   if(!$('filePreview').hidden){clearFilePreview();return;}
   if(currentJob?.status!=='complete'||!jobId)return;
   stopAllAudioPreviews();
   const id=encodeURIComponent(jobId),job=currentJob;
-  $('filePreview').hidden=false;$('previewFile').setAttribute('aria-expanded','true');
-  {
-    const media=document.createElement(job.mode==='audio'?'audio':'video');
-    media.controls=true;media.preload='metadata';media.setAttribute('playsinline','');
-    media.setAttribute('aria-label',job.title||'Hazırlanan dosya');
-    media.src='api/jobs/'+id+'/watch';
-    $('previewNotice').textContent='Hazırlanan dosyanın kendisi. Oynat düğmesiyle görüntü ve sesi kontrol et.';
-    media.addEventListener('error',()=>{if(media.isConnected)$('previewNotice').textContent='Dosya bu tarayıcıda oynatılamadı veya süresi doldu. Dosyayı indirerek açabilir ya da yeniden hazırlayabilirsin.';});
-    $('previewContent').append(media);
-  }
+  dockPreviewStandalone(job);
+  $('filePreview').hidden=false;
+  setPreviewButtonLabel(true);
+  $('previewNotice').textContent='';
+  const isAudio=job.mode==='audio';
+  const media=document.createElement(isAudio?'audio':'video');
+  media.preload='metadata';media.setAttribute('playsinline','');
+  media.setAttribute('aria-label',job.title||'Hazırlanan dosya');
+  media.addEventListener('error',()=>{
+    if(media.isConnected){
+      $('previewNotice').textContent='Dosya bu tarayıcıda oynatılamadı veya süresi doldu. Dosyayı indirerek açabilir ya da yeniden hazırlayabilirsin.';
+    }
+  });
+  const player=isAudio?buildCustomAudioPlayer(media,job):buildCustomVideoPlayer(media,job);
+  disposeActivePlayer=()=>player.dispose();
+  $('previewContent').append(player.el);
+  media.src='api/jobs/'+id+'/watch';
+  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  $('filePreview').scrollIntoView({block:'nearest',behavior:reduced?'instant':'smooth'});
 });
 
 function photoSize(bytes){
-  if(!Number.isFinite(bytes)||bytes<=0)return '';
-  return new Intl.NumberFormat('tr-TR',{maximumFractionDigits:1}).format(bytes/(bytes<1024**2?1024:1024**2))+(bytes<1024**2?' KB':' MB');
+  return AkisCommon.formatBytes(bytes);
 }
 function photoIcon(type){
   const span=document.createElement('span');span.className='photo-icon';span.setAttribute('aria-hidden','true');
@@ -54,12 +594,16 @@ function photoIcon(type){
   span.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[type]+'"/></svg>';
   return span;
 }
-let photoViewer=null,viewerImage=null,viewerIndex=0,viewerItems=[],viewerJob=null;
-function closePhotoViewer(){if(photoViewer?.open)photoViewer.close();if(viewerImage)viewerImage.removeAttribute('src');viewerItems=[];viewerJob=null;}
+let photoViewer=null,viewerImage=null,viewerAmbient=null,viewerIndex=0,viewerItems=[],viewerJob=null;
+function closePhotoViewer(){if(photoViewer?.open)photoViewer.close();if(viewerImage)viewerImage.removeAttribute('src');if(viewerAmbient){viewerAmbient.removeAttribute('src');viewerAmbient.hidden=true;}photoViewer?.classList.remove('has-ambient');viewerItems=[];viewerJob=null;}
 function photoEndpoint(id,index){return 'api/jobs/'+encodeURIComponent(id)+'/items/'+index+'/file';}
 function ensurePhotoViewer(){
   if(photoViewer)return;
   photoViewer=document.createElement('dialog');photoViewer.className='photo-viewer';photoViewer.setAttribute('aria-labelledby','photoViewerTitle');
+  const ambientWrap=document.createElement('div');ambientWrap.className='photo-viewer-ambient';ambientWrap.setAttribute('aria-hidden','true');
+  viewerAmbient=document.createElement('img');viewerAmbient.alt='';viewerAmbient.hidden=true;
+  viewerAmbient.addEventListener('error',()=>{viewerAmbient.hidden=true;photoViewer.classList.remove('has-ambient');});
+  ambientWrap.append(viewerAmbient);
   const bar=document.createElement('div');bar.className='photo-viewer-bar';
   const heading=document.createElement('h2');heading.id='photoViewerTitle';
   const actions=document.createElement('div');actions.className='photo-viewer-actions';
@@ -73,15 +617,16 @@ function ensurePhotoViewer(){
     const button=document.createElement('button');button.type='button';button.className='quiet';button.id='photoViewer'+key;button.setAttribute('aria-label',label);button.append(photoIcon(key));button.addEventListener('click',()=>showPhoto(viewerIndex+direction));footer.append(button);
   }
   const notice=document.createElement('p');notice.id='photoViewerNotice';notice.className='hint';notice.setAttribute('role','status');footer.firstChild.after(notice);
-  photoViewer.append(bar,stage,footer);document.body.append(photoViewer);
+  photoViewer.append(ambientWrap,bar,stage,footer);document.body.append(photoViewer);
   photoViewer.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();showPhoto(viewerIndex+(event.key==='ArrowRight'?1:-1));}});
   photoViewer.addEventListener('click',event=>{const r=photoViewer.getBoundingClientRect();if(event.target===photoViewer&&(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom))photoViewer.close();});
-  photoViewer.addEventListener('close',()=>{document.body.classList.remove('photo-viewer-open');viewerImage.removeAttribute('src');});
+  photoViewer.addEventListener('close',()=>{document.body.classList.remove('photo-viewer-open');viewerImage.removeAttribute('src');if(viewerAmbient){viewerAmbient.removeAttribute('src');viewerAmbient.hidden=true;}photoViewer.classList.remove('has-ambient');});
 }
 function showPhoto(index){
   if(index<0||index>=viewerItems.length)return;
-  viewerIndex=index;const item=viewerItems[index],endpoint=photoEndpoint(viewerJob,item.index??index);
-  viewerImage.src=endpoint+'?inline=1';viewerImage.alt=(index+1)+'. görsel';
+  viewerIndex=index;const item=viewerItems[index],endpoint=photoEndpoint(viewerJob,item.index??index),inlineSrc=endpoint+'?inline=1';
+  viewerImage.src=inlineSrc;viewerImage.alt=(index+1)+'. görsel';
+  if(viewerAmbient){viewerAmbient.src=inlineSrc;viewerAmbient.hidden=false;photoViewer.classList.add('has-ambient');}
   $('photoViewerTitle').textContent=(index+1)+'. görsel / '+viewerItems.length;
   $('photoViewerSave').href=endpoint;$('photoViewerSave').setAttribute('aria-label',(index+1)+'. görseli indir');
   $('photoViewerprevious').disabled=index===0;$('photoViewernext').disabled=index===viewerItems.length-1;
@@ -90,8 +635,16 @@ function showPhoto(index){
 function renderPhotoGallery(job){
   const id=jobId,items=job.items||[],gallery=document.createElement('div');gallery.className='photo-gallery';gallery.dataset.count=String(items.length);
   $('filePreview').hidden=false;$('filePreview').querySelector('h3').textContent=items.length+' görsel';
-  $('previewNotice').textContent='Büyütmek için görsele dokun. Her görseli ayrı indirebilirsin.';
+  $('previewNotice').textContent=items.length>1?'Büyütmek için görsele dokun. Hepsini tek seferde veya ayrı ayrı indirebilirsin.':'Büyütmek için görsele dokun. Görseli doğrudan indirebilirsin.';
   $('previewContent').dataset.photoJob=id;
+  if(items.length>1){
+    const bar=document.createElement('div');bar.className='photo-gallery-bar';
+    const saveAll=document.createElement('a');saveAll.className='button photo-save-all';
+    saveAll.href='api/jobs/'+encodeURIComponent(id)+'/archive';
+    saveAll.append(document.createTextNode('Tümünü indir (.zip)'),photoIcon('download'));
+    bar.append(saveAll);
+    $('previewContent').append(bar);
+  }
   for(const [index,item] of items.entries()){
     const endpoint=photoEndpoint(id,item.index??index),figure=document.createElement('figure');figure.className='photo-tile';
     const frame=document.createElement('div');frame.className='photo-tile-frame';

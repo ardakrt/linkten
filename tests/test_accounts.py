@@ -83,7 +83,7 @@ class HttpAuthTests(unittest.TestCase):
         self.mock.start()
         self.addCleanup(self.mock.stop)
         self.client = self.module.app.test_client()
-        self.base = 'https://video.ardakaratas.com.tr'
+        self.base = 'https://linkten.app'
 
     def post(self, path, payload):
         return self.client.post('/indir/api/' + path, json=payload, base_url=self.base,

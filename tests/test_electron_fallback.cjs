@@ -31,7 +31,7 @@ test('isPathInsideDir strictly blocks path traversal outside Downloads/Akis', ()
 test('buildYtDlpArgs constructs safe argv without shell expansion', () => {
   const args = fallback.buildYtDlpArgs({
     url: 'https://x.com/user/status/123',
-    outputTemplate: 'C:\\Users\\test\\Downloads\\Akış\\clip.%(ext)s',
+    outputTemplate: 'C:\\Users\\test\\Downloads\\Linkten\\clip.%(ext)s',
     mode: 'video',
     quality: 720,
     videoIndex: 2,
@@ -76,8 +76,8 @@ test('parseYtDlpLine parses progress percentages, speed, merger states, and fina
   const merger = fallback.parseYtDlpLine('[Merger] Merging formats into "clip.mp4"');
   assert.equal(merger.statusText, 'Ses ve video birleştiriliyor…');
 
-  const file = fallback.parseYtDlpLine('AKIS_FILE|C:\\Downloads\\Akış\\clip.mp4');
-  assert.deepEqual(file, { type: 'file', filePath: 'C:\\Downloads\\Akış\\clip.mp4' });
+  const file = fallback.parseYtDlpLine('AKIS_FILE|C:\\Downloads\\Linkten\\clip.mp4');
+  assert.deepEqual(file, { type: 'file', filePath: 'C:\\Downloads\\Linkten\\clip.mp4' });
 });
 
 test('ensureYtDlpBinary verifies SHA256 digest before installing binary', async () => {

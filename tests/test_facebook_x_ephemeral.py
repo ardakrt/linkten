@@ -273,7 +273,7 @@ class FacebookAndXTests(unittest.TestCase):
         observed_cmds = []
         observed_cookie_exists_during_run = []
 
-        def fake_exec(cmd, directory, timeout, jid, cancel_check=None, track_progress=None):
+        def fake_exec(cmd, directory, timeout, jid, cancel_check=None, track_progress=None, log_name='process.log'):
             observed_cmds.append(list(cmd))
             idx = cmd.index('--cookies') + 1
             cpath = Path(cmd[idx])

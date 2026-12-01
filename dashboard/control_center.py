@@ -21,10 +21,10 @@ DB=ROOT/'control.sqlite3'
 SOURCES={'server':Path('/var/lib/jellypanel-monitor/alerts-v2.json'),
          'akis':Path('/var/lib/akis-ops/alerts-v2.json')}
 SCOPES={'all':'Tüm kontroller','jellyfin':'Jellyfin','minecraft':'Minecraft yedeği',
-        'drive':'Google Drive','akis':'Akış','disk':'Disk alanı'}
+        'drive':'Google Drive','akis':'Linkten','disk':'Disk alanı'}
 NAMES={'jellyfin':'Jellyfin erişimi','disk':'Disk alanı','backup':'Minecraft yedeği',
-       'jellyfin_backup':'Jellyfin yedeği','drive':'Google Drive','service':'Akış servisi',
-       'local_http':'Akış yerel API','public_https':'Akış genel HTTPS','tls':'HTTPS sertifikası','akis_backup':'Akış yedeği'}
+       'jellyfin_backup':'Jellyfin yedeği','drive':'Google Drive','service':'Linkten servisi',
+       'local_http':'Linkten yerel API','public_https':'Linkten genel HTTPS','tls':'HTTPS sertifikası','akis_backup':'Linkten yedeği'}
 MEMBERS=Path('/var/lib/video-downloader/members.sqlite3')
 JOBS=Path('/var/lib/video-downloader/jobs.sqlite3')
 BACKUPS={'akis':Path('/var/lib/akis-ops/backup-status.json'),

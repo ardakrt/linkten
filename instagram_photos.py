@@ -81,9 +81,158 @@ def prepare_images(entries, directory, command, tools, run):
             raise ValueError('Fotoğraf indirilemedi veya 20 MB sınırını aşıyor.')
         return target
 
+    def process_one(index, entry):
+        return _verify_photo(tools, download_one(index, entry), index, run)
+
     if len(entries) <= 1:
-        return [_verify_photo(tools, download_one(index, entry), index, run) for index, entry in enumerate(entries)]
+        return [process_one(index, entry) for index, entry in enumerate(entries)]
     with ThreadPoolExecutor(max_workers=min(4, len(entries))) as pool:
-        futures = [pool.submit(_verify_photo, tools, download_one(index, entry), index, run)
+        futures = [pool.submit(process_one, index, entry)
                    for index, entry in enumerate(entries)]
         return [future.result() for future in futures]
+
+
+def _probe_audio_duration(tools, path):
+    result = subprocess.run(
+        [str(Path(tools) / 'ffprobe'), '-v', 'error', '-show_entries', 'format=duration',
+         '-of', 'default=nw=1:nk=1', str(path)],
+        capture_output=True, text=True, timeout=15, check=True,
+    )
+    return float(result.stdout.strip())
+
+
+def download_photo_music(music, directory, command, run):
+    """Download background music safely through the guarded downloader."""
+    if not isinstance(music, dict) or not isinstance(music.get('url'), str) or not music['url'].startswith('https://'):
+        return None
+    for existing in directory.glob('photo-music.*'):
+        if existing.suffix not in ('.json', '.part', '.ytdl') and existing.is_file() and existing.stat().st_size > 0:
+            return existing
+    ext = music.get('ext') if music.get('ext') in ('mp3', 'm4a', 'aac', 'ogg', 'opus') else 'mp3'
+    headers = music.get('http_headers') if isinstance(music.get('http_headers'), dict) else {'Referer': command[-1]}
+    info = {
+        'id': 'music',
+        'title': 'Audio',
+        'formats': [{
+            'format_id': 'music',
+            'url': music['url'],
+            'ext': ext,
+            'vcodec': 'none',
+            'acodec': ext,
+            'http_headers': headers,
+        }],
+    }
+    meta = directory / 'photo-music-source.json'
+    meta.write_text(json.dumps(info), encoding='utf-8')
+    meta.chmod(0o600)
+    options = ['--load-info-json', str(meta), '-f', 'music', '--no-playlist',
+               '-o', str(directory / 'photo-music.%(ext)s')]
+    run(command[:-2] + options)
+    candidates = [p for p in directory.glob('photo-music.*')
+                  if p.suffix not in ('.json', '.part', '.ytdl') and p.is_file() and p.stat().st_size > 0]
+    if not candidates:
+        raise ValueError('Fotoğraf müziği indirilemedi.')
+    return candidates[0]
+
+
+def render_photo_video(entries, music, directory, command, tools, run):
+    """Combine photo(s) and background music into an H.264/AAC MP4 video."""
+    missing = [i for i in range(len(entries)) if not (directory / f'photo-{i}.jpg').is_file()
+               or (directory / f'photo-{i}.jpg').stat().st_size == 0]
+    if missing:
+        items = prepare_images(entries, directory, command, tools, run)
+    else:
+        items = [_verify_photo(tools, directory / f'photo-{i}.jpg', i) for i in range(len(entries))]
+    if not items:
+        raise ValueError('Videoya dönüştürülecek fotoğraf bulunamadı.')
+
+    max_w = max(int(i['width']) for i in items)
+    max_h = max(int(i['height']) for i in items)
+    long_edge = max(max_w, max_h)
+    if long_edge > 1920:
+        scale = 1920.0 / long_edge
+        max_w = round(max_w * scale)
+        max_h = round(max_h * scale)
+    out_w = max(240, max_w - (max_w % 2))
+    out_h = max(240, max_h - (max_h % 2))
+
+    music_file = download_photo_music(music, directory, command, run)
+    start_sec = 0.0
+    if music_file:
+        probed = _probe_audio_duration(tools, music_file)
+        if not 0 < probed <= 2700:
+            raise ValueError('Müzik süresi geçersiz.')
+        start_sec = max(0.0, float((music or {}).get('start_ms') or 0) / 1000.0)
+        if start_sec >= probed:
+            start_sec = 0.0
+        avail = probed - start_sec
+        dur_ms = (music or {}).get('duration_ms')
+        total_dur = min(avail, float(dur_ms) / 1000.0) if isinstance(dur_ms, (int, float)) and dur_ms > 0 else min(avail, 180.0)
+        if total_dur < 1.0:
+            total_dur = min(probed, 15.0)
+    else:
+        total_dur = max(4.0, len(items) * 3.0)
+
+    count = len(items)
+    per_slide = total_dur / count
+    slide_paths = []
+    temp_slides = []
+    concat_file = directory / 'slides.txt'
+    target = directory / 'video.mp4'
+    temporary = directory / 'photo-video.tmp.mp4'
+    try:
+        for idx, item in enumerate(items):
+            src_img = directory / f'photo-{idx}.jpg'
+            if int(item['width']) == out_w and int(item['height']) == out_h:
+                slide_paths.append(src_img)
+            else:
+                norm_img = directory / f'slide-{idx}.jpg'
+                run([
+                    str(Path(tools) / 'ffmpeg'), '-nostdin', '-y', '-threads', '1', '-filter_threads', '1',
+                    '-i', str(src_img),
+                    '-vf', f'scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1',
+                    '-frames:v', '1', '-q:v', '2', str(norm_img),
+                ])
+                slide_paths.append(norm_img)
+                temp_slides.append(norm_img)
+
+        cmd = [str(Path(tools) / 'ffmpeg'), '-nostdin', '-y', '-threads', '2', '-filter_threads', '1', '-filter_complex_threads', '1']
+        if count == 1:
+            cmd.extend(['-loop', '1', '-framerate', '24', '-t', f'{total_dur:.3f}', '-i', str(slide_paths[0])])
+            vf_opts = ['-vf', 'fps=24,format=yuv420p']
+        else:
+            lines = ['ffconcat version 1.0']
+            for sp in slide_paths:
+                escaped = str(sp.resolve()).replace("'", "'\\''")
+                lines.append(f"file '{escaped}'")
+                lines.append(f'duration {per_slide:.4f}')
+            escaped_last = str(slide_paths[-1].resolve()).replace("'", "'\\''")
+            lines.append(f"file '{escaped_last}'")
+            concat_file.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            cmd.extend(['-f', 'concat', '-safe', '0', '-i', str(concat_file)])
+            vf_opts = ['-vf', 'fps=24,format=yuv420p']
+
+        if music_file:
+            if start_sec > 0:
+                cmd.extend(['-ss', f'{start_sec:.3f}'])
+            cmd.extend(['-t', f'{total_dur:.3f}', '-i', str(music_file)])
+            audio_opts = ['-map', '1:a:0', '-c:a', 'aac', '-b:a', '192k']
+        else:
+            cmd.extend(['-f', 'lavfi', '-t', f'{total_dur:.3f}', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100'])
+            audio_opts = ['-map', '1:a:0', '-c:a', 'aac', '-b:a', '128k']
+
+        cmd.extend([
+            '-map', '0:v:0', *audio_opts, *vf_opts, '-map_metadata', '-1',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p',
+            '-shortest', '-movflags', '+faststart', str(temporary),
+        ])
+        run(cmd)
+        if not temporary.is_file() or temporary.stat().st_size == 0:
+            raise ValueError('Fotoğraftan video oluşturulamadı.')
+        temporary.replace(target)
+        return {'width': out_w, 'height': out_h, 'duration': round(total_dur, 3), 'size': target.stat().st_size}
+    finally:
+        temporary.unlink(missing_ok=True)
+        concat_file.unlink(missing_ok=True)
+        for ts in temp_slides:
+            ts.unlink(missing_ok=True)
