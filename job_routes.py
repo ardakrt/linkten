@@ -1392,7 +1392,7 @@ def register_jobs(ctx):
   <title>{title_esc} · Paylaşım · Linkten</title>
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
   <script src="static/theme.js?v=37"></script>
-  <link rel="stylesheet" href="static/style.css?v=109">
+  <link rel="stylesheet" href="static/style.css?v=110">
 </head>
 <body class="share-page">
   <div class="ambient" aria-hidden="true">
