@@ -17,6 +17,18 @@ BAD_WARP_PREFIXES = ('2a09:bac1:',)
 
 def register_process_runner(ctx):
     """Register extractor pool, managed subprocess runner, WARP rotation, and ACL helpers on ctx."""
+    if not hasattr(ctx, 'extractor_lock'):
+        ctx.extractor_lock = threading.RLock()
+    if not hasattr(ctx, '_extractor_pool_lock'):
+        ctx._extractor_pool_lock = threading.Lock()
+    if not hasattr(ctx, 'warp_lock'):
+        ctx.warp_lock = threading.Lock()
+    if not hasattr(ctx, '_last_warp_rotation'):
+        ctx._last_warp_rotation = None
+    if not hasattr(ctx, '_retire_primary_extractor'):
+        ctx._retire_primary_extractor = False
+    if not hasattr(ctx, '_extractor_gen'):
+        ctx._extractor_gen = 0
 
     def command(url, *, playlist_items='1', cookies_file=None, skip_site_cookies=False):
         args = [
@@ -79,34 +91,91 @@ def register_process_runner(ctx):
                 if stream:
                     stream.close()
 
+    def _worker_gen(worker, default):
+        gen = getattr(worker, '_akis_gen', default)
+        return gen if type(gen) is int else default
+
     def _acquire_secondary_extractor():
         with ctx._extractor_pool_lock:
+            gen = getattr(ctx, '_extractor_gen', 0)
             while ctx._extractor_pool:
                 proc = ctx._extractor_pool.pop()
                 if proc.poll() is None:
+                    proc._akis_gen = gen
                     return proc
                 for stream in (proc.stdin, proc.stdout):
                     if stream:
                         stream.close()
-        return ctx._start_extractor_proc()
+        proc = ctx._start_extractor_proc()
+        with ctx._extractor_pool_lock:
+            proc._akis_gen = getattr(ctx, '_extractor_gen', 0)
+        return proc
 
     def _release_secondary_extractor(proc, retire):
+        if proc is None:
+            return
         if not retire and proc.poll() is None:
             with ctx._extractor_pool_lock:
-                if len(ctx._extractor_pool) < ctx.EXTRACTOR_POOL_SIZE - 1:
+                cur_gen = getattr(ctx, '_extractor_gen', 0)
+                stale_gen = _worker_gen(proc, cur_gen) != cur_gen
+                if not stale_gen and len(ctx._extractor_pool) < ctx.EXTRACTOR_POOL_SIZE - 1:
                     ctx._extractor_pool.append(proc)
                     return
         _kill_proc(proc, close_pipes=True)
         if ctx.worker_thread.is_alive():
             threading.Thread(target=ctx.warm_extractor, daemon=True).start()
 
+    def _retire_stale_primary_after_release():
+        while True:
+            with ctx._extractor_pool_lock:
+                cur_gen = getattr(ctx, '_extractor_gen', 0)
+                retire_pending = bool(getattr(ctx, '_retire_primary_extractor', False))
+                worker = ctx.extractor_worker
+                needs_check = retire_pending or (
+                    worker is not None and _worker_gen(worker, cur_gen) != cur_gen
+                )
+            if not needs_check:
+                return
+            if not ctx.extractor_lock.acquire(blocking=False):
+                return
+            try:
+                worker = ctx.extractor_worker
+                with ctx._extractor_pool_lock:
+                    cur_gen = getattr(ctx, '_extractor_gen', 0)
+                    retire_pending = bool(getattr(ctx, '_retire_primary_extractor', False))
+                    stale_worker = worker is not None and (
+                        retire_pending or _worker_gen(worker, cur_gen) != cur_gen
+                    )
+                    if worker is None:
+                        ctx._retire_primary_extractor = False
+                if stale_worker:
+                    _kill_proc(worker, close_pipes=True)
+                    ctx.extractor_worker = None
+                    with ctx._extractor_pool_lock:
+                        if ctx.extractor_worker is None:
+                            ctx._retire_primary_extractor = False
+                elif worker is not None:
+                    # Active/fresh worker for current generation without retire flag: leave intact.
+                    return
+            finally:
+                ctx.extractor_lock.release()
+
     def stop_extractor():
-        if ctx.extractor_worker is not None:
-            _kill_proc(ctx.extractor_worker, close_pipes=True)
-            ctx.extractor_worker = None
         with ctx._extractor_pool_lock:
+            ctx._extractor_gen = getattr(ctx, '_extractor_gen', 0) + 1
+            ctx._retire_primary_extractor = True
             pooled = list(ctx._extractor_pool)
             ctx._extractor_pool.clear()
+        if ctx.extractor_lock.acquire(blocking=False):
+            try:
+                if ctx.extractor_worker is not None:
+                    _kill_proc(ctx.extractor_worker, close_pipes=True)
+                    ctx.extractor_worker = None
+                with ctx._extractor_pool_lock:
+                    if ctx.extractor_worker is None:
+                        ctx._retire_primary_extractor = False
+            finally:
+                ctx.extractor_lock.release()
         for proc in pooled:
             _kill_proc(proc, close_pipes=True)
 
@@ -115,12 +184,26 @@ def register_process_runner(ctx):
             return
         if ctx.extractor_lock.acquire(blocking=False):
             try:
-                if ctx.extractor_worker is None or ctx.extractor_worker.poll() is not None:
-                    if ctx.extractor_worker is not None:
-                        _kill_proc(ctx.extractor_worker, close_pipes=True)
-                    ctx.extractor_worker = ctx._start_extractor_proc()
+                with ctx._extractor_pool_lock:
+                    cur_gen = getattr(ctx, '_extractor_gen', 0)
+                    retire_pending = bool(getattr(ctx, '_retire_primary_extractor', False))
+                worker = ctx.extractor_worker
+                stale_gen = worker is not None and (
+                    retire_pending or _worker_gen(worker, cur_gen) != cur_gen
+                )
+                if worker is None or stale_gen or worker.poll() is not None:
+                    if worker is not None:
+                        _kill_proc(worker, close_pipes=True)
+                        ctx.extractor_worker = None
+                    with ctx._extractor_pool_lock:
+                        spawn_gen = getattr(ctx, '_extractor_gen', 0)
+                        ctx._retire_primary_extractor = False
+                    proc = ctx._start_extractor_proc()
+                    proc._akis_gen = spawn_gen
+                    ctx.extractor_worker = proc
             finally:
                 ctx.extractor_lock.release()
+                _retire_stale_primary_after_release()
         if ctx.EXTRACTOR_POOL_SIZE > 1:
             with ctx._extractor_pool_lock:
                 alive = [p for p in ctx._extractor_pool if p.poll() is None]
@@ -155,38 +238,54 @@ def register_process_runner(ctx):
         u = urlsplit(ctx.YOUTUBE_PROXY)
         if u.hostname not in ('127.0.0.1', 'localhost', '::1') or not u.port or not Path(ctx.WARP_CLI).is_file():
             return False
-        ctx.stop_extractor()
-        if directory is not None:
-            (directory / 'source.info.json').unlink(missing_ok=True)
-        previous_ip = ctx.warp_exit_ip(u.hostname, u.port)
-        connected = False
-        chosen_ip = ''
-        for _ in range(4):
-            if job_id and ctx.jobs.get(job_id, {}).get('cancel_requested'):
-                raise ctx.Cancelled()
-            try:
-                ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'disconnect'], capture_output=True, timeout=10, check=False)
+        with ctx.warp_lock:
+            if job_id:
+                with ctx.lock:
+                    job_ref = ctx.jobs.get(job_id)
+                    if job_ref and job_ref.get('cancel_requested'):
+                        raise ctx.Cancelled()
+                    warp_rotations = int((job_ref or {}).get('timings', {}).get('warp_rotations', 0) or 0)
+                if warp_rotations >= 1:
+                    return False
+            now = time.monotonic()
+            last_rot = getattr(ctx, '_last_warp_rotation', None)
+            if last_rot is not None and (now - last_rot) < 60.0:
+                return False
+            ctx._last_warp_rotation = now
+            ctx.stop_extractor()
+            if directory is not None:
+                (directory / 'source.info.json').unlink(missing_ok=True)
+            previous_ip = ctx.warp_exit_ip(u.hostname, u.port)
+            connected = False
+            chosen_ip = ''
+            for _ in range(4):
+                if job_id:
+                    with ctx.lock:
+                        if (ctx.jobs.get(job_id) or {}).get('cancel_requested'):
+                            raise ctx.Cancelled()
+                try:
+                    ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'disconnect'], capture_output=True, timeout=10, check=False)
+                    ctx.time.sleep(0.4)
+                    ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'connect'], capture_output=True, timeout=10, check=False)
+                    connected = False
+                    for _ in range(24):
+                        status = ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'status'], capture_output=True, text=True, timeout=5, check=False)
+                        if 'Connected' in status.stdout:
+                            connected = True
+                            break
+                        ctx.time.sleep(0.25)
+                except (OSError, subprocess.SubprocessError):
+                    continue
+                if not connected:
+                    continue
                 ctx.time.sleep(0.4)
-                ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'connect'], capture_output=True, timeout=10, check=False)
-                connected = False
-                for _ in range(24):
-                    status = ctx.subprocess.run([ctx.WARP_CLI, '--accept-tos', 'status'], capture_output=True, text=True, timeout=5, check=False)
-                    if 'Connected' in status.stdout:
-                        connected = True
-                        break
-                    ctx.time.sleep(0.25)
-            except (OSError, subprocess.SubprocessError):
-                continue
-            if not connected:
-                continue
-            ctx.time.sleep(0.4)
-            current_ip = ctx.warp_exit_ip(u.hostname, u.port)
-            chosen_ip = current_ip or chosen_ip
-            if current_ip and current_ip != previous_ip and not current_ip.startswith(BAD_WARP_PREFIXES):
-                break
-        if connected:
-            ctx.app.logger.warning('WARP rotated for YouTube (%s -> %s)', previous_ip or 'unknown', chosen_ip or 'connected')
-        return connected
+                current_ip = ctx.warp_exit_ip(u.hostname, u.port)
+                chosen_ip = current_ip or chosen_ip
+                if current_ip and current_ip != previous_ip and not current_ip.startswith(BAD_WARP_PREFIXES):
+                    break
+            if connected:
+                ctx.app.logger.warning('WARP rotated for YouTube (%s -> %s)', previous_ip or 'unknown', chosen_ip or 'connected')
+            return connected
 
     def _spawn_process(args, directory, logfile, out, persistent, primary_persistent):
         """Start or reuse a persistent extractor worker or spawn a direct subprocess."""
@@ -196,11 +295,26 @@ def register_process_runner(ctx):
                 cwd=directory, start_new_session=True,
             )
         if primary_persistent:
-            if ctx.extractor_worker is None or ctx.extractor_worker.poll() is not None:
-                if ctx.extractor_worker is not None:
-                    _kill_proc(ctx.extractor_worker, close_pipes=True)
+            with ctx._extractor_pool_lock:
+                cur_gen = getattr(ctx, '_extractor_gen', 0)
+                retire_pending = bool(getattr(ctx, '_retire_primary_extractor', False))
+            worker = ctx.extractor_worker
+            stale_gen = worker is not None and (
+                retire_pending or _worker_gen(worker, cur_gen) != cur_gen
+            )
+            if worker is None or stale_gen or worker.poll() is not None:
+                if worker is not None:
+                    _kill_proc(worker, close_pipes=True)
                     ctx.extractor_worker = None
-                ctx.extractor_worker = ctx._start_extractor_proc()
+                with ctx._extractor_pool_lock:
+                    spawn_gen = getattr(ctx, '_extractor_gen', 0)
+                    ctx._retire_primary_extractor = False
+                proc = ctx._start_extractor_proc()
+                proc._akis_gen = spawn_gen
+                ctx.extractor_worker = proc
+            else:
+                if type(getattr(worker, '_akis_gen', None)) is not int:
+                    worker._akis_gen = cur_gen
             proc = ctx.extractor_worker
         else:
             proc = ctx._acquire_secondary_extractor()
@@ -216,7 +330,8 @@ def register_process_runner(ctx):
                 ctx.stop_extractor()
             return
         if persistent:
-            ctx._release_secondary_extractor(proc, retire or returncode is None)
+            if proc is not None:
+                ctx._release_secondary_extractor(proc, retire or returncode is None)
             return
         _kill_proc(proc, close_pipes=False)
 
@@ -244,10 +359,15 @@ def register_process_runner(ctx):
         poll_wait = 0.05 if cancel_check else 0.08
         ephemeral_run = any(Path(str(arg)).name == '.cookies.txt' for arg in args)
         with logfile.open('wb') as out:
+            should_retire = False
+            proc = None
+            returncode = None
+            retire = False
+            primary_gen = None
             try:
                 proc = _spawn_process(args, directory, logfile, out, persistent, primary_persistent)
-                returncode = None
-                retire = False
+                if primary_persistent and proc is not None:
+                    primary_gen = getattr(proc, '_akis_gen', None)
                 start = time.monotonic()
                 security_check = 0
                 quota_check = start + 2.0
@@ -256,16 +376,27 @@ def register_process_runner(ctx):
                 last_log_size = -1
                 try:
                     while True:
-                        job = ctx.jobs.get(job_id)
-                        if not job or job.get('cancel_requested') or (cancel_check and cancel_check()):
+                        with ctx.lock:
+                            job = ctx.jobs.get(job_id)
+                            cancel_req = bool(not job or job.get('cancel_requested'))
+                            job_status = job.get('status') if job else None
+                        if cancel_req or (cancel_check and cancel_check()):
                             raise ctx.Cancelled()
                         now_sec = time.monotonic()
                         if now_sec >= security_check:
-                            ctx.check_job_access(job)
+                            with ctx.lock:
+                                job_cur = ctx.jobs.get(job_id)
+                                if not job_cur:
+                                    raise ctx.Cancelled()
+                                job_snap = dict(job_cur)
+                            ctx.check_job_access(job_snap)
                             if now_sec >= quota_check:
                                 with ctx.lock:
-                                    disk_limit = ctx.member_disk_limit(job['owner'])
-                                    if disk_limit is not None and ctx.owner_bytes(job['owner']) > disk_limit:
+                                    job_cur = ctx.jobs.get(job_id)
+                                    if not job_cur:
+                                        raise ctx.Cancelled()
+                                    disk_limit = ctx.member_disk_limit(job_cur['owner'])
+                                    if disk_limit is not None and ctx.owner_bytes(job_cur['owner']) > disk_limit:
                                         raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
                                 quota_check = now_sec + 3.0
                             if directory.name == 'preview' and sum(p.stat().st_size for p in directory.glob('*') if p.is_file()) > 10 * 1024 * 1024:
@@ -294,12 +425,14 @@ def register_process_runner(ctx):
                                 raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
                             disk_check = now + 0.5
                         log_size = logfile.stat().st_size if now >= progress_check else last_log_size
-                        if track_progress and job['status'] == 'downloading' and now >= progress_check and log_size != last_log_size:
+                        if track_progress and job_status == 'downloading' and now >= progress_check and log_size != last_log_size:
                             with logfile.open('rb') as stream:
                                 stream.seek(max(0, log_size - 3000))
                                 tail = stream.read().decode('utf-8', 'replace')
                             with ctx.lock:
-                                update_progress(job, tail)
+                                job_cur = ctx.jobs.get(job_id)
+                                if job_cur:
+                                    update_progress(job_cur, tail)
                         if now >= progress_check:
                             last_log_size = log_size
                             progress_check = now + 0.3
@@ -316,11 +449,23 @@ def register_process_runner(ctx):
                             except TypeError:
                                 ctx.time.sleep(poll_wait)
                 finally:
-                    _cleanup_process(proc, persistent, primary_persistent, returncode, retire or ephemeral_run)
+                    with ctx._extractor_pool_lock:
+                        cur_gen = getattr(ctx, '_extractor_gen', 0)
+                        retire_flag = bool(getattr(ctx, '_retire_primary_extractor', False))
+                        gen_mismatch = (
+                            primary_persistent
+                            and primary_gen is not None
+                            and primary_gen != cur_gen
+                        )
+                        should_retire = retire or ephemeral_run or (primary_persistent and (retire_flag or gen_mismatch))
+                        if primary_persistent and should_retire:
+                            ctx._retire_primary_extractor = False
+                    _cleanup_process(proc, persistent, primary_persistent, returncode, should_retire)
             finally:
                 if primary_persistent:
                     ctx.extractor_lock.release()
-                    if retire or ephemeral_run:
+                    _retire_stale_primary_after_release()
+                    if should_retire:
                         threading.Thread(target=ctx.warm_extractor, daemon=True).start()
         text = logfile.read_text(errors='replace')
         if returncode:
@@ -330,16 +475,23 @@ def register_process_runner(ctx):
                 '\n'.join(line for line in text.splitlines() if 'ERROR:' in line or line.startswith('AKIS_ERROR ')) or text[-4000:]
             )
             low_text = text.lower()
-            timings = ctx.jobs[job_id].setdefault('timings', {})
-            warp_rotations = int(timings.get('warp_rotations', 0) or 0)
+            with ctx.lock:
+                job_ref = ctx.jobs.get(job_id)
+                if job_ref is None:
+                    raise ctx.Cancelled()
+                timings = job_ref.setdefault('timings', {})
+                warp_rotations = int(timings.get('warp_rotations', 0) or 0)
             is_yt_error = ('[youtube]' in low_text or '[youtube:tab]' in low_text)
             should_rotate = (
-                error.code in ('platform_blocked', 'login_required', 'rate_limit')
-                or (error.code == 'unavailable' and warp_rotations < 1)
+                error.code in ('platform_blocked', 'login_required', 'rate_limit', 'unavailable')
+                and warp_rotations < 1
             )
             if track_progress and not ephemeral_run and is_yt_error and should_rotate:
                 if '--load-info-json' not in args and rotate_youtube_proxy(directory, job_id):
-                    timings['warp_rotations'] = warp_rotations + 1
+                    with ctx.lock:
+                        job_ref = ctx.jobs.get(job_id)
+                        if job_ref is not None:
+                            job_ref.setdefault('timings', {})['warp_rotations'] = warp_rotations + 1
                     raise ctx.TransientError(str(error), error.code)
             raise error
         return text

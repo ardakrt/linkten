@@ -38,22 +38,14 @@ def register_web(ctx):
     base = ctx.BASE
 
     def is_allowed_extension_origin(origin):
-        """Return True when Origin belongs to an allowed Chromium extension."""
-        if not origin:
+        """Return True when Origin belongs to an allowlisted Chromium extension."""
+        if not origin or not ctx.EXTENSION_IDS:
             return False
         matched = re.fullmatch(r'chrome-extension://([a-p]{32})', origin)
-        if not matched:
-            return False
-        return not ctx.EXTENSION_IDS or matched.group(1) in ctx.EXTENSION_IDS
+        return bool(matched and matched.group(1) in ctx.EXTENSION_IDS)
 
     def is_extension_request():
-        origin = request.headers.get('Origin', '')
-        if origin:
-            return is_allowed_extension_origin(origin)
-        return (
-            request.headers.get('X-Linkten-Client') == 'chrome-extension'
-            or request.headers.get('X-Akis-Client') == 'chrome-extension'
-        ) and request.headers.get('Sec-Fetch-Site') in (None, 'same-origin', 'none')
+        return is_allowed_extension_origin(request.headers.get('Origin', ''))
 
     def request_cookie_token():
         token = request.cookies.get(ctx.COOKIE, '')
@@ -88,8 +80,8 @@ def register_web(ctx):
                 body_len = request.content_length if request.content_length is not None else len(request.get_data(cache=True))
                 ext_retry = is_extension_request() and bool(re.match(r'^' + re.escape(base) + r'/api/jobs/[a-f0-9]{32}/retry$', request.path))
                 is_batch = request.method == 'POST' and request.path == base + '/api/batch'
-                max_json_bytes = 32768 if is_batch else 4096
-                if body_len > max_json_bytes and not ext_retry:
+                max_json_bytes = 65536 if ext_retry else (32768 if is_batch else 4096)
+                if body_len > max_json_bytes:
                     return jsonify(error='İstek boyutu çok büyük.'), 413
                 if not isinstance(request.get_json(silent=True), dict):
                     return jsonify(error='Geçersiz istek.'), 400

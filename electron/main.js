@@ -12,7 +12,9 @@ const {
   session
 } = require('electron');
 const { autoUpdater } = require('electron-updater');
+const crypto = require('crypto');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const {
@@ -29,23 +31,30 @@ const {
 } = require('./local_fallback');
 
 const APP_URL = 'https://linkten.app/';
+const TRUSTED_ORIGINS = new Set(['https://linkten.app']);
 
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 let manualUpdateCheck = false;
+let activeAuthFlow = null;
 const activeLocalRuns = new Map();
 
 function isTrustedOrigin(targetUrl) {
-  return (
-    targetUrl.startsWith('https://linkten.app') ||
-    targetUrl.startsWith('https://video.ardakaratas.com.tr')
-  );
+  if (typeof targetUrl !== 'string' || !targetUrl) return false;
+  try {
+    return TRUSTED_ORIGINS.has(new URL(targetUrl).origin);
+  } catch {
+    return false;
+  }
 }
 
 function isTrustedSender(event) {
   try {
-    const senderUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || '';
+    if (!event) return false;
+    const senderUrl = event.senderFrame
+      ? String(event.senderFrame.url || '')
+      : String(event.sender?.getURL?.() || '');
     return isTrustedOrigin(senderUrl);
   } catch {
     return false;
@@ -336,8 +345,21 @@ function createWindow() {
     if (isTrustedOrigin(url)) {
       return { action: 'allow' };
     }
-    shell.openExternal(url);
+    try {
+      const parsed = new URL(String(url || ''));
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(parsed.href);
+      }
+    } catch {
+      // Ignore invalid external URL
+    }
     return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    if (!isTrustedOrigin(targetUrl)) {
+      event.preventDefault();
+    }
   });
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -380,7 +402,8 @@ function createWindow() {
   });
 }
 
-ipcMain.on('akis:theme-changed', (_event, theme) => {
+ipcMain.on('akis:theme-changed', (event, theme) => {
+  if (!isTrustedSender(event)) return;
   if (!mainWindow || mainWindow.isDestroyed() || typeof mainWindow.setTitleBarOverlay !== 'function') {
     return;
   }
@@ -396,19 +419,332 @@ ipcMain.on('akis:theme-changed', (_event, theme) => {
   }
 });
 
-ipcMain.on('akis:install-update', () => {
+ipcMain.on('akis:install-update', (event) => {
+  if (!isTrustedSender(event)) return;
   isQuitting = true;
   autoUpdater.quitAndInstall(false, true);
 });
 
-ipcMain.on('akis:check-updates', () => {
+ipcMain.on('akis:check-updates', (event) => {
+  if (!isTrustedSender(event)) return;
   checkForUpdates(true);
 });
 
-ipcMain.handle('akis:get-app-info', () => ({
-  version: app.getVersion(),
-  platform: process.platform
-}));
+ipcMain.handle('akis:get-app-info', (event) => {
+  if (!isTrustedSender(event)) return null;
+  return {
+    version: app.getVersion(),
+    platform: process.platform
+  };
+});
+
+function statesEqual(expected, actual) {
+  if (typeof expected !== 'string' || typeof actual !== 'string' || !expected) return false;
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(actual, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function normalizeLoopbackToken(body) {
+  const credential =
+    typeof body?.credential === 'string' && body.credential.length > 0 && body.credential.length <= 4096
+      ? body.credential
+      : '';
+  const accessToken =
+    typeof body?.access_token === 'string' &&
+    body.access_token.length > 0 &&
+    body.access_token.length <= 4096 &&
+    /^[\x21-\x7e]+$/.test(body.access_token)
+      ? body.access_token
+      : '';
+  if (!credential && !accessToken) return null;
+  const out = { ok: true };
+  if (credential) out.credential = credential;
+  if (accessToken) out.access_token = accessToken;
+  return out;
+}
+
+function buildCallbackBridgeHtml(nonce) {
+  return `<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Linkten · Oturum Doğrulanıyor</title>
+  <style nonce="${nonce}">
+    :root { color-scheme: dark; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center;
+      background: #08090b; color: #f6f6f7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .card {
+      max-width: 420px; padding: 28px 26px; border-radius: 18px;
+      background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12);
+      text-align: center; line-height: 1.5;
+    }
+    h1 { margin: 0 0 8px; font-size: 18px; font-weight: 650; }
+    p { margin: 0; font-size: 13.5px; color: #a9abb3; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="title">Oturum doğrulanıyor…</h1>
+    <p id="msg">Linkten masaüstü uygulamasına dönülüyor.</p>
+  </div>
+  <script nonce="${nonce}">
+    (async () => {
+      const title = document.getElementById('title');
+      const msg = document.getElementById('msg');
+      const hashParams = new URLSearchParams(location.hash ? location.hash.slice(1) : '');
+      const queryParams = new URLSearchParams(location.search || '');
+      const state = hashParams.get('state') || queryParams.get('state') || '';
+      const credential = hashParams.get('credential') || queryParams.get('credential') || '';
+      const access_token = hashParams.get('access_token') || queryParams.get('access_token') || '';
+      try { history.replaceState(null, '', '/callback'); } catch {}
+      if (!state || (!credential && !access_token)) {
+        title.textContent = 'Oturum tamamlanamadı';
+        msg.textContent = 'Eksik kimlik bilgisi. Lütfen Linkten uygulamasından tekrar dene.';
+        return;
+      }
+      try {
+        const res = await fetch('/callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state, credential, access_token })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        title.textContent = 'Giriş tamamlandı';
+        msg.textContent = 'Bu sekmeyi kapatıp Linkten masaüstü uygulamasına dönebilirsin.';
+      } catch {
+        title.textContent = 'Bağlantı doğrulanamadı';
+        msg.textContent = 'Lütfen Linkten uygulamasından giriş işlemini yeniden başlat.';
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+function buildCallbackDoneHtml(nonce) {
+  return `<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Linkten · Giriş Tamamlandı</title>
+  <style nonce="${nonce}">
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #08090b; color: #f6f6f7; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .card { max-width: 420px; padding: 28px 26px; border-radius: 18px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="card"><h1>Giriş tamamlandı</h1><p>Bu sekmeyi kapatıp Linkten uygulamasına dönebilirsin.</p></div>
+</body>
+</html>`;
+}
+
+function cancelActiveAuthFlow(reason = 'Google oturumu iptal edildi.') {
+  if (!activeAuthFlow) return;
+  const current = activeAuthFlow;
+  activeAuthFlow = null;
+  current.finish({ ok: false, cancelled: true, error: reason });
+}
+
+function startGoogleAuthFlow() {
+  if (activeAuthFlow) {
+    cancelActiveAuthFlow('Yeni bir Google giriş isteği başlatıldı.');
+  }
+
+  const expectedState = crypto.randomBytes(24).toString('base64url');
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    let server = null;
+
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (activeAuthFlow && activeAuthFlow.server === server) {
+        activeAuthFlow = null;
+      }
+      if (server) {
+        try {
+          server.close();
+          server.closeAllConnections?.();
+        } catch {
+          // Ignore close errors
+        }
+      }
+    };
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (result.ok) {
+        showAndFocusWindow();
+      }
+      resolve(result);
+    };
+
+    const sendJson = (res, status, payload, onDone) => {
+      if (res.writableEnded) return;
+      const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+      if (status === 413) headers.Connection = 'close';
+      res.writeHead(status, headers);
+      res.end(JSON.stringify(payload), onDone);
+    };
+
+    server = http.createServer((req, res) => {
+      let urlObj;
+      try {
+        urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Bad Request');
+        return;
+      }
+
+      if (urlObj.pathname !== '/callback') {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not Found');
+        return;
+      }
+
+      if (req.method === 'GET') {
+        const qState = urlObj.searchParams.get('state') || '';
+        const qCred = urlObj.searchParams.get('credential') || '';
+        const qAccess = urlObj.searchParams.get('access_token') || '';
+        if (qCred || qAccess) {
+          if (!statesEqual(expectedState, qState)) {
+            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: false, error: 'Geçersiz oturum durumu.' }));
+            return;
+          }
+          const tokenPayload = normalizeLoopbackToken({ credential: qCred, access_token: qAccess });
+          if (!tokenPayload) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: false, error: 'Geçersiz kimlik bilgisi.' }));
+            return;
+          }
+          if (settled) {
+            res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: false, error: 'Oturum zaten tamamlandı.' }));
+            return;
+          }
+          const nonce = crypto.randomBytes(16).toString('hex');
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'`
+          });
+          res.end(buildCallbackDoneHtml(nonce));
+          finish(tokenPayload);
+          return;
+        }
+
+        const nonce = crypto.randomBytes(16).toString('hex');
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'`
+        });
+        res.end(buildCallbackBridgeHtml(nonce));
+        return;
+      }
+
+      if (req.method === 'POST') {
+        const chunks = [];
+        let total = 0;
+        let tooLarge = false;
+        req.on('error', () => {});
+        req.on('data', (chunk) => {
+          if (tooLarge || settled) return;
+          total += chunk.length;
+          if (total > 16384) {
+            tooLarge = true;
+            req.pause();
+            sendJson(res, 413, { ok: false, error: 'İstek boyutu çok büyük.' }, () => {
+              req.destroy();
+            });
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on('end', () => {
+          if (tooLarge || settled) return;
+          let body;
+          try {
+            body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          } catch {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: false, error: 'Geçersiz JSON.' }));
+            return;
+          }
+          if (!statesEqual(expectedState, body?.state)) {
+            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: false, error: 'Geçersiz oturum durumu.' }));
+            return;
+          }
+          const tokenPayload = normalizeLoopbackToken(body);
+          if (!tokenPayload) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: false, error: 'Geçersiz Google kimlik bilgisi.' }));
+            return;
+          }
+          if (settled) {
+            res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: false, error: 'Oturum zaten tamamlandı.' }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ ok: true }));
+          finish(tokenPayload);
+        });
+        return;
+      }
+
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Method Not Allowed');
+    });
+
+    server.on('error', () => {
+      finish({ ok: false, error: 'Yerel Google oturum sunucusu başlatılamadı.' });
+    });
+
+    server.listen(0, '127.0.0.1', () => {
+      if (settled) {
+        cleanup();
+        return;
+      }
+      const address = server.address();
+      const port = address && typeof address === 'object' ? address.port : 0;
+      if (!port) {
+        finish({ ok: false, error: 'Yerel Google oturum portu alınamadı.' });
+        return;
+      }
+      activeAuthFlow = { server, finish };
+      timer = setTimeout(() => {
+        finish({ ok: false, error: 'Google ile giriş zaman aşımına uğradı. Tekrar dene.' });
+      }, 5 * 60 * 1000);
+      if (typeof timer.unref === 'function') timer.unref();
+
+      const authUrl = `${APP_URL}desktop-auth?port=${encodeURIComponent(String(port))}&state=${encodeURIComponent(expectedState)}`;
+      Promise.resolve(shell.openExternal(authUrl)).catch(() => {
+        finish({ ok: false, error: 'Tarayıcı açılamadı.' });
+      });
+    });
+  });
+}
+
+ipcMain.handle('akis:start-google-auth', async (event) => {
+  if (!isTrustedSender(event)) {
+    return { ok: false, error: 'Yetkisiz istek kaynağı.' };
+  }
+  return startGoogleAuthFlow();
+});
 
 ipcMain.handle('akis:start-local-download', async (event, opts = {}) => {
   if (!isTrustedSender(event)) {
@@ -622,6 +958,7 @@ if (!gotLock) {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  cancelActiveAuthFlow('Uygulama kapatıldı.');
   for (const runState of activeLocalRuns.values()) {
     runState.cancelled = true;
     if (runState.child) killProcessTree(runState.child);
@@ -635,3 +972,9 @@ app.on('window-all-closed', () => {
     app.quit();
   }
 });
+
+module.exports = {
+  isTrustedOrigin,
+  isTrustedSender,
+  startGoogleAuthFlow
+};

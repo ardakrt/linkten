@@ -162,13 +162,16 @@ class RemoteWorkerClient:
         cancel_sent = False
         try:
             while True:
+                should_cancel = False
                 with ctx.lock:
                     if job.get('cancel_requested') and not cancel_sent:
                         cancel_sent = True
-                        self.cancel_job(job_id)
-                        if oci_prep:
-                            ctx.oci_downloads.abort_remote_upload(oci_prep['name'], oci_prep['write_par_id'])
-                        raise ctx.Cancelled()
+                        should_cancel = True
+                if should_cancel:
+                    self.cancel_job(job_id)
+                    if oci_prep:
+                        ctx.oci_downloads.abort_remote_upload(oci_prep['name'], oci_prep['write_par_id'])
+                    raise ctx.Cancelled()
 
                 poll_code, remote = self._request_json('GET', f'/worker/jobs/{job_id}?wait=1.5', timeout=10.0)
                 if poll_code == 404:

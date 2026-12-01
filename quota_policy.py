@@ -187,26 +187,36 @@ def register_quota_policy(ctx):
 
     def invalidate_member_jobs(member_id, delete=False):
         """Cancel queued and running work without racing a worker holding a job reference."""
-        pending = {key for key, _action in ctx.work.pending()}
-        for key, job in list(ctx.jobs.items()):
-            if job['owner'] != 'member:' + member_id:
-                continue
-            ctx.clear_ephemeral_cookies(key)
-            job['cancel_requested'] = True
-            if delete:
-                job['_purge'] = True
-            ctx.cancel_prewarm(key)
-            running = job['status'] in ctx.ACTIVE and key not in pending
-            if key in pending:
-                ctx.work.discard(key)
-            job.update(status='cancelling' if running else 'cancelled', _action=None)
-            ctx.accounts.finish_job(key, 'cancelled', job)
-            ctx.state.save(job)
-            if not running:
-                shutil.rmtree(ctx.DATA / key, ignore_errors=True)
+        matched_keys = []
+        rmtree_keys = []
+        remote_cleanup_keys = []
+        with ctx.lock:
+            pending = {key for key, _action in ctx.work.pending()}
+            for key, job in list(ctx.jobs.items()):
+                if job['owner'] != 'member:' + member_id:
+                    continue
+                matched_keys.append(key)
+                job['cancel_requested'] = True
                 if delete:
-                    ctx.jobs.pop(key, None)
-            if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
+                    job['_purge'] = True
+                running = job['status'] in ctx.ACTIVE and key not in pending
+                if key in pending:
+                    ctx.work.discard(key)
+                job.update(status='cancelling' if running else 'cancelled', _action=None)
+                ctx.accounts.finish_job(key, 'cancelled', job)
+                ctx.state.save(job)
+                if not running:
+                    rmtree_keys.append(key)
+                    if delete:
+                        ctx.jobs.pop(key, None)
+                remote_cleanup_keys.append(key)
+        for key in matched_keys:
+            ctx.clear_ephemeral_cookies(key)
+            ctx.cancel_prewarm(key)
+        for key in rmtree_keys:
+            shutil.rmtree(ctx.DATA / key, ignore_errors=True)
+        if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
+            for key in remote_cleanup_keys:
                 ctx.remote_worker.cleanup_job(key)
 
     for name, value in dict(

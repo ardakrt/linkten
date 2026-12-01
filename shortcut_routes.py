@@ -1,6 +1,7 @@
 """Apple Shortcuts API key, job orchestration, and item delivery routes for Linkten."""
 
 import base64
+import secrets
 import zipfile
 
 from flask import Blueprint, g, jsonify, request
@@ -222,36 +223,50 @@ def register_shortcuts(ctx):
                 return jsonify(error='Fotoğraf listesi geçersiz.'), 404
             job_dir = ctx.DATA / job_id
             photos = [job_dir / f'photo-{idx}.jpg' for idx in range(count)]
-            if not all(p.is_file() for p in photos):
-                return jsonify(error='Fotoğrafların süresi doldu.'), 404
             zip_path = job_dir / 'photos.zip'
-            if not zip_path.is_file() or zip_path.stat().st_size == 0:
-                tmp_zip = job_dir / 'photos.zip.tmp'
+            download_name = f'LINKTEN-{job_id}.zip'
+        if not all(p.is_file() for p in photos):
+            return jsonify(error='Fotoğrafların süresi doldu.'), 404
+        if not zip_path.is_file() or zip_path.stat().st_size == 0:
+            tmp_zip = job_dir / f'photos.zip.{secrets.token_hex(6)}.tmp'
+            try:
                 with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_STORED) as zf:
                     for idx, p in enumerate(photos, start=1):
                         zf.write(p, arcname=f'LINKTEN-{idx:02d}.jpg')
                 tmp_zip.chmod(0o640)
                 tmp_zip.replace(zip_path)
-                if hasattr(ctx, '_grant_nginx_access'):
-                    ctx._grant_nginx_access(job_dir, zip_path)
+            except Exception:
+                tmp_zip.unlink(missing_ok=True)
+                raise
+            if hasattr(ctx, '_grant_nginx_access'):
+                ctx._grant_nginx_access(job_dir, zip_path)
+        try:
+            zip_size = zip_path.stat().st_size
+        except OSError:
+            return jsonify(error='Fotoğrafların süresi doldu.'), 404
+        with ctx.lock:
+            job = ctx.owned_job(job_id)
+            if not job or ctx.job_expired(job):
+                return jsonify(error='Fotoğraflar bulunamadı veya henüz hazır değil.'), 404
             if request.method == 'GET' and g.video_user and not job.get('_history_recorded'):
                 job['_history_recorded'] = True
-                job.setdefault('size', zip_path.stat().st_size)
+                job.setdefault('size', zip_size)
                 ctx.accounts.record_download(g.video_user['id'], job_id, job)
-            download_name = f'LINKTEN-{job_id}.zip'
-            return ctx.send_media_file(
-                ctx,
-                f'/_video_files/{job_id}/photos.zip',
-                zip_path,
-                'application/zip',
-                False,
-                download_name,
-                cache_control='private, no-store',
-            )
+        return ctx.send_media_file(
+            ctx,
+            f'/_video_files/{job_id}/photos.zip',
+            zip_path,
+            'application/zip',
+            False,
+            download_name,
+            cache_control='private, no-store',
+        )
 
     @bp.get(base + '/api/jobs/<job_id>/items/<int:index>/file')
     @bp.get(base + '/api/shortcut/jobs/<job_id>/items/<int:index>/file')
     def shortcut_image(job_id, index):
+        inline = request.args.get('inline') == '1'
+        want_base64 = request.args.get('encoding') == 'base64'
         with ctx.lock:
             job = ctx.owned_job(job_id)
             if not job or ctx.job_expired(job) or job['status'] != 'complete' or job.get('media_type') != 'image':
@@ -259,30 +274,47 @@ def register_shortcuts(ctx):
             if not 0 <= index < len(job.get('items', [])):
                 return jsonify(error='Fotoğraf bulunamadı.'), 404
             target = ctx.DATA / job_id / ('photo-' + str(index) + '.jpg')
-            if not target.is_file():
+        if not target.is_file():
+            return jsonify(error='Fotoğrafın süresi doldu.'), 404
+        raw_bytes = None
+        if want_base64:
+            try:
+                raw_bytes = target.read_bytes()
+            except OSError:
                 return jsonify(error='Fotoğrafın süresi doldu.'), 404
-            inline = request.args.get('inline') == '1'
-            if request.method == 'GET' and not inline and g.video_user and not job.get('_history_recorded'):
-                job['_history_recorded'] = True
-                ctx.accounts.record_download(g.video_user['id'], job_id, job)
-            if request.args.get('encoding') == 'base64':
-                # Opt-in text transport avoids native Shortcuts HTTP image coercion.
-                # Keep the existing authenticated JPEG download unchanged.
-                return jsonify(
-                    content_base64=base64.b64encode(target.read_bytes()).decode('ascii'),
-                    filename='LINKTEN-' + str(index + 1) + '.jpg',
-                    mime_type='image/jpeg',
-                )
-            filename = 'LINKTEN-' + str(index + 1) + '.jpg'
-            return ctx.send_media_file(
-                ctx,
-                f'/_video_files/{job_id}/photo-{index}.jpg',
-                target,
-                'image/jpeg',
-                inline,
-                filename,
-                cache_control='private, no-store',
+            img_size = len(raw_bytes)
+        else:
+            try:
+                img_size = target.stat().st_size
+            except OSError:
+                return jsonify(error='Fotoğrafın süresi doldu.'), 404
+        if request.method == 'GET' and not inline and g.video_user:
+            with ctx.lock:
+                job = ctx.owned_job(job_id)
+                if not job or ctx.job_expired(job):
+                    return jsonify(error='Fotoğraf bulunamadı veya henüz hazır değil.'), 404
+                if not job.get('_history_recorded'):
+                    job['_history_recorded'] = True
+                    job.setdefault('size', img_size)
+                    ctx.accounts.record_download(g.video_user['id'], job_id, job)
+        filename = 'LINKTEN-' + str(index + 1) + '.jpg'
+        if want_base64:
+            # Opt-in text transport avoids native Shortcuts HTTP image coercion.
+            # Keep the existing authenticated JPEG download unchanged.
+            return jsonify(
+                content_base64=base64.b64encode(raw_bytes).decode('ascii'),
+                filename=filename,
+                mime_type='image/jpeg',
             )
+        return ctx.send_media_file(
+            ctx,
+            f'/_video_files/{job_id}/photo-{index}.jpg',
+            target,
+            'image/jpeg',
+            inline,
+            filename,
+            cache_control='private, no-store',
+        )
 
     def _finish_download_response(job_id, inline_state):
         if inline_state and hasattr(ctx, 'wait_for_shortcut_job'):

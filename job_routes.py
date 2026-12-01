@@ -451,20 +451,21 @@ def register_jobs(ctx):
 
     @bp.post(base + '/api/queue/cancel')
     def cancel_waiting():
-        count = 0
+        cancelled_keys = []
         with ctx.lock:
             # Snapshot only items still in the queue; never stop the running process.
             for key, _action in ctx.work.pending():
                 job = owned_job(key)
                 if job and job['status'] == 'queued':
-                    ctx.cancel_prewarm(key)
                     job.update(status='cancelled', cancel_requested=True, updated=ctx.time.time(), _action=None)
                     ctx.work.discard(key)
                     ctx.state.save(job)
                     ctx.accounts.finish_job(key, 'cancelled', job)
-                    shutil.rmtree(ctx.DATA / key, ignore_errors=True)
-                    count += 1
-        return jsonify(ok=True, count=count)
+                    cancelled_keys.append(key)
+        for key in cancelled_keys:
+            ctx.cancel_prewarm(key)
+            shutil.rmtree(ctx.DATA / key, ignore_errors=True)
+        return jsonify(ok=True, count=len(cancelled_keys))
 
     @bp.post(base + '/api/jobs/<job_id>/retry')
     @bp.post(base + '/api/shortcut/jobs/<job_id>/retry')
@@ -770,33 +771,37 @@ def register_jobs(ctx):
 
     @bp.post(base + '/api/jobs/<job_id>/cancel')
     def cancel_job(job_id):
+        rmtree_dir = False
         with ctx.lock:
             job = owned_job(job_id)
             if not job:
                 return jsonify(error='İşlem bulunamadı.'), 404
             if job['status'] in ('complete', 'error', 'cancelled'):
                 return jsonify(error='Bu işlem zaten tamamlandı.'), 409
-            ctx.clear_ephemeral_cookies(job_id)
             job['cancel_requested'] = True
-            ctx.cancel_prewarm(job_id)
             job['status'] = 'cancelling' if job['status'] in ('inspecting', 'downloading', 'cancelling') else 'cancelled'
             job['updated'] = ctx.time.time()
             if job['status'] == 'cancelled':
                 ctx.work.discard(job_id)
                 ctx.accounts.finish_job(job_id, 'cancelled', job)
-                shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
+                rmtree_dir = True
             ctx.state.save(job)
+        ctx.clear_ephemeral_cookies(job_id)
+        ctx.cancel_prewarm(job_id)
+        if rmtree_dir:
+            shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
         if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
             ctx.remote_worker.cancel_job(job_id)
         return jsonify(ok=True), 202
 
     @bp.post(base + '/api/jobs/<job_id>/dismiss')
     def dismiss_job(job_id):
+        rmtree_dir = False
+        cancel_prewarm_now = False
         with ctx.lock:
             job = owned_job(job_id)
             if not job:
                 return jsonify(error='İşlem bulunamadı.'), 404
-            ctx.clear_ephemeral_cookies(job_id)
             if job['status'] in ('inspecting', 'downloading', 'cancelling'):
                 job['cancel_requested'] = True
                 job['dismiss_requested'] = True
@@ -804,13 +809,18 @@ def register_jobs(ctx):
                 job['updated'] = ctx.time.time()
                 ctx.state.save(job)
             else:
-                ctx.cancel_prewarm(job_id)
+                cancel_prewarm_now = True
                 ctx.work.discard(job_id)
                 ctx.jobs.pop(job_id, None)
                 ctx.state.delete(job_id)
                 if job['status'] not in ('complete', 'error'):
                     ctx.accounts.finish_job(job_id, 'cancelled', job)
-                shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
+                rmtree_dir = True
+        ctx.clear_ephemeral_cookies(job_id)
+        if cancel_prewarm_now:
+            ctx.cancel_prewarm(job_id)
+        if rmtree_dir:
+            shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
         if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
             ctx.remote_worker.cleanup_job(job_id)
         return jsonify(ok=True)
@@ -821,7 +831,7 @@ def register_jobs(ctx):
         include_ready = body.get('include_ready') is True
         exclude_id = body.get('exclude_id') if isinstance(body.get('exclude_id'), str) else ''
         removable = ('complete', 'error', 'cancelled', 'ready') if include_ready else ('complete', 'error', 'cancelled')
-        count = 0
+        cleared_keys = []
         with ctx.lock:
             for key, job in list(ctx.jobs.items()):
                 if key == exclude_id:
@@ -829,14 +839,15 @@ def register_jobs(ctx):
                 if job['owner'] == session.get('owner') and job['status'] in removable:
                     if job['status'] == 'ready' and job.get('_action'):
                         continue
-                    ctx.clear_ephemeral_cookies(key)
-                    ctx.cancel_prewarm(key)
                     ctx.work.discard(key)
                     ctx.jobs.pop(key, None)
                     ctx.state.delete(key)
-                    shutil.rmtree(ctx.DATA / key, ignore_errors=True)
-                    count += 1
-        return jsonify(ok=True, count=count)
+                    cleared_keys.append(key)
+        for key in cleared_keys:
+            ctx.clear_ephemeral_cookies(key)
+            ctx.cancel_prewarm(key)
+            shutil.rmtree(ctx.DATA / key, ignore_errors=True)
+        return jsonify(ok=True, count=len(cleared_keys))
 
     @bp.post(base + '/api/queue/retry-failed')
     def retry_failed_queue():

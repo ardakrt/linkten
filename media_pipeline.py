@@ -714,12 +714,12 @@ def register_media_pipeline(ctx):
         ctx.check_job_access(job)
         if not cached_output.get('_oci_ready'):
             _upload_download(job, directory / ('video.' + extension(job)), cached_output['_expires_at'])
+        if (directory / ('video.' + extension(job))).is_file():
+            ctx._grant_nginx_access(directory)
         with ctx.lock:
             ctx.check_job_access(job)
             job['timings'].update(output_cache_hit=True, total=round(time.monotonic() - job['_started'], 3))
             job.update(status='complete', phase='complete', progress=100, updated=time.time(), **cached_output)
-            if (directory / ('video.' + extension(job))).is_file():
-                ctx._grant_nginx_access(directory)
             ctx.state.save(job)
             ctx.accounts.finish_job(job_id, 'complete', job)
 
@@ -1195,52 +1195,70 @@ def register_media_pipeline(ctx):
                         ctx.accounts.finish_job(job_id, 'error', ctx.jobs[job_id])
                 shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
             finally:
+                purge_dir = False
                 with ctx.lock:
                     if job_id in ctx.jobs:
                         ctx.jobs[job_id]['_action'] = None
                         if ctx.jobs[job_id].get('dismiss_requested') or ctx.jobs[job_id].get('_purge'):
-                            shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
+                            purge_dir = True
                             ctx.state.delete(job_id)
                             del ctx.jobs[job_id]
                         else:
                             ctx.state.save(ctx.jobs[job_id])
+                if purge_dir:
+                    shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
                 ctx.work.task_done()
 
     def sweep_expired_data():
+        member_ids = set()
+        stale_cookie_ids = []
+        expired_ids = []
         with ctx.lock:
+            now = ctx.time.time()
             for job_id, job in list(ctx.jobs.items()):
                 owner = job.get('owner', '')
                 if owner.startswith('member:'):
-                    member_id = owner.removeprefix('member:')
-                    if not ctx.accounts.exists(member_id):
-                        ctx.invalidate_member_jobs(member_id, True)
-                        continue
-                if job_id in ctx._ephemeral_cookies and job['status'] not in ctx.ACTIVE and time.time() - job.get('updated', 0) > 600:
-                    ctx.clear_ephemeral_cookies(job_id)
+                    member_ids.add(owner.removeprefix('member:'))
+                if job_id in ctx._ephemeral_cookies and job['status'] not in ctx.ACTIVE and now - job.get('updated', 0) > 600:
+                    stale_cookie_ids.append(job_id)
                 if job['status'] not in ctx.ACTIVE and ctx.job_expired(job):
-                    ctx.cancel_prewarm(job_id)
-                    ctx.clear_ephemeral_cookies(job_id)
-                    if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
-                        ctx.remote_worker.cleanup_job(job_id)
-                    shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
+                    expired_ids.append(job_id)
                     del ctx.jobs[job_id]
                     ctx.state.delete(job_id)
-            for path in ctx.DATA.iterdir():
-                # Only remove orphan 32-hex job directories and stale temporary queue ZIPs.
+        for member_id in member_ids:
+            if not ctx.accounts.exists(member_id):
+                ctx.invalidate_member_jobs(member_id, True)
+        for job_id in stale_cookie_ids:
+            ctx.clear_ephemeral_cookies(job_id)
+        has_remote = bool(getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled())
+        for job_id in expired_ids:
+            ctx.cancel_prewarm(job_id)
+            ctx.clear_ephemeral_cookies(job_id)
+            if has_remote:
+                ctx.remote_worker.cleanup_job(job_id)
+            shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
+        now = ctx.time.time()
+        for path in ctx.DATA.iterdir():
+            # Only remove orphan 32-hex job directories and stale temporary queue ZIPs.
+            try:
                 if (
                     path.is_dir()
                     and re.fullmatch('[a-f0-9]{32}', path.name)
-                    and path.name not in ctx.jobs
-                    and time.time() - path.stat().st_mtime > ctx.TTL
+                    and now - path.stat().st_mtime > ctx.TTL
                 ):
-                    shutil.rmtree(path, ignore_errors=True)
+                    with ctx.lock:
+                        known = path.name in ctx.jobs
+                    if not known:
+                        shutil.rmtree(path, ignore_errors=True)
                 elif (
                     path.is_file()
                     and path.name.startswith('akis-queue-')
                     and path.name.endswith('.zip')
-                    and time.time() - path.stat().st_mtime > 900
+                    and now - path.stat().st_mtime > 900
                 ):
                     path.unlink(missing_ok=True)
+            except OSError:
+                pass
         if time.time() - getattr(ctx, 'last_sub_reconcile', 0) > 600:
             try:
                 ctx.accounts.reconcile_due_subscriptions()

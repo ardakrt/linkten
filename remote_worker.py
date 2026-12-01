@@ -218,9 +218,13 @@ class RemoteWorkerContext:
         self.accounts = _NullAccounts()
         self.work = _WorkerQueue(inspect_slots=self.INSPECT_COUNT, download_slots=self.WORKER_COUNT)
         self.extractor_worker = None
-        self.extractor_lock = threading.Lock()
+        self.extractor_lock = threading.RLock()
         self._extractor_pool = []
         self._extractor_pool_lock = threading.Lock()
+        self._retire_primary_extractor = False
+        self._extractor_gen = 0
+        self.warp_lock = threading.Lock()
+        self._last_warp_rotation = None
         self._ephemeral_cookies = {}
         self._prewarms = {}
         self.last_maintenance = time.time()

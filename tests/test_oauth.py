@@ -98,6 +98,47 @@ class GoogleEndpointTests(unittest.TestCase):
             response = self.client.post('/indir/api/auth/google', json={'credential': 'a' * 200})
         self.assertEqual(response.status_code, 400)
 
+    def test_google_access_token_sign_in_and_validation(self):
+        token_info = {
+            'aud': self.app.GOOGLE_CLIENT_ID,
+            'sub': 'oauth-sub-42',
+            'email': 'custombtn@example.invalid',
+            'email_verified': 'true',
+        }
+        user_info = {
+            'sub': 'oauth-sub-42',
+            'email': 'custombtn@example.invalid',
+            'email_verified': True,
+            'name': 'Custom Button User',
+        }
+
+        def fake_urlopen(req, timeout=10):
+            url = req.full_url
+            body = token_info if 'tokeninfo' in url else user_info
+            payload = MagicMock()
+            payload.read.return_value = json.dumps(body).encode('utf-8')
+            ctx = MagicMock()
+            ctx.__enter__.return_value = payload
+            return ctx
+
+        with patch('urllib.request.urlopen', side_effect=fake_urlopen):
+            res = self.client.post('/indir/api/auth/google', json={'access_token': 'ya29.valid_token_12345'})
+        self.assertEqual(res.status_code, 200)
+        session = self.client.get('/indir/api/session').get_json()
+        self.assertTrue(session['authenticated'])
+        self.assertEqual(session['email'], 'custombtn@example.invalid')
+        self.assertEqual(session['display_name'], 'Custom Button User')
+
+        # Reject header-unsafe characters in access_token
+        bad = self.client.post('/indir/api/auth/google', json={'access_token': 'ya29.bad\r\nHeader: 1'})
+        self.assertEqual(bad.status_code, 400)
+
+        # Reject mismatched client audience on access_token
+        token_info['aud'] = 'wrong-client.apps.googleusercontent.com'
+        with patch('urllib.request.urlopen', side_effect=fake_urlopen):
+            wrong_aud = self.client.post('/indir/api/auth/google', json={'access_token': 'ya29.other_app_token'})
+        self.assertEqual(wrong_aud.status_code, 400)
+
 
 if __name__ == '__main__':
     unittest.main()
