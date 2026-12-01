@@ -1720,13 +1720,19 @@ const AUTH_QUOTA_TIERS = {
     duration: { value: '15', unit: 'dk' },
     file: { value: '300', unit: 'MB' },
     space: { value: '300', unit: 'MB' },
-    caption: 'Hesap açmadan hızlı deneme — indirme geçmişi, kestirme ve eklenti eşitlemesi kapalı.',
+    caption: '1 eşzamanlı işlem · Hesap açmadan hızlı deneme; indirme geçmişi, kestirme ve eklenti kapalı.',
   },
   member: {
     duration: { value: '45', unit: 'dk' },
     file: { value: '2', unit: 'GB' },
     space: { value: '8', unit: 'GB' },
-    caption: 'iPhone Kestirmesi v16, Chrome eklentisi, masaüstü ve senkron geçmiş dahil.',
+    caption: '4 eşzamanlı ve saatte 60 işlem; iPhone Kestirmesi v16, Chrome eklentisi ve senkron geçmiş dahil.',
+  },
+  plus: {
+    duration: { value: '45', unit: 'dk' },
+    file: { value: '2', unit: 'GB' },
+    space: { value: '20', unit: 'GB' },
+    caption: '12 eşzamanlı ve saatte 200 işlem, 20 GB alan, Linkten+ rozeti, profil kartı ve iris ambiyansı (ücretsiz).',
   },
 };
 
@@ -1783,20 +1789,20 @@ let activeAuthQuotaTier = 'member';
 function setAuthQuotaTier(tier, { animate = true } = {}) {
   const deck = $('authQuotaDeck');
   if (!deck) return;
-  const next = tier === 'guest' ? 'guest' : 'member';
+  const next = tier === 'guest' || tier === 'plus' ? tier : 'member';
   const changed = next !== activeAuthQuotaTier;
   activeAuthQuotaTier = next;
   deck.dataset.tier = next;
   const spec = AUTH_QUOTA_TIERS[next];
-  const guestBtn = $('quotaTierGuest');
-  const memberBtn = $('quotaTierMember');
-  if (guestBtn) {
-    guestBtn.setAttribute('aria-selected', String(next === 'guest'));
-    guestBtn.tabIndex = next === 'guest' ? 0 : -1;
-  }
-  if (memberBtn) {
-    memberBtn.setAttribute('aria-selected', String(next === 'member'));
-    memberBtn.tabIndex = next === 'member' ? 0 : -1;
+  const buttons = {
+    guest: $('quotaTierGuest'),
+    member: $('quotaTierMember'),
+    plus: $('quotaTierPlus'),
+  };
+  for (const [key, btn] of Object.entries(buttons)) {
+    if (!btn) continue;
+    btn.setAttribute('aria-selected', String(next === key));
+    btn.tabIndex = next === key ? 0 : -1;
   }
   for (const key of ['duration', 'file', 'space']) {
     const valEl = deck.querySelector(`[data-nf-metric="${key}"]`);
@@ -1809,12 +1815,15 @@ function setAuthQuotaTier(tier, { animate = true } = {}) {
 
 $('quotaTierGuest')?.addEventListener('click', () => setAuthQuotaTier('guest', { animate: true }));
 $('quotaTierMember')?.addEventListener('click', () => setAuthQuotaTier('member', { animate: true }));
+$('quotaTierPlus')?.addEventListener('click', () => setAuthQuotaTier('plus', { animate: true }));
 $('authQuotaDeck')?.querySelector('.auth-tier-switch')?.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
   event.preventDefault();
-  const next = activeAuthQuotaTier === 'guest' ? 'member' : 'guest';
+  const order = ['guest', 'member', 'plus'];
+  const idx = order.indexOf(activeAuthQuotaTier);
+  const next = order[(idx + (event.key === 'ArrowRight' ? 1 : -1) + order.length) % order.length];
   setAuthQuotaTier(next, { animate: true });
-  $(next === 'guest' ? 'quotaTierGuest' : 'quotaTierMember')?.focus();
+  $(next === 'guest' ? 'quotaTierGuest' : next === 'plus' ? 'quotaTierPlus' : 'quotaTierMember')?.focus();
 });
 
 // Initialize NumberFlow reels on load without initial jump

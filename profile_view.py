@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from flask import has_request_context, request
 
 DEFAULT_ORIGIN = os.environ.get('PUBLIC_ORIGIN', 'https://linkten.app').rstrip('/')
-STYLE_VERSION = '110'
+STYLE_VERSION = '111'
 THEME_VERSION = '37'
 SVG_VERSION = '1'
 PUBLIC_JS_VERSION = '2'
