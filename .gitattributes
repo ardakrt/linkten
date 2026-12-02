@@ -1,0 +1,13 @@
+# Depo Linux sunucuya dağıtılıyor: metin dosyaları her platformda LF olarak
+# checkout edilsin. Aksi halde Windows'ta core.autocrlf=true ile alınan kopyada
+# *.sh ve systemd unit dosyaları CRLF olur; sunucuda "bad interpreter" hatası verir.
+* text=auto eol=lf
+
+# Gerçekten ikili olanlar (git auto algılasa da açıkça işaretliyoruz).
+*.gz binary
+*.shortcut binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.woff2 binary
