@@ -1417,6 +1417,7 @@ class BrowserSession:
         self.page = None
         self.console_errors: list[str] = []
         self.page_errors: list[str] = []
+        self.api_log: list[str] = []
 
     def __enter__(self) -> 'BrowserSession':
         from playwright.sync_api import sync_playwright
@@ -1438,9 +1439,11 @@ class BrowserSession:
                 cdp.send('Emulation.setEmulatedMedia', {
                     'features': [{'name': 'prefers-reduced-transparency', 'value': 'reduce'}],
                 })
-            self.page.on('console', lambda msg: self.console_errors.append(msg.text) if msg.type == 'error' else None)
+            self.page.on('console', lambda msg: self.console_errors.append(f'{msg.text} @ {(msg.location or {}).get("url", "")}') if msg.type == 'error' else None)
             self.page.on('pageerror', lambda err: self.page_errors.append(str(err)))
             self.page.on('requestfailed', lambda req: self.page_errors.append(f'requestfailed: {req.url} ({req.failure})'))
+            self.page.on('response', lambda res: self.page_errors.append(f'http {res.status}: {res.url}') if res.status >= 400 else None)
+            self.page.on('response', lambda res: self.api_log.append(f'{res.status} {res.request.method} {res.url}') if '/api/' in res.url else None)
             return self
         except Exception:
             self.__exit__(None, None, None)
@@ -1448,13 +1451,23 @@ class BrowserSession:
 
     def __exit__(self, exc_type=None, exc=None, tb=None):
         # Bir test patlarsa sessizce zaman asimina dusmesin: tarayicida olusan
-        # JS hatalari ve basarisiz istekler CI logunda gorunsun.
-        if exc_type is not None and (self.page_errors or self.console_errors):
+        # JS hatalari, basarisiz istekler ve API yanitlari CI logunda gorunsun.
+        if exc_type is not None:
             print(f'[e2e diagnostics] {exc_type.__name__}: {exc}', file=sys.stderr)
-            for msg in self.page_errors[-10:]:
+            print(f'[e2e diagnostics] url={self.page.url if self.page else "?"}', file=sys.stderr)
+            for msg in self.page_errors[-12:]:
                 print(f'  page: {msg}', file=sys.stderr)
-            for msg in self.console_errors[-10:]:
+            for msg in self.console_errors[-12:]:
                 print(f'  console: {msg}', file=sys.stderr)
+            for msg in self.api_log[-20:]:
+                print(f'  api: {msg}', file=sys.stderr)
+            try:
+                html = self.page.eval_on_selector('#qualityOptions', 'e => e.outerHTML')[:300]
+                text = self.page.inner_text('body')[:400].replace('\n', ' | ')
+                print(f'  dom: {html}', file=sys.stderr)
+                print(f'  body: {text}', file=sys.stderr)
+            except Exception:
+                pass
             sys.stderr.flush()
         for target in (self.context, self.browser):
             if target is not None:
