@@ -273,7 +273,10 @@ class ShortcutUpgradeTests(unittest.TestCase):
             poll = self.client.get(f'/indir/api/shortcut/jobs/{jid}', base_url=self.base, headers=self.sc_headers)
             elapsed = time.monotonic() - t0
 
-        self.assertLess(elapsed, 0.05)
+        # İki yerel HTTP turu; amaç inspect'ın bitmesini beklemediğini göstermek.
+        # 50 ms eşiği yüklü CI runner'larında oynaktı (Windows'ta 50.3 ms ölçüldü);
+        # gerçek bir bloklama saniyeler sürer, bu yüzden toleransı geniş tutuyoruz.
+        self.assertLess(elapsed, 1.0)
         self.assertEqual(poll.json['status'], 'ready')
         self.assertEqual(poll.json['menu_choices'], ['En yüksek kalite', 'En yüksek kalite - filigranlı', '1080p', '720p', '540p'])
         self.assertTrue(all('MB' not in c and 'boyut' not in c for c in poll.json['menu_choices']))
