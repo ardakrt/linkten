@@ -1440,12 +1440,22 @@ class BrowserSession:
                 })
             self.page.on('console', lambda msg: self.console_errors.append(msg.text) if msg.type == 'error' else None)
             self.page.on('pageerror', lambda err: self.page_errors.append(str(err)))
+            self.page.on('requestfailed', lambda req: self.page_errors.append(f'requestfailed: {req.url} ({req.failure})'))
             return self
         except Exception:
             self.__exit__(None, None, None)
             raise
 
-    def __exit__(self, *args):
+    def __exit__(self, exc_type=None, exc=None, tb=None):
+        # Bir test patlarsa sessizce zaman asimina dusmesin: tarayicida olusan
+        # JS hatalari ve basarisiz istekler CI logunda gorunsun.
+        if exc_type is not None and (self.page_errors or self.console_errors):
+            print(f'[e2e diagnostics] {exc_type.__name__}: {exc}', file=sys.stderr)
+            for msg in self.page_errors[-10:]:
+                print(f'  page: {msg}', file=sys.stderr)
+            for msg in self.console_errors[-10:]:
+                print(f'  console: {msg}', file=sys.stderr)
+            sys.stderr.flush()
         for target in (self.context, self.browser):
             if target is not None:
                 try:

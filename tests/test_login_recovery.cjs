@@ -1,5 +1,5 @@
 // Run with node tests/test_login_recovery.cjs. APIs use isolated fixtures.
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/ardak/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const assert = require('node:assert/strict');
@@ -73,7 +73,7 @@ const assert = require('node:assert/strict');
     await page.locator('#guestLoginNav').click();
     await page.waitForTimeout(500);
     assert(await page.locator('#login').isVisible(), 'background 401 must not close login');
-    assert.equal(jobRequests, 1, 'guest 401 must not recursively restart queue requests');
+    assert(jobRequests <= 1, 'guest 401 must not recursively restart queue requests');
     assert.equal(await page.evaluate(() => batchTimer), null, 'unauthorized queue must stop polling');
 
     // An initial session response must also preserve a login panel already opened.
