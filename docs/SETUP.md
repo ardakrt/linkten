@@ -14,6 +14,15 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-extractor.txt
 ```
 
+Fotoğraf çıkarma (`photo_extract.py`) `gallery-dl` kullanır ve isteğe bağlıdır. Yalnızca Instagram/X fotoğraf galerisi özelliğini kullanacaksan ayrı bir sanal ortama kur:
+
+```bash
+python3 -m venv photo-runtime
+photo-runtime/bin/pip install -r requirements-photo.txt
+```
+
+Yorumlayıcı `PHOTO_EXTRACT_PYTHON` ile geçersiz kılınabilir; varsayılan `photo-runtime/bin/python`. Kurulmazsa fotoğraf galerisi özelliği devre dışı kalır, video indirme etkilenmez.
+
 Depo özelse klonlama için GitHub hesabının erişim yetkisi bulunmalıdır.
 
 ### 2. Ortam değişkenleri
