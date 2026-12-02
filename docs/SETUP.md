@@ -1,12 +1,12 @@
-# Akış kurulumu
+# Linkten kurulumu
 
 Aşağıdaki komutlar Linux/macOS üzerinde yerel geliştirme içindir. Python **3.11+**, **FFmpeg** (`ffmpeg` ve `ffprobe`) ve **Deno** komutlarının kurulu olması gerekir. Windows'ta ortam değişkenlerini PowerShell sözdizimiyle ayarlamalısın; üretimde Gunicorn Linux üzerinde çalışır.
 
 ### 1. Kaynak kodu ve bağımlılıklar
 
 ```bash
-git clone https://github.com/ardakrt/akis.git
-cd akis
+gh repo clone ardakrt/linkten
+cd linkten
 
 python3 -m venv .venv
 source .venv/bin/activate
