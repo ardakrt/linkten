@@ -1,0 +1,24 @@
+[Unit]
+Description=Akış OCI Object Storage worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=akis-oci
+Group=videodl
+RuntimeDirectory=akis-oci-downloads
+RuntimeDirectoryMode=0750
+EnvironmentFile=/etc/akis-oci-downloads.env
+ExecStart=/usr/bin/python3 /opt/video-downloader/oci_downloads_service.py
+Restart=on-failure
+RestartSec=5
+TasksMax=24
+MemoryMax=192M
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

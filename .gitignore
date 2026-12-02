@@ -4,7 +4,6 @@ __pycache__/
 data/
 *.log
 .impeccable/
-deploy/
 .private/
 artifacts/
 ios-shortcut/publish-template.py
@@ -13,5 +12,9 @@ ios-shortcut/import-test/
 node_modules/
 electron/node_modules/
 electron/dist/
+
+# deploy/ altında biriken tek seferlik dağıtım paketleri (bkz. deploy/README.md).
+deploy/*.tar
+deploy/*.patch
 
 
