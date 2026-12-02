@@ -13,20 +13,25 @@ permissions:
 jobs:
   test-linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install Python dependencies
-        run: python -m pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-extractor.txt
+          python -m pip install playwright==1.62.1
+      - name: Install Playwright Chromium
+        run: python -m playwright install --with-deps chromium
       - name: Run Python tests on Linux
         run: python -m unittest discover -s tests -v
 
   test:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,7 +41,12 @@ jobs:
         with:
           node-version: '22'
       - name: Install Python dependencies
-        run: python -m pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-extractor.txt
+          python -m pip install playwright==1.62.1
+      - name: Install Playwright Chromium
+        run: python -m playwright install chromium
       - name: Run Python tests
         run: python -m unittest discover -s tests -v
       - name: Run JavaScript and Chrome tests
