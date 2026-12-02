@@ -1,7 +1,7 @@
 <p align="center"><strong>Türkçe</strong> · <a href="README.en.md" lang="en">English</a></p>
 
 <p align="center">
-  <a href="docs/images/linkten-desktop.jpg"><img src="docs/images/linkten-cover.jpg" alt="Linkten’in masaüstü ana ekranı ve telefonda açık desteklenen platformlar listesi" width="100%"></a>
+  <a href="docs/images/linkten-desktop.jpg"><img src="docs/images/linkten-cover.jpg" alt="Linkten’in masaüstü ana ekranı ve Dynamic Island’lı iPhone’da açık desteklenen platformlar listesi" width="100%"></a>
 </p>
 
 # Linkten

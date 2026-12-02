@@ -1,7 +1,7 @@
 <p align="center"><a href="README.md" lang="tr">Türkçe</a> · <strong>English</strong></p>
 
 <p align="center">
-  <a href="docs/images/linkten-desktop.jpg"><img src="docs/images/linkten-cover.jpg" alt="Linkten on desktop and on a phone with the supported platforms list open" width="100%"></a>
+  <a href="docs/images/linkten-desktop.jpg"><img src="docs/images/linkten-cover.jpg" alt="Linkten on desktop and on an iPhone with Dynamic Island and the supported platforms list open" width="100%"></a>
 </p>
 
 # Linkten
