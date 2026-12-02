@@ -1,142 +1,66 @@
 <p align="center"><strong>Türkçe</strong> · <a href="README.en.md" lang="en">English</a></p>
 
 <p align="center">
-  <img src="docs/images/cover.png" alt="Akış — siyah-beyaz web panelinin masaüstü ve mobil görünümü" width="100%">
+  <a href="docs/images/linkten-desktop.jpg"><img src="docs/images/linkten-cover.jpg" alt="Linkten’in masaüstü ana ekranı ve telefonda açık desteklenen platformlar listesi" width="100%"></a>
 </p>
 
-<div align="center">
-  <h1>Akış</h1>
-  <p><strong>Bağlantıdan dosyaya, tek bir panel.</strong></p>
-  <p>Kendi sunucunda barındırabileceğin, video ve ses indirmeyi bir araya getiren kişisel medya aracı.</p>
-  <p><code>YouTube</code> &nbsp; <code>X</code> &nbsp; <code>TikTok</code> &nbsp; <code>Instagram</code></p>
-  <p>
-    <a href="#deneyim">Ekran görüntüleri</a> ·
-    <a href="#üç-adımda">Kullanım</a> ·
-    <a href="docs/SETUP.md">Kurulum</a> ·
-    <a href="#her-ekranda-akış">İstemciler</a>
-  </p>
-</div>
+# Linkten
 
----
+Bağlantıları **video, ses, fotoğraf veya çalma listesi** olarak hazırlayan ve kendi sunucunda çalıştırabileceğin bir medya indirme uygulaması. İçeriği bağlantıyla açabilir veya şarkıyı adıyla arayabilirsin.
 
-## Üç adımda
+[Linkten’i aç](https://linkten.app/) · [Kendi sunucunda kur](docs/SETUP.md) · [Masaüstü sürümleri](https://github.com/ardakrt/linkten/releases)
 
-1. **Linki bırak.** Bağlantıyı yapıştır; platform, video bilgileri ve mevcut kaliteler otomatik bulunsun.
-2. **Kaliteyi seç.** İstediğin çözünürlüğe veya ses kalitesine dokun; dosyan hazırlanmaya başlasın.
-3. **Videonu al.** Hazır olduğunda **Dosyayı indir** düğmesine bas. İndirme sen başlatmadan başlamaz.
+## Bağlantıdan dosyaya
 
-Bir dosya hazırlanırken başka bir bağlantı ekleyebilirsin. Diğer işler, ana ekranı doldurmayan indirme listesinde kalır.
+1. **Bağlantıyı yapıştır** ve **Seçenekleri gör** düğmesine bas. Şarkı aramak için **Şarkı bul** sekmesini kullan.
+2. **Biçimi ve kaliteyi seç.** Kaynağa göre MP4, ses, fotoğraf galerisi veya liste seçenekleri açılır. Uygun içeriklerde kırpma ve altyazı da seçilebilir.
+3. **Dosyayı indir.** Hazırlama durumunu kuyruktan izle. Önceki kayıtlarını geçmişten bulabilir veya yeniden hazırlayabilirsin.
 
-## Deneyim
+YouTube, YouTube Music, Spotify, X, TikTok ve Instagram desteklenen kaynaklardan bazılarıdır. Tam listeyi ve güncel seçenekleri uygulamada görebilirsin. Bulunabilen biçim ve kaliteler kaynağa, içeriğe ve sunucunun platforma erişimine bağlıdır.
 
-### Aynı sadelik, iki görünüm
+## Telefonda kullanım
 
-Siyah-beyaz cam yüzeyler, açık ve koyu tema, okunabilir kalite seçenekleri. Sistem görünümü ve azaltılmış hareket tercihleri de desteklenir.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/quality-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/quality-light.png">
-  <img src="docs/images/quality-dark.png" alt="Akış kalite seçimi: MP4 ve MP3 türleri, çözünürlükler ve tahmini dosya boyutları" width="100%">
-</picture>
-
-<p align="center"><sub><a href="docs/images/quality-dark.png">Koyu görünüm</a> · <a href="docs/images/quality-light.png">Açık görünüm</a></sub></p>
-
-### Telefonda da, sana göre
-
-Mobil yerleşim ve ayrı bir ayarlar alanı. Dosya türünü, favori kaliteni, görünümü ve hesabını aynı yerden yönet.
-
-<p align="center">
-  <a href="docs/images/settings-dark.png"><img src="docs/images/settings-dark.png" alt="Akış ayarları: indirme tercihleri ve görünüm seçenekleri" width="68%"></a>
-  &nbsp;
-  <a href="docs/images/mobile-dark.png"><img src="docs/images/mobile-dark.png" alt="Akış mobil görünümü: hazırlanan dosya ve indirme düğmesi" width="27%"></a>
+<p>
+  <a href="docs/images/linkten-mobile.jpg"><img src="docs/images/linkten-mobile.jpg" alt="Linkten mobil ana ekranı ve iki sütunlu platform listesi" width="260"></a>
+  <a href="docs/images/linkten-settings.jpg"><img src="docs/images/linkten-settings.jpg" alt="Mobil ayarlar ekranında bölüm seçici ve favori indirme kalitesi" width="260"></a>
 </p>
 
-<sub>Ekran görüntüleri mevcut uygulamadan, örnek hesap ve medya verileriyle alınmıştır. Gerçek kullanıcı verisi içermez; platformlardan canlı indirme başarısını göstermez.</sub>
+Telefonda bağlantı formu, şarkı arama, kuyruk, profil, ayarlar ve geçmiş dokunmaya uygun bir yerleşim kullanır. Favori biçim ve kalite, tema ve hesap tercihlerini ayarlardan yönetebilirsin.
 
-## İçeride neler var?
+<sub>Ana ekran görüntüleri canlı siteden, ayarlar görüntüsü örnek hesapla alındı.</sub>
 
-- **Video ve ses.** Kaynağın sunduğu video kaliteleri, MP4 çıktı ve 128 / 192 / 320 kbps MP3 seçenekleri.
-- **Görünür hazırlama süreci.** İlerleme, mevcut olduğunda hız ve kalan süre, işlem iptali ve yeniden deneme.
-- **İndirmeden önce önizleme.** Hazırlanan dosyayı, tarayıcının desteklediği biçimlerde oynatma.
-- **Geçmiş ve tercihler.** Hesaba özel kayıtlar, filtreleme, yeniden hazırlama, favori kalite ve özel dosya adı.
-- **Kişisel erişim.** E-posta/şifre girişi, yönetici onayı, profil düzenleme ve açık oturumları kapatma.
-- **Mobil ve PWA.** Telefon yerleşimi, ana ekrana ekleme ve iOS paylaşım akışı.
+## İstemciler
 
-## Her ekranda Akış
-
-**[Web paneli](static/)** — HTML, CSS ve JavaScript ile hazırlanan ana arayüz. Ek bir istemci yüklemeden tarayıcıdan erişim.
-
-**[Masaüstü](electron/README.md)** — Windows/Linux için Electron istemcisi. Yerel klasöre kaydetme, pano izleme ve sistem tepsisi özellikleri.
-
-**[Tarayıcı eklentisi](eklenti/)** — Chromium tabanlı tarayıcılarda açık sekmenin bağlantısını Akış'a gönderme.
-
-**[iOS Kestirmesi](ios-shortcut/KURULUM.md)** — iPhone paylaşım menüsünden kalite seçip indir; sunucunun hazırladığı uyumlu MP4, telefonda tekrar kodlanmadan Fotoğraflar'a gönderilir.
-
-İstemciler çalışan bir Akış sunucusuna ve yetkili bir hesaba bağlanır.
+- **Web ve PWA.** Tarayıcıdan kullan veya Linkten’i ana ekranına ekle. [Web uygulaması](https://linkten.app/)
+- **Tarayıcı eklentisi.** Açık sekmedeki bağlantıyı Linkten’e gönder. [Chromium eklentisi](eklenti/)
+- **iPhone kestirmesi.** iOS paylaşım menüsünden bağlantıyı gönder ve indirme seçeneklerini aç. [Kurulum](ios-shortcut/KURULUM.md)
+- **Masaüstü.** Electron istemcisiyle sistem tepsisinden ve panodan bağlantı gönder, dosyayı yerel klasöre kaydet. [Masaüstü istemcisi](electron/README.md)
 
 ## Kendi sunucunda çalıştır
 
-**Python 3.11+ · Flask · SQLite · yt-dlp · FFmpeg · Deno**
+Linkten’in web uygulaması **Flask ve SQLite** kullanır. Medya bilgisi ve dosya hazırlama **yt-dlp ve FFmpeg** ile sunucuda çalışır. Kurulum için Python 3.11+, FFmpeg ve Deno gerekir.
+
+GitHub erişimin varsa kaynak kodunu klonla ve bağımlılıkları kur.
 
 ```bash
-git clone https://github.com/ardakrt/akis.git
-cd akis
+gh repo clone ardakrt/linkten
+cd linkten
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt -r requirements-extractor.txt
 ```
 
-Başlatmadan önce oturum anahtarını ve medya araçlarının yollarını ayarlamak gerekir. **[Tam kurulum rehberi →](docs/SETUP.md)** ortam değişkenlerini, ilk hesabın onayını ve HTTPS/Gunicorn dağıtımını içerir.
-
-> **Platform erişimi:** YouTube ve diğer platformların IP, oturum veya bot kontrolleri indirmeyi engelleyebilir. İçerik alma ve dosya hazırlama sunucuda çalışır; yalnızca tarayıcıda çalışan bir indirme motoru değildir. Her bağlantı için indirme garantisi verilmez.
+Ardından ortam değişkenlerini ayarla ve paneli yerelde başlat. Rehberde HTTPS, ilk hesap, fotoğraf çıkarma ve üretim dağıtımı da yer alır. [Kurulum rehberi](docs/SETUP.md)
 
 ## Geliştirme
 
-<details>
-<summary><strong>Proje yapısı ve testler</strong></summary>
-
-```text
-app.py                 HTTP API ve hazırlama akışı
-accounts.py            Üyelikler, oturumlar ve erişim yönetimi
-extractor_worker.py    Medya bilgisi çıkarma işçisi
-job_state.py           Kalıcı işlem kayıtları ve kuyruk
-media.py               Format, kalite ve çıktı seçenekleri
-network_guard.py       Dış bağlantı doğrulamaları
-static/                Web paneli ve PWA dosyaları
-electron/              Masaüstü istemcisi
-eklenti/               Tarayıcı eklentisi
-ios-shortcut/          iPhone kestirmesi
-tests/                 Birim ve tarayıcı senaryo testleri
-docs/                  Kurulum rehberi ve ürün görselleri
-```
+- [Web arayüzü ve PWA](static/)
+- [Python ve tarayıcı testleri](tests/)
+- [Dağıtım ve servis tanımları](deploy/)
+- [Operasyon rehberi](ops/README.md)
 
 ```bash
-# Python testleri
 python -m unittest discover -s tests -v
-
-# Playwright ve Chrome gerektiren tarayıcı senaryosu
-node tests/test_preparation_browser.cjs
 ```
 
-Tarayıcı testlerindeki `PLAYWRIGHT_MODULE`, Playwright modülünün kurulu olduğu konuma göre ayarlanabilir. Sahte API yanıtlarıyla çalışan arayüz testleri, gerçek platform indirmesini doğrulamaz.
-
-README görsellerini güncellemek için Playwright ve Chrome kurulu ortamda `node docs/capture-readme.cjs` komutunu kullan. Çekim yalnızca yerel uygulama dosyalarını ve örnek API yanıtlarını kullanır.
-
-</details>
-
-<details>
-<summary><strong>Veri, saklama ve çalışma sınırları</strong></summary>
-
-- Dosya başına üst sınır **2 GB**, video süresi en fazla **30 dakika**dır.
-- Hazırlanmış dosyalar geçicidir; sunucudaki temizleme süresi **1 saat**tir.
-- Üyelikler ve geçmiş SQLite içinde tutulur. Veri dizinini yedekleme planına dahil et.
-- Oturum sırları, çerezler, özel anahtarlar ve çalışma zamanı dosyaları depoya eklenmemelidir.
-
-</details>
-
----
-
-<p align="center">
-  <img src="static/akis.svg" alt="" width="28" height="28"><br>
-  <sub><strong>Akış</strong> · Linki bırak. Videonu al.<br>Kendi içeriklerin veya indirme iznin olan içerikler için.</sub>
-</p>
+Linkten’i kendi içeriklerin veya indirme iznin olan içerikler için kullan.
