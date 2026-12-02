@@ -87,26 +87,28 @@ test('ensureYtDlpBinary verifies SHA256 digest before installing binary', async 
     const fakePayload = Buffer.alloc(150 * 1024, 0x41);
     const validSha = crypto.createHash('sha256').update(fakePayload).digest('hex');
 
-    // Reject tampered digest
-    await assert.rejects(
-      () =>
-        fallback.ensureYtDlpBinary({
-          userDataDir: tmpDir,
-          fetchImpl: async (url) => ({
-            ok: true,
-            status: 200,
-            text: async () => `${'0'.repeat(64)}  ${asset}\n`,
-            arrayBuffer: async () => fakePayload
-          })
-        }),
-      /SHA-256/
-    );
-
-    // Accept valid digest cleanly without touching host PATH
+    // PATH'i izole et: CI, yt-dlp'yi Python ortamina kurdugu icin PATH'te
+    // bulunabilir ve indirme/dogrulama yolunu tamamen atlatirdi.
     const emptyBinDir = fs.mkdtempSync(path.join(os.tmpdir(), 'akis-electron-valid-'));
     const origPath = process.env.PATH;
     process.env.PATH = emptyBinDir;
     try {
+      // Reject tampered digest
+      await assert.rejects(
+        () =>
+          fallback.ensureYtDlpBinary({
+            userDataDir: tmpDir,
+            fetchImpl: async (url) => ({
+              ok: true,
+              status: 200,
+              text: async () => `${'0'.repeat(64)}  ${asset}\n`,
+              arrayBuffer: async () => fakePayload
+            })
+          }),
+        /SHA-256/
+      );
+
+      // Accept valid digest cleanly without touching host PATH
       const binPath = await fallback.ensureYtDlpBinary({
         userDataDir: emptyBinDir,
         fetchImpl: async (url) => ({

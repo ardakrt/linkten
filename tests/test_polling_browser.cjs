@@ -1,5 +1,5 @@
 /* Account-scoped request sharing, adaptive cadence and immediate foreground refresh. */
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'C:/Users/ardak/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const path=require('node:path'),assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});

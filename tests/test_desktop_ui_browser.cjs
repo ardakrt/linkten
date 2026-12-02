@@ -1,6 +1,5 @@
 const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    'C:/Users/ardak/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'
+  process.env.PLAYWRIGHT_MODULE || 'playwright'
 );
 const path = require('node:path');
 const assert = require('node:assert/strict');

@@ -1,5 +1,5 @@
 /* Browser interaction checks with fixture APIs; live media tested separately. */
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'C:/Users/ardak/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const path=require('node:path'),assert=require('node:assert/strict');
 (async()=>{
  const server=require('node:http').createServer((req,res)=>{res.writeHead(200,{'Content-Type':'video/mp4','Content-Disposition':'attachment; filename=fixture.mp4'});res.end('fixture-download');});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

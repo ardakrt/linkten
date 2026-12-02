@@ -9,8 +9,7 @@ const Module = require('node:module');
 const { execFileSync } = require('node:child_process');
 
 const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    'C:/Users/ardak/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'
+  process.env.PLAYWRIGHT_MODULE || 'playwright'
 );
 
 const ROOT = path.resolve(__dirname, '..');
