@@ -4,8 +4,8 @@ import time
 import unittest
 from pathlib import Path
 
-from accounts import Accounts
-from member_data import delete_account, export_member
+from linkten.accounts import Accounts
+from linkten.member_data import delete_account, export_member
 
 
 class AccountDataTests(unittest.TestCase):

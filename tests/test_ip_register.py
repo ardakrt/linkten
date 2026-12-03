@@ -1,6 +1,6 @@
 import unittest, tempfile
 from pathlib import Path
-from accounts import Accounts
+from linkten.accounts import Accounts
 
 class IpRegisterTests(unittest.TestCase):
     def setUp(self):

@@ -12,9 +12,9 @@ import zipfile
 os.environ.setdefault('SESSION_SECRET', 'test-spotify-secret-key-32bytes!')
 os.environ.setdefault('AKIS_SKIP_WORKERS', '1')
 
-import app as main_app
-import spotify_media
-from url_rules import video_key
+import linkten.app as main_app
+import linkten.spotify_media as spotify_media
+from linkten.url_rules import video_key
 
 
 SAMPLE_TRACK_ENTITY = {

@@ -1,5 +1,5 @@
 import unittest
-from media import shortcut_quality_labels
+from linkten.media import shortcut_quality_labels
 
 
 class ShortcutLabelTests(unittest.TestCase):

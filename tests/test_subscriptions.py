@@ -11,10 +11,10 @@ from unittest import mock
 os.environ.setdefault('SESSION_SECRET', 'test-secret-subscriptions-0123456789')
 os.environ['AKIS_SKIP_WORKERS'] = '1'
 
-import accounts as accounts_mod
-import app as video_app
-import member_data
-import subscriptions
+import linkten.accounts as accounts_mod
+import linkten.app as video_app
+import linkten.member_data as member_data
+import linkten.subscriptions as subscriptions
 
 
 class SubscriptionSystemTests(unittest.TestCase):
@@ -241,7 +241,7 @@ class SubscriptionSystemTests(unittest.TestCase):
         self.assertIn('abonelik durum e-postalarının', privacy)
 
     def test_minimal_editorial_email_templates(self):
-        import mailer
+        import linkten.mailer as mailer
         sub_html = mailer.subscription_email_template('activated', display_name='Arda <Test>', period_end=1800000000)
         self.assertIn('email-logo.png?v=2', sub_html)
         self.assertIn('Arda &lt;Test&gt;', sub_html)

@@ -2,7 +2,7 @@
 import os
 import re
 from urllib.parse import quote
-from ios_media import efg_duration
+from .ios_media import efg_duration
 AUDIO_RATES=(128,192,320)
 AUDIO_FORMATS=('mp3','m4a','opus','flac')
 AUDIO_QUALITIES=(128,192,320,'lossless')

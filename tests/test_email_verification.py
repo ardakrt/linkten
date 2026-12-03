@@ -1,7 +1,7 @@
 import unittest, tempfile, time
 from pathlib import Path
 from unittest.mock import patch
-from accounts import Accounts
+from linkten.accounts import Accounts
 
 class EmailVerificationTests(unittest.TestCase):
     def setUp(self):

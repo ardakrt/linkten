@@ -13,10 +13,10 @@ os.environ.setdefault('DATA_DIR', _sandbox.name)
 os.environ.setdefault('NGINX_ACCEL', '0')
 os.environ.setdefault('AKIS_SKIP_WORKERS', '1')
 
-import app
-from instagram_photos import photo_entries, render_photo_video
-from photo_extract import image_metadata
-from shortcut_details import resolve_shortcut_choice, shortcut_menu_options
+import linkten.app as app
+from linkten.instagram_photos import photo_entries, render_photo_video
+from linkten.photo_extract import image_metadata
+from linkten.shortcut_details import resolve_shortcut_choice, shortcut_menu_options
 
 
 class PhotoMusicVideoTests(unittest.TestCase):

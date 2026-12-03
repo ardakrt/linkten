@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ['SESSION_SECRET'] = 'test-secret-key-32-bytes-minimum!'
-import app as main_app
+import linkten.app as main_app
 
 class AuthEndpointsTests(unittest.TestCase):
     def setUp(self):
@@ -16,7 +16,7 @@ class AuthEndpointsTests(unittest.TestCase):
 
     def test_send_code_and_register_and_reset(self):
         # 1. Send register code
-        with patch('app.send_verification_email', return_value=(True, 'SENT')) as mock_mail:
+        with patch('linkten.app.send_verification_email', return_value=(True, 'SENT')) as mock_mail:
             res = self.client.post('/indir/api/auth/send-code', json=dict(email=self.email, purpose='register'))
             self.assertEqual(res.status_code, 200)
             self.assertTrue(res.json.get('ok'))
@@ -44,7 +44,7 @@ class AuthEndpointsTests(unittest.TestCase):
             self.assertIn('video_auth=', res.headers.get('Set-Cookie', ''))
 
         # 6. Send reset password code
-        with patch('app.send_verification_email', return_value=(True, 'SENT')) as mock_mail:
+        with patch('linkten.app.send_verification_email', return_value=(True, 'SENT')) as mock_mail:
             res = self.client.post('/indir/api/auth/send-code', json=dict(email=self.email, purpose='reset'))
             self.assertEqual(res.status_code, 200)
             self.assertTrue(res.json.get('ok'))

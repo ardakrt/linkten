@@ -5,7 +5,7 @@ import shutil
 
 from flask import jsonify, request
 
-from media import extension
+from .media import extension
 
 ACTIVE = ('queued', 'inspecting', 'downloading', 'cancelling')
 MAX_BYTES = 2 * 1024 ** 3

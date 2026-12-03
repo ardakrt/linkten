@@ -9,8 +9,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from download_errors import classify_download_error
-from progress_info import update_progress
+from .download_errors import classify_download_error
+from .progress_info import update_progress
 
 BAD_WARP_PREFIXES = ('2a09:bac1:',)
 

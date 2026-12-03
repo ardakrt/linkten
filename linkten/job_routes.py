@@ -17,11 +17,11 @@ import zipfile
 
 from flask import Blueprint, Response, g, jsonify, redirect, request, send_file, session, stream_with_context
 
-from download_settings import settings as download_settings
-from media import AUDIO_QUALITIES, AUDIO_RATES, download_details, extension
-import profile_view
-from shortcut_details import alternatives, resolve_quality
-from spotify_media import parse_spotify_url
+from .download_settings import settings as download_settings
+from .media import AUDIO_QUALITIES, AUDIO_RATES, download_details, extension
+from . import profile_view
+from .shortcut_details import alternatives, resolve_quality
+from .spotify_media import parse_spotify_url
 
 
 def send_media_file(ctx, accel_path, target_path, mimetype, inline, download_name, *,

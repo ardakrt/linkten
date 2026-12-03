@@ -11,11 +11,11 @@ import unittest
 from urllib.parse import urlsplit
 from unittest.mock import patch, MagicMock
 
-from accounts import Accounts
-from media import estimate_sizes, output_options
-from traffic_meter import consume
-from job_state import JobState, JobQueue
-from progress_info import update_progress
+from linkten.accounts import Accounts
+from linkten.media import estimate_sizes, output_options
+from linkten.traffic_meter import consume
+from linkten.job_state import JobState, JobQueue
+from linkten.progress_info import update_progress
 
 
 class MediaTests(unittest.TestCase):
@@ -45,7 +45,7 @@ class FeatureTests(unittest.TestCase):
     def setUpClass(cls):
         os.environ.setdefault('SESSION_SECRET','test-only')
         os.environ.setdefault('DATA_DIR',tempfile.mkdtemp())
-        cls.module=importlib.import_module('app')
+        cls.module=importlib.import_module('linkten.app')
 
     def setUp(self):
         self.folder=tempfile.TemporaryDirectory()

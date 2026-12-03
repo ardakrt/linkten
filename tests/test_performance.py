@@ -8,10 +8,10 @@ import time
 import unittest
 from unittest.mock import patch
 
-from job_state import JobQueue, JobState
-from media import extension, output_options, transfer_profile
-from reuse import reuse_images, reuse_metadata, reuse_output
-from accounts import Accounts
+from linkten.job_state import JobQueue, JobState
+from linkten.media import extension, output_options, transfer_profile
+from linkten.reuse import reuse_images, reuse_metadata, reuse_output
+from linkten.accounts import Accounts
 
 
 class PerformanceTests(unittest.TestCase):
@@ -86,7 +86,7 @@ class PerformanceTests(unittest.TestCase):
 
     def test_unchanged_snapshot_does_not_write_again(self):
         # Exercise the persistent connection used by the Linux service.
-        with patch('job_state.os.name','posix'):
+        with patch('linkten.job_state.os.name','posix'):
             self.state.save(self.source)
             with self.state.db() as db:before=db.total_changes
             self.state.save(self.source)

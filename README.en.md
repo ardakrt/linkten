@@ -54,6 +54,7 @@ Set the environment variables before starting the local app. The guide also cove
 ## Development
 
 - [Web interface and PWA](static/)
+- [Python application package](linkten/) — application modules live in one folder; `app.py`, `manage.py`, and worker files at the root are thin launchers
 - [Python and browser tests](tests/)
 - [Deployment and service files](deploy/)
 - [Operations guide](ops/README.en.md)

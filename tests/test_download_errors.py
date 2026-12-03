@@ -1,5 +1,5 @@
 import unittest
-from download_errors import classify_download_error,TransientError
+from linkten.download_errors import classify_download_error,TransientError
 
 class DownloadErrorTests(unittest.TestCase):
     def test_provider_reasons_and_retry_policy(self):

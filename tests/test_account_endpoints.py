@@ -5,7 +5,7 @@ import secrets
 import unittest
 
 os.environ.setdefault('SESSION_SECRET', 'test-secret-key-32-bytes-minimum!')
-import app as main_app
+import linkten.app as main_app
 
 
 class AccountEndpointTests(unittest.TestCase):
@@ -152,7 +152,7 @@ class AccountEndpointTests(unittest.TestCase):
         import io
         import struct
         import zlib
-        import avatar_media
+        import linkten.avatar_media as avatar_media
 
         # Build a tiny valid 4x4 PNG without requiring external fixtures.
         def make_png():

@@ -1,5 +1,5 @@
 import unittest
-from download_settings import settings
+from linkten.download_settings import settings
 
 
 class DownloadSettingsTests(unittest.TestCase):

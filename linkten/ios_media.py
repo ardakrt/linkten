@@ -268,7 +268,7 @@ def _record_stream_duration(streams, probed_out):
             continue
 
 
-WATERMARK_PNG = Path(__file__).resolve().parent / 'static' / 'watermark-linkten.png'
+WATERMARK_PNG = Path(__file__).resolve().parent.parent / 'static' / 'watermark-linkten.png'
 
 
 def prepare_photos(file, tools, run, platform=None, probed_out=None, watermark=False, watermark_path=None):

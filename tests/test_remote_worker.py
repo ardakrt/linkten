@@ -11,10 +11,10 @@ import unittest
 os.environ.setdefault('SESSION_SECRET', 'test-secret-remote-worker-0123456789')
 os.environ['AKIS_SKIP_WORKERS'] = '1'
 
-import accounts as accounts_mod
-import app as video_app
-from remote_client import RemoteWorkerClient
-import remote_worker
+import linkten.accounts as accounts_mod
+import linkten.app as video_app
+from linkten.remote_client import RemoteWorkerClient
+import linkten.remote_worker as remote_worker
 
 
 class _MockOciServer:
@@ -269,7 +269,7 @@ class RemoteWorkerIntegrationTests(unittest.TestCase):
             job.update(status='ready', title='Local Fallback OK')
 
         # Trigger fallback path by confirming process() calls local _process_inspect
-        import media_pipeline
+        import linkten.media_pipeline as media_pipeline
         self.assertTrue(video_app.REMOTE_WORKER_FALLBACK)
         # Verify RemoteWorkerClient raises RemoteWorkerUnavailable on dead port
         with self.assertRaises(video_app.RemoteWorkerUnavailable):

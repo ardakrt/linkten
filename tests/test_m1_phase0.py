@@ -12,9 +12,9 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from accounts import Accounts
-from job_state import JobQueue, JobState
-from remote_client import RemoteWorkerClient
+from linkten.accounts import Accounts
+from linkten.job_state import JobQueue, JobState
+from linkten.remote_client import RemoteWorkerClient
 
 
 def _assert_lock_unlocked_from_other_thread(test_case, lock):
@@ -39,7 +39,7 @@ class _BaseM1TestCase(unittest.TestCase):
         os.environ.setdefault('SESSION_SECRET', 'test-only-m1')
         os.environ.setdefault('DATA_DIR', tempfile.mkdtemp())
         with patch('threading.Thread.start'):
-            cls.app = importlib.import_module('app')
+            cls.app = importlib.import_module('linkten.app')
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -465,7 +465,7 @@ class WarpLockAndExtractorSafetyTests(_BaseM1TestCase):
              patch.object(self.app, 'extractor_worker', worker_proc), \
              patch.object(self.app.os, 'killpg', side_effect=fake_killpg, create=True), \
              patch.object(self.app.signal, 'SIGKILL', 9, create=True), \
-             patch('process_runner.select.select', side_effect=fake_select), \
+             patch('linkten.process_runner.select.select', side_effect=fake_select), \
              patch.object(self.app, 'warm_extractor'):
             def stopper():
                 entered_lock.wait(timeout=2.0)
@@ -553,7 +553,7 @@ class WarpLockAndExtractorSafetyTests(_BaseM1TestCase):
              patch.object(self.app, 'extractor_worker', worker_proc), \
              patch.object(self.app.os, 'killpg', side_effect=fake_killpg, create=True), \
              patch.object(self.app.signal, 'SIGKILL', 9, create=True), \
-             patch('process_runner.select.select', side_effect=lambda r, w, x, t=None: (r, [], [])), \
+             patch('linkten.process_runner.select.select', side_effect=lambda r, w, x, t=None: (r, [], [])), \
              patch.object(self.app, 'warm_extractor'):
             def stopper():
                 self.assertTrue(releasing_outer.wait(timeout=2.0))
@@ -607,7 +607,7 @@ class WarpLockAndExtractorSafetyTests(_BaseM1TestCase):
              patch.object(self.app, '_start_extractor_proc', return_value=fresh_worker), \
              patch.object(self.app.os, 'killpg', side_effect=lambda pid, sig: killed.append(pid), create=True), \
              patch.object(self.app.signal, 'SIGKILL', 9, create=True), \
-             patch('process_runner.select.select', side_effect=lambda r, w, x, t=None: (r, [], [])):
+             patch('linkten.process_runner.select.select', side_effect=lambda r, w, x, t=None: (r, [], [])):
             old_worker._akis_gen = 0
             self.app._exec_managed_process([self.app.YTDLP, '--', 'https://example.com'], jdir, 10, jid)
             self.assertEqual(killed, [77779])
@@ -731,7 +731,7 @@ class SecretScrubRegressionTests(unittest.TestCase):
             self.assertIsNone(re.search(r'\bre_[A-Za-z0-9_]{10,}', text))
             self.assertIn('SMTP_PASSWORD:?', text)
             self.assertIn('https://linkten.app/api/session', text)
-        mailer_text = (root / 'mailer.py').read_text(encoding='utf-8')
+        mailer_text = (root / 'linkten' / 'mailer.py').read_text(encoding='utf-8')
         self.assertIn("os.environ.get('SMTP_PASSWORD'", mailer_text)
 
 

@@ -13,7 +13,7 @@ sandbox = tempfile.TemporaryDirectory()
 os.environ.update(SESSION_SECRET='test-only', PANEL_PASSWORD_SHA256='test-only',
                   DATA_DIR=sandbox.name, NGINX_ACCEL='0', YOUTUBE_COOKIES_FILE=sandbox.name+'/cookies.txt')
 sys.path.insert(0, str(Path.cwd()))
-app = importlib.import_module('app')
+app = importlib.import_module('linkten.app')
 
 class PipelineTests(unittest.TestCase):
     def test_x_album_targets_one_video_and_keeps_cache_entries_separate(self):
@@ -54,7 +54,7 @@ class PipelineTests(unittest.TestCase):
         self.addCleanup(lambda:app.accounts.manage(self.owner,'delete'))
 
     def test_worker_retries_transient_errors_but_not_private_posts(self):
-        from download_errors import make_error
+        from linkten.download_errors import make_error
         class StopWorker(BaseException):pass
         for code,succeeds,count in [('network',True,3),('rate_limit',False,3),('private',False,1)]:
             key='9'*32

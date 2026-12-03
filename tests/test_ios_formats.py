@@ -1,6 +1,6 @@
 import copy
 import unittest
-from ios_media import native_format
+from linkten.ios_media import native_format
 
 
 class NativeFormatTests(unittest.TestCase):

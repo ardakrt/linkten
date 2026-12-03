@@ -11,10 +11,10 @@ mimetypes.add_type('application/manifest+json', '.webmanifest')
 
 from flask import Response, g, jsonify, redirect, request, send_file, session
 
-import avatar_media
-import profile_view
-from auth_routes import session_payload
-from job_routes import mark_history_available
+from . import avatar_media
+from . import profile_view
+from .auth_routes import session_payload
+from .job_routes import mark_history_available
 
 
 def initial_home(ctx, user):

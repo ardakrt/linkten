@@ -7,11 +7,11 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from download_settings import settings as download_settings
-import ephemeral_cookies as _ephemeral_mod
-from instagram_photos import download_photo_music, photo_entries, render_photo_video
-from ios_media import instant_qualities, native_format, native_format_for_height
-from media import (
+from .download_settings import settings as download_settings
+from . import ephemeral_cookies as _ephemeral_mod
+from .instagram_photos import download_photo_music, photo_entries, render_photo_video
+from .ios_media import instant_qualities, native_format, native_format_for_height
+from .media import (
     AUDIO_QUALITIES,
     AUDIO_RATES,
     download_details,
@@ -23,10 +23,10 @@ from media import (
     summarize_video_formats,
     tiktok_video_format,
 )
-from shortcut_details import best_source_size
-import shortcut_pipeline as _shortcut_pipe
-import spotify_media
-from url_rules import is_youtube_playlist_url
+from .shortcut_details import best_source_size
+from . import shortcut_pipeline as _shortcut_pipe
+from . import spotify_media
+from .url_rules import is_youtube_playlist_url
 
 
 def register_media_pipeline(ctx):

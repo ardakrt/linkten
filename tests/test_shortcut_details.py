@@ -2,7 +2,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 from tests.test_shortcuts import ShortcutTests
-from shortcut_details import alternatives, best_source_size, quality_options, resolve_quality, stage_details
+from linkten.shortcut_details import alternatives, best_source_size, quality_options, resolve_quality, stage_details
 
 
 class ShortcutDetailsTests(ShortcutTests):

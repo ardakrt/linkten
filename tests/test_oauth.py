@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from accounts import Accounts
-from job_state import JobState, JobQueue
+from linkten.accounts import Accounts
+from linkten.job_state import JobState, JobQueue
 
 
 class OAuthTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class GoogleEndpointTests(unittest.TestCase):
         os.environ.setdefault('SESSION_SECRET', 'test-only')
         os.environ.setdefault('DATA_DIR', tempfile.mkdtemp())
         with patch('threading.Thread.start'):
-            cls.app = importlib.import_module('app')
+            cls.app = importlib.import_module('linkten.app')
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

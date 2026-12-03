@@ -1,5 +1,5 @@
 import unittest
-from photo_extract import image_metadata,mobile_post_url
+from linkten.photo_extract import image_metadata,mobile_post_url
 
 class PhotoMetadataTests(unittest.TestCase):
     def test_mobile_redirect_normalization_is_limited_to_tiktok_posts(self):

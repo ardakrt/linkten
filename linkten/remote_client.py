@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
-from media import download_details, extension
+from .media import download_details, extension
 
 SAFE_ARTIFACT_RE = re.compile(r'^(video\.(?:mp4|mp3|m4a|opus|flac|wav)|subtitle\.(?:srt|vtt)|photo-[0-9]+\.jpg|sample(?:-[0-9]+)?\.mp3)$')
 
@@ -337,7 +337,7 @@ class RemoteWorkerClient:
                     should_chain = True
                 elif job.get('auto_prepare') or remote.get('auto_prepare'):
                     if not (job.get('spotify_kind') in ('playlist', 'album')):
-                        from download_settings import settings as download_settings
+                        from .download_settings import settings as download_settings
                         job.update(download_settings(job, job.get('duration') or 0))
                         if job.get('mode') == 'audio' and not job['audio_available']:
                             raise ValueError('Bu videoda indirilebilen bir ses kanalı bulunamadı.')

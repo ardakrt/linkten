@@ -8,8 +8,8 @@ from urllib.parse import quote
 
 from flask import Blueprint, Response, g, jsonify, request, session
 
-import avatar_media
-import member_data
+from . import avatar_media
+from . import member_data
 
 
 def _set_auth_cookie(ctx, token, max_age, response=None):

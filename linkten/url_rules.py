@@ -9,8 +9,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import parse_qs, urljoin, urlsplit
 
-from download_errors import DownloadError, TransientError
-from spotify_media import parse_spotify_url
+from .download_errors import DownloadError, TransientError
+from .spotify_media import parse_spotify_url
 
 DOMAINS = {
     'youtube.com': 'YouTube', 'youtu.be': 'YouTube',

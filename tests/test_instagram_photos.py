@@ -1,7 +1,7 @@
 import json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from instagram_photos import photo_entries,prepare_images
+from linkten.instagram_photos import photo_entries,prepare_images
 
 PHOTO=dict(id='photo',formats=[],thumbnails=[dict(url='https://cdn.example.invalid/image.jpg')])
 
@@ -27,7 +27,7 @@ class InstagramPhotoTests(unittest.TestCase):
                 self.assertEqual(args[args.index('-o')+1],str(directory/'photo-0.%(ext)s'))
                 self.assertNotIn('--url',args)
                 (directory/'photo-0.jpg').write_bytes(b'jpeg')
-            with patch('instagram_photos.subprocess.run') as probe:
+            with patch('linkten.instagram_photos.subprocess.run') as probe:
                 probe.return_value.stdout=json.dumps(dict(streams=[dict(codec_name='mjpeg',width=720,height=711)]))
                 items=prepare_images([PHOTO],directory,['yt-dlp','--','https://www.instagram.com/p/example/'],'/tools',run)
             self.assertEqual(items[0]['width'],720)
@@ -37,7 +37,7 @@ class InstagramPhotoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             directory=Path(folder)
             def run(args):(directory/'photo-0.jpg').write_bytes(b'not-a-photo')
-            with patch('instagram_photos.subprocess.run') as probe:
+            with patch('linkten.instagram_photos.subprocess.run') as probe:
                 probe.return_value.stdout='{"streams": []}'
                 with self.assertRaises(ValueError):prepare_images([PHOTO],directory,['yt-dlp','--','url'],'/tools',run)
 
@@ -45,7 +45,7 @@ class InstagramPhotoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             directory=Path(folder)
             def run(args):(directory/'photo-0.jpeg').write_bytes(b'jpeg')
-            with patch('instagram_photos.subprocess.run') as probe:
+            with patch('linkten.instagram_photos.subprocess.run') as probe:
                 probe.return_value.stdout=json.dumps(dict(streams=[dict(codec_name='mjpeg',width=720,height=1280)]))
                 self.assertEqual(prepare_images([PHOTO],directory,['yt-dlp','--','url'],'/tools',run)[0]['height'],1280)
             self.assertTrue((directory/'photo-0.jpg').exists())
@@ -57,7 +57,7 @@ class InstagramPhotoTests(unittest.TestCase):
             def run(args):
                 calls.append(args)
                 (directory/('photo-0-normalized.jpg' if Path(args[0]).name=='ffmpeg' else 'photo-0.jpg')).write_bytes(b'normalized' if Path(args[0]).name=='ffmpeg' else b'png')
-            with patch('instagram_photos.subprocess.run') as probe:
+            with patch('linkten.instagram_photos.subprocess.run') as probe:
                 probe.side_effect=[type('Probe',(),{'stdout':json.dumps(dict(streams=[dict(codec_name=codec,width=827,height=305)]))})() for codec in ('png','mjpeg')]
                 items=prepare_images([PHOTO],directory,['yt-dlp','--','url'],'/tools',run)
             self.assertEqual((items[0]['width'],items[0]['height']),(827,305))
@@ -68,7 +68,7 @@ class InstagramPhotoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             directory=Path(folder);calls=[]
             def run(args):calls.append(args);(directory/'photo-0.jpg').write_bytes(b'video')
-            with patch('instagram_photos.subprocess.run') as probe:
+            with patch('linkten.instagram_photos.subprocess.run') as probe:
                 probe.return_value.stdout=json.dumps(dict(streams=[dict(codec_name='h264',width=720,height=1280)]))
                 with self.assertRaises(ValueError):prepare_images([PHOTO],directory,['yt-dlp','--','url'],'/tools',run)
             self.assertEqual(len(calls),1)

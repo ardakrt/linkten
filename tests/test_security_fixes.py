@@ -10,8 +10,8 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from accounts import Accounts
-from job_state import JobState, JobQueue
+from linkten.accounts import Accounts
+from linkten.job_state import JobState, JobQueue
 
 
 class AccountSecurityFixTests(unittest.TestCase):
@@ -134,7 +134,7 @@ class GuestSecurityFixTests(unittest.TestCase):
         os.environ.setdefault('SESSION_SECRET', 'test-only')
         os.environ.setdefault('DATA_DIR', tempfile.mkdtemp())
         with patch('threading.Thread.start'):
-            cls.module = importlib.import_module('app')
+            cls.module = importlib.import_module('linkten.app')
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 
 from werkzeug.security import generate_password_hash, check_password_hash
 
-import subscriptions
+from . import subscriptions
 
 COOKIE = 'video_auth'
 COOKIE_DAYS = 400

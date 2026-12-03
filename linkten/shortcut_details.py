@@ -1,7 +1,7 @@
 """Shortcut presentation and recovery data, without URLs or credentials."""
 import re
 
-from ios_media import efg_duration
+from .ios_media import efg_duration
 
 AUDIO_CHOICE_LABEL = 'Sadece Ses (MP3)'
 WATERMARK_CHOICE_LABEL = 'En yüksek kalite - filigranlı'

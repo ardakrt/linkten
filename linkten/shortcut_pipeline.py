@@ -11,8 +11,8 @@ from urllib.parse import urlsplit
 
 from flask import request
 
-from ios_media import efg_duration, native_format, native_format_for_height
-from media import extension, output_options
+from .ios_media import efg_duration, native_format, native_format_for_height
+from .media import extension, output_options
 
 
 def probe_tiktok_video_redirect(ctx, job_id, url):

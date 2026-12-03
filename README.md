@@ -54,6 +54,7 @@ Ardından ortam değişkenlerini ayarla ve paneli yerelde başlat. Rehberde HTTP
 ## Geliştirme
 
 - [Web arayüzü ve PWA](static/)
+- [Python uygulama paketi](linkten/) — uygulama modülleri tek klasörde; kökteki `app.py`, `manage.py` ve worker dosyaları ince başlatıcıdır
 - [Python ve tarayıcı testleri](tests/)
 - [Dağıtım ve servis tanımları](deploy/)
 - [Operasyon rehberi](ops/README.md)

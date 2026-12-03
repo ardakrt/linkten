@@ -5,7 +5,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-from accounts import Accounts
+from linkten.accounts import Accounts
 
 
 class ShortcutTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class ShortcutTests(unittest.TestCase):
         os.environ.setdefault('SESSION_SECRET','test-only')
         os.environ.setdefault('DATA_DIR',tempfile.mkdtemp())
         with patch('threading.Thread.start'):
-            cls.module=importlib.import_module('app')
+            cls.module=importlib.import_module('linkten.app')
 
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)

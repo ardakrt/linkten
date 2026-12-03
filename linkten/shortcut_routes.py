@@ -6,8 +6,8 @@ import zipfile
 
 from flask import Blueprint, g, jsonify, request
 
-from accounts import LATEST_SHORTCUT_VERSION
-from shortcut_details import (
+from .accounts import LATEST_SHORTCUT_VERSION
+from .shortcut_details import (
     AUDIO_CHOICE_LABEL,
     WATERMARK_CHOICE_LABEL,
     alternatives,

@@ -20,12 +20,12 @@ os.environ.setdefault('DATA_DIR', sandbox.name)
 os.environ.setdefault('NGINX_ACCEL', '0')
 os.environ.setdefault('AKIS_SKIP_WORKERS', '1')
 
-from accounts import Accounts
-from instagram_photos import prepare_images
-from ios_media import instant_qualities, native_format, prepare_photos
-from shortcut_details import quality_options, resolve_quality
+from linkten.accounts import Accounts
+from linkten.instagram_photos import prepare_images
+from linkten.ios_media import instant_qualities, native_format, prepare_photos
+from linkten.shortcut_details import quality_options, resolve_quality
 
-app = importlib.import_module('app')
+app = importlib.import_module('linkten.app')
 
 
 class ShortcutUpgradeTests(unittest.TestCase):
@@ -252,7 +252,7 @@ class ShortcutUpgradeTests(unittest.TestCase):
             target.write_bytes(b'jpeg-bytes')
 
         with tempfile.TemporaryDirectory() as tmp:
-            with patch('instagram_photos.subprocess.run') as probe:
+            with patch('linkten.instagram_photos.subprocess.run') as probe:
                 probe.return_value.stdout = json.dumps({'streams': [{'codec_name': 'mjpeg', 'width': 800, 'height': 800}]})
                 items = prepare_images(entries, Path(tmp), ['yt-dlp', '--', 'https://www.instagram.com/p/x/'], '/tools', concurrent_run)
         self.assertEqual(len(items), 4)

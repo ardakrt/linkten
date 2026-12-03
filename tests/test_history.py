@@ -6,14 +6,14 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-from accounts import Accounts
+from linkten.accounts import Accounts
 
 class HistoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ.setdefault('SESSION_SECRET','test-only')
         os.environ.setdefault('DATA_DIR',tempfile.mkdtemp())
-        cls.module=importlib.import_module('app')
+        cls.module=importlib.import_module('linkten.app')
 
     def setUp(self):
         self.folder=tempfile.TemporaryDirectory()

@@ -13,7 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from download_errors import DownloadError, TransientError
+from .download_errors import DownloadError, TransientError
 
 SPOTIFY_URL_RE = re.compile(
     r'^(?:/intl-[a-z]{2}(?:-[a-z]{2})?)?/(track|playlist|album)/([A-Za-z0-9]{10,32})$'

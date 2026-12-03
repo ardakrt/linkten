@@ -914,7 +914,7 @@ def _serve_main(argv: list[str]) -> int:
         ffmpeg_dir=str(tools_dir),
     )
 
-    import app as linkten_app  # noqa: E402
+    import linkten.app as linkten_app
     from werkzeug.serving import make_server  # noqa: E402
 
     server = make_server('127.0.0.1', args.port, linkten_app.app, threaded=True)

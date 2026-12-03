@@ -13,26 +13,26 @@ import urllib.request
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from accounts import Accounts, COOKIE, COOKIE_DAYS, email_address
-from download_errors import DownloadError, TransientError
-from instagram_photos import prepare_images
-from ios_media import prepare_photos
-from job_state import JobQueue, JobState
-from mailer import send_subscription_email, send_verification_email
-from network_guard import validate_destination
-from oci_downloads import OciDownloads
-from remote_client import RemoteWorkerClient, RemoteWorkerUnavailable
-from reuse import reuse_images, reuse_metadata, reuse_output
+from .accounts import Accounts, COOKIE, COOKIE_DAYS, email_address
+from .download_errors import DownloadError, TransientError
+from .instagram_photos import prepare_images
+from .ios_media import prepare_photos
+from .job_state import JobQueue, JobState
+from .mailer import send_subscription_email, send_verification_email
+from .network_guard import validate_destination
+from .oci_downloads import OciDownloads
+from .remote_client import RemoteWorkerClient, RemoteWorkerUnavailable
+from .reuse import reuse_images, reuse_metadata, reuse_output
 
 
 def init_runtime(ctx):
     """Initialize Flask app, env settings, runtime locks/queues, and shared refs on ctx."""
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parent.parent
     data = Path(os.environ.get('DATA_DIR', root / 'data'))
     data.mkdir(parents=True, exist_ok=True)
     base = '/indir'
 
-    flask_app = Flask(__name__, static_folder='static', static_url_path=base + '/static')
+    flask_app = Flask(__name__, static_folder=str(root / 'static'), static_url_path=base + '/static')
     flask_app.wsgi_app = ProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1)
     flask_app.secret_key = os.environ['SESSION_SECRET']
     flask_app.config.update(

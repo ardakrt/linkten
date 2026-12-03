@@ -3,7 +3,7 @@ import threading
 
 from flask import Blueprint, g, jsonify
 
-import subscriptions
+from . import subscriptions
 
 
 def _no_store(response):

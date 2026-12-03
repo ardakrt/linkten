@@ -5,8 +5,8 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from job_state import JobState
-from oci_downloads import OciDownloads
+from linkten.job_state import JobState
+from linkten.oci_downloads import OciDownloads
 
 
 class OciDownloadTests(unittest.TestCase):
@@ -41,7 +41,7 @@ class OciDownloadTests(unittest.TestCase):
         self.assertEqual(self.rpc.call_args.kwargs, {"name": name, "expires": self.expires})
         restarted = OciDownloads(self.state, "downloads", 20, logging.getLogger(__name__))
         restarted._call = self.rpc
-        with patch("oci_downloads.time.time", return_value=self.expires + 1):
+        with patch("linkten.oci_downloads.time.time", return_value=self.expires + 1):
             self.assertIsNone(restarted.download_url(self.job["id"], self.expires))
             restarted.purge_expired()
         self.assertEqual([call.args for call in self.rpc.call_args_list[-2:]],

@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-import mailer
+import linkten.mailer as mailer
 
 
 class MailerTests(unittest.TestCase):
