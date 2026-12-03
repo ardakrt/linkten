@@ -1,8 +1,10 @@
 """Media output, cancellation, batch validation and byte-accounting regression tests."""
+import gc
 import importlib
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import time
 import unittest
@@ -46,7 +48,19 @@ class FeatureTests(unittest.TestCase):
         cls.module=importlib.import_module('app')
 
     def setUp(self):
-        self.folder=tempfile.TemporaryDirectory();self.addCleanup(self.folder.cleanup)
+        self.folder=tempfile.TemporaryDirectory()
+        def _cleanup_folder():
+            for attempt in range(6):
+                gc.collect()
+                try:
+                    self.folder.cleanup()
+                    return
+                except PermissionError:
+                    if attempt == 5:
+                        shutil.rmtree(self.folder.name, ignore_errors=True)
+                    else:
+                        time.sleep(0.15)
+        self.addCleanup(_cleanup_folder)
         self.root=Path(self.folder.name);self.store=Accounts(self.root/'members.sqlite3')
         self.uid=self.store.create('features@example.com','feature-test-password',True)
         self.other=self.store.create('elsewhere@example.com','feature-test-password',True)
