@@ -87,8 +87,6 @@ class AccountEndpointTests(unittest.TestCase):
             ('/indir/kullanim-sartlari/', '../kullanim-sartlari'),
             ('/indir/gecmis/', '../gecmis'),
             ('/indir/ayarlar/', '../ayarlar'),
-            ('/indir/desktop-auth/', '../desktop-auth'),
-            ('/indir/desktop-auth/?port=8123&state=abcdef1234567890', '../desktop-auth?port=8123&state=abcdef1234567890'),
         ):
             response = guest.get(path)
             self.assertEqual(response.status_code, 301)

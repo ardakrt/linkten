@@ -119,7 +119,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             self.assertEqual(prep.status, 202, prep.text)
 
     def test_s3_mobile_android_pwa_share_target_offline_and_design_compliance(self):
-        """Scenario 3: Mobile (390x844) PWA share_target -> Reddit/Bluesky -> /offline -> Desktop Card & DESIGN.md A11y/Zero-A-Flash."""
+        """Scenario 3: Mobile (390x844) PWA share_target -> Reddit/Bluesky -> /offline & DESIGN.md A11y/Zero-A-Flash."""
         with E2EServer() as srv:
             c = srv.client()
             self.assertEqual(c.login_google(credential='valid-s3pwa').status, 200)
@@ -138,7 +138,6 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
                 br.goto('/ayarlar#baglantilar')
                 br.page.wait_for_selector('#sessionsTitle')
                 self.assertTrue(br.page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
-                self.assertGreaterEqual(br.page.locator('[data-desktop-card], #desktopDownloadCard, #desktopCard, .desktop-download-card, .desktop-card, [data-desktop-download], a[href*="github.com"][href*="releases"], a[href*="/releases/latest"]').count(), 1)
 
                 br.goto('/offline')
                 br.page.wait_for_load_state('domcontentloaded')
@@ -181,8 +180,8 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             self.assertEqual(hist_img.status, 200, hist_img.text)
             self.assertTrue(any(it.get('job_id') == p_id for it in hist_img.json().get('items', [])))
 
-    def test_s5_client_ecosystem_extension_electron_and_ios_shortcut(self):
-        """Scenario 5: Extension zip + video_auth + Origin fail-closed + Electron loopback/origin + iOS Shortcut v16."""
+    def test_s5_client_ecosystem_extension_and_ios_shortcut(self):
+        """Scenario 5: Extension zip + video_auth + Origin fail-closed + iOS Shortcut v16."""
         zip_path = WORKSPACE_ROOT / 'static' / 'linkten-chrome-extension.zip'
         with zipfile.ZipFile(zip_path, 'r') as zf:
             bg_in_zip = zf.read('background.js').decode('utf-8')
@@ -195,11 +194,6 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             self.assertEqual(r_auth.status, 200)
             tok = r_auth.json().get('session_token')
             self.assertTrue(tok)
-
-            with BrowserSession(srv) as br:
-                br.goto('/desktop-auth?port=55123&state=' + ('Z' * 24))
-                br.page.wait_for_selector('#desktopGoogleBtn')
-                self.assertEqual(br.page_errors, [])
 
         verify_script = WORKSPACE_ROOT / 'ios-shortcut' / 'v16' / 'verify-v16.py'
         proc = subprocess.run([sys.executable, str(verify_script)], cwd=str(verify_script.parent), capture_output=True, text=True)

@@ -21,7 +21,7 @@ PLANS = {
         'highlights': [
             'Reklamsız video, ses ve fotoğraf indirme',
             '4 eşzamanlı işlem · saatte 60 işlem · 8 GB geçici alan',
-            'Web, iOS Kestirme, masaüstü ve tarayıcı eklentisi',
+            'Web, iOS Kestirme ve tarayıcı eklentisi',
         ],
         'quotas': {
             'pending': 4,

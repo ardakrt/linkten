@@ -619,24 +619,12 @@ class TestTier2F10PwaAndDesignBoundaries(unittest.TestCase):
 
 
 class TestTier2F11ClientBoundaries(unittest.TestCase):
-    """F11 Boundaries: Extension origin/cookie/stream guards, Electron IPC/origin/SHA, iOS Shortcut."""
+    """F11 Boundaries: Extension origin/cookie/stream guards, iOS Shortcut."""
 
     def test_f11_b01_extension_cookie_name_and_origin_contract(self):
         bg = (WORKSPACE_ROOT / 'eklenti' / 'background.js').read_text(encoding='utf-8')
         self.assertIn("const COOKIE_NAME = 'video_auth'", bg)
         self.assertNotIn("const COOKIE_NAME = 'video_member'", bg)
-
-    def test_f11_b02_electron_is_trusted_origin_blocks_prefix_bypass(self):
-        main_js = (WORKSPACE_ROOT / 'electron' / 'main.js').read_text(encoding='utf-8')
-        self.assertNotIn("targetUrl.startsWith('https://linkten.app')", main_js, 'Prefix matching is vulnerable to linkten.app.evil.com')
-        self.assertRegex(main_js, r"new URL\([^)]+\)\.origin", 'isTrustedOrigin must compare parsed URL.origin')
-
-    def test_f11_b03_electron_ipc_handlers_all_check_is_trusted_sender(self):
-        main_js = (WORKSPACE_ROOT / 'electron' / 'main.js').read_text(encoding='utf-8')
-        for ch in ('akis:theme-changed', 'akis:install-update', 'akis:check-updates', 'akis:get-app-info'):
-            idx = main_js.find(f"'{ch}'")
-            self.assertNotEqual(idx, -1)
-            self.assertIn('isTrustedSender', main_js[idx:idx + 280], f'{ch} missing isTrustedSender check')
 
     def test_f11_b04_ios_shortcut_rejects_invalid_and_revoked_bearer_key(self):
         with E2EServer() as srv:

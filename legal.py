@@ -183,7 +183,7 @@ def _privacy_content():
 <li><strong>Google ile giriş:</strong> Google’ın paylaştığı e-posta adresi ve ad; e-posta adresinin Google tarafından doğrulanıp doğrulanmadığı bilgisi. Google şifreni görmeyiz.</li>
 <li><strong>Hesap tercihleri ve abonelik bilgileri:</strong> tema seçimin (açık, koyu veya sistem), varsayılan indirme türü (MP4/MP3), favori video/ses kalitesi, iOS Kestirmeler indirme modu ile aktif planın (Free veya Linkten+), ücretsiz dönem tarihleri ve plan değişiklik geçmişin sunucuda hesabına bağlı saklanır; ödeme veya kart bilgisi toplanmaz. Tema tercihlerin sayfa ilk yüklenirken görsel titreme olmaması için tarayıcında da önbelleğe alınır.</li>
 <li><strong>Kullanım verileri:</strong> indirme geçmişi (başlık, platform, bağlantı, küçük resim, kalite, dosya türü/adı, boyut, indirme zamanı), işlem istatistikleri, hata kayıtları ve aktarılan veri miktarı.</li>
-<li><strong>Bağlantı ve güvenlik verileri:</strong> açık tarayıcı oturumlarının cihaz bilgisi ve zamanları, Chrome eklentisi veya masaüstü uygulaması oturumları, iOS Kestirmeler erişim anahtarının özetlenmiş (hash) karşılığı ve son kullanım zamanı, e-posta doğrulama kodu istekleri, üyelik işlem kayıtları ve IP tabanlı hız sınırı sayaçları.</li>
+<li><strong>Bağlantı ve güvenlik verileri:</strong> açık tarayıcı oturumlarının cihaz bilgisi ve zamanları, Chrome eklentisi oturumları, iOS Kestirmeler erişim anahtarının özetlenmiş (hash) karşılığı ve son kullanım zamanı, e-posta doğrulama kodu istekleri, üyelik işlem kayıtları ve IP tabanlı hız sınırı sayaçları.</li>
 </ul>
 <p>Zorunlu çerezler: geçici işlem oturumunu taşıyan <code>video_panel</code> çerezi ve üyelik oturumunu taşıyan <code>video_auth</code> çerezi. Reklam, analitik veya profilleme çerezi kullanmıyoruz.</p>""",
         ),
@@ -282,7 +282,7 @@ def _terms_content():
             'Hizmet kapsamı',
             'Hizmet',
             '<p>Linkten, kullanıcıların kendi yetkili oldukları video, ses ve fotoğraf içeriklerini geçici olarak hazırlamasına '
-            've web, iOS Kestirmeler, tarayıcı eklentisi veya masaüstü uygulaması üzerinden indirmesine yardımcı olan bir araçtır. '
+            've web, iOS Kestirmeler veya tarayıcı eklentisi üzerinden indirmesine yardımcı olan bir araçtır. '
             'Linkten bir video barındırma, arşivleme veya yayın platformu değildir; hazırlanan dosyalar en fazla <strong>1 saat</strong> tutulur ve sonra silinir.</p>',
         ),
         (
