@@ -1441,7 +1441,7 @@ class BrowserSession:
                 })
             self.page.on('console', lambda msg: self.console_errors.append(f'{msg.text} @ {(msg.location or {}).get("url", "")}') if msg.type == 'error' else None)
             self.page.on('pageerror', lambda err: self.page_errors.append(str(err)))
-            self.page.on('requestfailed', lambda req: self.page_errors.append(f'requestfailed: {req.url} ({req.failure})'))
+            self.page.on('requestfailed', lambda req: self.page_errors.append(f'requestfailed: {req.url} ({req.failure})') if 'ERR_ABORTED' not in str(req.failure or '') else None)
             self.page.on('response', lambda res: self.page_errors.append(f'http {res.status}: {res.url}') if res.status >= 400 else None)
             self.page.on('response', lambda res: self.api_log.append(f'{res.status} {res.request.method} {res.url}') if '/api/' in res.url else None)
             return self

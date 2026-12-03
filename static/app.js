@@ -13,7 +13,7 @@ function setButtonLabel(button, text) {
 }
 let jobId = null, timer = null, inputTimer = null, active = false, generation = 0;
 let pollFailures = 0, pollingGeneration;
-let sseSource = null, sseLive = false, sseErrorCount = 0, lastCompletedToastId = null;
+let sseSource = null, sseLive = false, sseErrorCount = 0, lastCompletedToastId = null, lastSseJobs = null;
 let jobQuality = null, registering = false, readyForSelection = false;
 let inspectedJob=null,outputMode='video',authVersion=0,addingLinks=false,upgradePending=false,plusUpgradePending=false;
 let currentJob=null,currentUrl='',selectedVideoIndex=1,localDownloadId=null,localCompletedPath=null,autoDownloadJobId=null;
@@ -599,6 +599,7 @@ function closeJobStream() {
     sseSource = null;
   }
   sseLive = false;
+  lastSseJobs = null;
 }
 function openJobStream() {
   if (typeof EventSource !== 'function') return;
@@ -621,6 +622,7 @@ function openJobStream() {
       sseErrorCount = 0;
       clearTimeout(timer);
       clearTimeout(batchTimer);
+      lastSseJobs = data.items;
       statusSnapshot = { at: performance.now(), data };
       if (pollFailures) {
         pollFailures = 0;
@@ -821,7 +823,9 @@ async function prepare(quality) {
     if($('videoEntries'))$('videoEntries').hidden=true;
     $('qualitySettings').hidden=true;stopAllAudioPreviews();
     announce('Seçtiğin kalitede video hazırlanıyor.');
-    if(!hasActiveSse())poll(token);
+    const sseDl=Array.isArray(lastSseJobs)?lastSseJobs.find(item=>item.id===selectedId):null;
+    const dlDone=(sseDl&&(sseDl.status==='complete'||sseDl.status==='error'||sseDl.status==='cancelled'))?applyMainJobState(sseDl,token):false;
+    if(!dlDone&&!hasActiveSse())poll(token);
   }catch(e){
     if(token!==generation)return;
     readyForSelection=true; setActive(false); $('busy').hidden=true; message(e.message);
@@ -1256,7 +1260,7 @@ async function start(options={}){
   jobQuality=null; readyForSelection=false; $('qualitySettings').hidden=true;
   $('result').hidden=false; $('video').hidden=true; $('completed').hidden=true; $('busy').hidden=false;
   setProgress(); $('statusText').textContent='Video bilgileri alınıyor…';
-  try {const result=await api('inspect',automaticBest?{url,quality:'best',mode:'video',include_photos:true}:{url,include_photos:true,photo_choice:true}); if(token!==generation)return; jobId=result.id;arrangeQueue();$('cancelButton').disabled=false; if(!hasActiveSse())poll(token);}
+  try {const result=await api('inspect',automaticBest?{url,quality:'best',mode:'video',include_photos:true}:{url,include_photos:true,photo_choice:true}); if(token!==generation)return; jobId=result.id;arrangeQueue();$('cancelButton').disabled=false; const sseMatch=Array.isArray(lastSseJobs)?lastSseJobs.find(item=>item.id===jobId):null; const finished=sseMatch?applyMainJobState(sseMatch,token):false; if(!finished&&!hasActiveSse())poll(token);}
   catch(e){if(token===generation){message(e.message);$('busy').hidden=true;$('result').hidden=true;setActive(false);announce('Video hazırlanamadı.');}}
 }
 function duration(seconds){if(!seconds)return '';const total=Math.round(seconds);return `${Math.floor(total/60)} dk ${total%60} sn`;}
@@ -1410,6 +1414,8 @@ window.addEventListener('online',()=>{
   if(document.body.classList.contains('authenticated'))openJobStream();
   if(active&&jobId&&pollFailures&&!sseLive){invalidateStatus();poll(generation);}
 });
+window.addEventListener('pagehide', closeJobStream);
+window.addEventListener('beforeunload', closeJobStream);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&!$('panel').hidden&&!hasActiveSse()){
     invalidateStatus();
