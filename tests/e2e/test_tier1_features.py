@@ -828,7 +828,7 @@ class TestTier1F9NewPlatforms(unittest.TestCase):
 
 
 class TestTier1F10PwaDesignAndAccessibility(unittest.TestCase):
-    """F10: PWA (share_target, /offline, sw.js, manifest), Asset Manifest, Desktop Card & DESIGN.md."""
+    """F10: PWA (share_target, /offline, sw.js, manifest), Asset Manifest & DESIGN.md."""
 
     @classmethod
     def setUpClass(cls):
@@ -877,7 +877,7 @@ class TestTier1F10PwaDesignAndAccessibility(unittest.TestCase):
             versions.add(m.group(1))
         self.assertEqual(len(versions), 1, f'Version drift detected for theme.js across pages: {versions}')
 
-    def test_f10_05_design_tokens_dark_light_theme_and_desktop_card(self):
+    def test_f10_05_design_tokens_dark_light_theme(self):
         with BrowserSession(self.server) as br:
             br.goto('/', wait_until='load')
             br.page.wait_for_selector('[data-theme-toggle]')
@@ -899,15 +899,9 @@ class TestTier1F10PwaDesignAndAccessibility(unittest.TestCase):
             }""")
             self.assertTrue(order_ok, '#login must start with H1 before any H2 in DOM order')
 
-            card_count = br.page.locator(
-                '[data-desktop-card], #desktopDownloadCard, #desktopCard, .desktop-download-card, .desktop-card, '
-                '[data-desktop-download], a[href*="github.com"][href*="releases"], a[href*="/releases/latest"]'
-            ).count()
-            self.assertGreaterEqual(card_count, 1, 'Desktop Download Card must be rendered on home page')
-
 
 class TestTier1F11ClientEcosystemContracts(unittest.TestCase):
-    """F11: Client & Packaging Contracts (Chrome Extension ZIP, Electron, iOS Shortcut v16)."""
+    """F11: Client & Packaging Contracts (Chrome Extension ZIP, iOS Shortcut v16)."""
 
     def test_f11_01_chrome_extension_zip_matches_eklenti_directory(self):
         zip_path = WORKSPACE_ROOT / 'static' / 'linkten-chrome-extension.zip'
@@ -942,13 +936,6 @@ class TestTier1F11ClientEcosystemContracts(unittest.TestCase):
         self.assertNotIn('video.ardakaratas.com.tr', pub, 'publish-v16.py must not reference old domain')
         self.assertNotIn('AKIS-v16.shortcut', pub, 'publish-v16.py must use LINKTEN-v16.shortcut')
         self.assertIn('Linkten ile İndir.shortcut', pub)
-
-    def test_f11_05_electron_package_and_preload_no_akis_branding(self):
-        pkg = json.loads((WORKSPACE_ROOT / 'electron' / 'package.json').read_text(encoding='utf-8'))
-        self.assertEqual(pkg['productName'], 'Linkten')
-        preload = (WORKSPACE_ROOT / 'electron' / 'preload.js').read_text(encoding='utf-8')
-        self.assertNotRegex(preload, r'\bAkış\b', 'electron/preload.js must not display Akış branding')
-        self.assertIn('startGoogleAuth', preload, 'electron/preload.js must expose startGoogleAuth()')
 
 
 if __name__ == '__main__':

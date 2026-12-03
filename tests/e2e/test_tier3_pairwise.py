@@ -231,17 +231,6 @@ class TestTier3PairwiseCombinations(unittest.TestCase):
         arch = ext.get(f'/indir/api/jobs/{jid}/archive', headers=auth_hdrs)
         self.assertEqual(arch.status, 200)
 
-    def test_t3_11_desktop_auth_page_validates_loopback_port_and_state(self):
-        with BrowserSession(self.server) as br:
-            br.goto('/desktop-auth?port=54321&state=' + ('A' * 24))
-            br.page.wait_for_selector('#desktopGoogleBtn')
-            status_txt = br.page.locator('#desktopAuthStatus').inner_text()
-            self.assertNotIn('Geçersiz', status_txt)
-            br.goto('/desktop-auth?port=80&state=' + ('A' * 24))
-            br.page.wait_for_selector('#desktopAuthStatus')
-            bad_txt = br.page.locator('#desktopAuthStatus').inner_text()
-            self.assertTrue(len(bad_txt.strip()) > 0)
-
 
 if __name__ == '__main__':
     unittest.main()

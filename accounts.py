@@ -24,7 +24,7 @@ AUDIO_QUALITY_CHOICES = ('', '128', '192', '320')
 LATEST_SHORTCUT_VERSION = 16
 RESERVED_USERNAMES = frozenset({
     'api', 'static', 'indir', 'profil', 'ayarlar', 'gecmis', 'gizlilik',
-    'kullanim-sartlari', 'desktop-auth', 'robots.txt', 'sw.js', 'admin',
+    'kullanim-sartlari', 'robots.txt', 'sw.js', 'admin',
     'root', 'akis', 'linkten', 'system', 'support', 'destek', 'help', 'yardim',
     'login', 'register', 'logout', 'oauth', 'health', 'favicon.ico',
 })

@@ -16,45 +16,6 @@ const assert = require('node:assert/strict');
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
-  await page.addInitScript(() => {
-    window.__desktopCalls = { start: [], opened: [], shown: [] };
-    let progressCb = null;
-    window.akisDesktop = {
-      isDesktop: true,
-      onLocalProgress(cb) {
-        progressCb = cb;
-        return () => {
-          progressCb = null;
-        };
-      },
-      async startLocalDownload(opts) {
-        window.__desktopCalls.start.push(opts);
-        progressCb?.({
-          id: opts.id,
-          statusText: 'Bilgisayardan indiriliyor…',
-          details: 'Bilgisayardan indiriliyor · 2.5 / 5.0 MB',
-          progress: 50
-        });
-        return {
-          ok: true,
-          filePath: 'C:\\Users\\ardak\\Downloads\\Linkten\\blocked-video.mp4',
-          title: opts.title || 'Blocked X Video',
-          platform: 'X',
-          size: 5242880
-        };
-      },
-      async cancelLocalDownload() {
-        return { ok: true };
-      },
-      openLocalFile(p) {
-        window.__desktopCalls.opened.push(p);
-      },
-      showLocalFolder(p) {
-        window.__desktopCalls.shown.push(p);
-      }
-    };
-  });
-
   const jobId = 'e'.repeat(32);
   let mode = 'multi-x';
   const batchRequests = [];
@@ -66,8 +27,7 @@ const assert = require('node:assert/strict');
       if (u.pathname.endsWith('/session')) return route.fulfill({ json: { authenticated: true } });
       if (u.pathname.endsWith('/jobs')) return route.fulfill({ json: { items: [] } });
       if (u.pathname.endsWith('/inspect')) {
-        const body = route.request().postDataJSON();
-        mode = body.url.includes('1999999999999999999') ? 'blocked-x' : 'multi-x';
+        mode = 'multi-x';
         return route.fulfill({ json: { id: jobId } });
       }
       if (u.pathname.endsWith('/download')) {
@@ -80,19 +40,6 @@ const assert = require('node:assert/strict');
         return route.fulfill({ json: { items: [{ id: 'b'.repeat(32) }] } });
       }
       if (u.pathname.endsWith('/' + jobId)) {
-        if (mode === 'blocked-x') {
-          return route.fulfill({
-            json: {
-              id: jobId,
-              status: 'error',
-              error_code: 'platform_blocked',
-              error: 'Platform sunucu IP adresini engelledi.',
-              platform: 'X',
-              url: 'https://x.com/user/status/1999999999999999999',
-              title: 'Blocked X Video'
-            }
-          });
-        }
         return route.fulfill({
           json: {
             id: jobId,
@@ -141,22 +88,6 @@ const assert = require('node:assert/strict');
   await page.locator('#completed').waitFor({ state: 'visible' });
   assert.equal(downloadRequests[0].video_index, 2);
 
-  // Blocked job inside Electron Desktop offers local fallback & completes cleanly
-  await page.locator('#url').fill('https://x.com/user/status/1999999999999999999');
-  await page.locator('#desktopFallbackButton').waitFor({ state: 'visible' });
-  await page.locator('#desktopFallbackButton').click();
-  await page.locator('#completed').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#desktopCompletedActions').isVisible(), true);
-  assert.equal(await page.locator('#file').isHidden(), true);
-  assert.match(await page.locator('#size').innerText(), /Bilgisayarına kaydedildi/);
-  await page.locator('#desktopOpenFile').click();
-  await page.locator('#desktopShowFolder').click();
-
-  const desktopCalls = await page.evaluate(() => window.__desktopCalls);
-  assert.equal(desktopCalls.start.length, 1);
-  assert.equal(desktopCalls.opened[0], 'C:\\Users\\ardak\\Downloads\\Linkten\\blocked-video.mp4');
-  assert.equal(desktopCalls.shown[0], 'C:\\Users\\ardak\\Downloads\\Linkten\\blocked-video.mp4');
-
   // Mobile viewport overflow check
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
@@ -164,7 +95,7 @@ const assert = require('node:assert/strict');
   assert.deepEqual(errors, []);
   await browser.close();
   server.close();
-  console.log('PASS: Facebook detection, X multi-video switcher & batch queue, Electron Desktop local fallback UI.');
+  console.log('PASS: Facebook detection, X multi-video switcher & batch queue.');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

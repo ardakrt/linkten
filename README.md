@@ -8,7 +8,7 @@
 
 Bağlantıları **video, ses, fotoğraf veya çalma listesi** olarak hazırlayan ve kendi sunucunda çalıştırabileceğin bir medya indirme uygulaması. İçeriği bağlantıyla açabilir veya şarkıyı adıyla arayabilirsin.
 
-[Linkten’i aç](https://linkten.app/) · [Kendi sunucunda kur](docs/SETUP.md) · [Masaüstü sürümleri](https://github.com/ardakrt/linkten/releases)
+[Linkten’i aç](https://linkten.app/) · [Kendi sunucunda kur](docs/SETUP.md)
 
 ## Bağlantıdan dosyaya
 
@@ -34,7 +34,6 @@ Telefonda bağlantı formu, şarkı arama, kuyruk, profil, ayarlar ve geçmiş d
 - **Web ve PWA.** Tarayıcıdan kullan veya Linkten’i ana ekranına ekle. [Web uygulaması](https://linkten.app/)
 - **Tarayıcı eklentisi.** Açık sekmedeki bağlantıyı Linkten’e gönder. [Chromium eklentisi](eklenti/)
 - **iPhone kestirmesi.** iOS paylaşım menüsünden bağlantıyı gönder ve indirme seçeneklerini aç. [Kurulum](ios-shortcut/KURULUM.md)
-- **Masaüstü.** Electron istemcisiyle sistem tepsisinden ve panodan bağlantı gönder, dosyayı yerel klasöre kaydet. [Masaüstü istemcisi](electron/README.md)
 
 ## Kendi sunucunda çalıştır
 

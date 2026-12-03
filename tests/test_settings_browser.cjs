@@ -168,7 +168,6 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Overflow: '+width+' '+id);
   }
  }
- assert.equal(await page.locator('#aboutClient').textContent(),'Web uygulaması');
  assert.equal(await page.locator('#aboutVersionBadge').textContent(),'Web');
  await page.setViewportSize({width:390,height:844});await page.locator('[data-settings-link=tercihler]').click();
  await page.screenshot({path:'artifacts/settings-improved-mobile.png',fullPage:true});

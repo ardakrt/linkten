@@ -217,15 +217,6 @@ def register_web(ctx):
         response.vary.update(('Cookie', 'Accept', 'Sec-Fetch-Mode'))
         return response
 
-    @flask_app.get(base + '/desktop-auth')
-    def desktop_auth_page():
-        return send_file(ctx.ROOT / 'static' / 'desktop-auth.html')
-
-    @flask_app.get(base + '/desktop-auth/')
-    def desktop_auth_page_slash():
-        qs = request.query_string.decode('ascii', 'ignore').replace('\r', '').replace('\n', '')
-        return redirect('../desktop-auth' + (('?' + qs) if qs else ''), code=301)
-
     def _member_page(filename):
         """Serve an authenticated static page or redirect guests back to the main page."""
         if not ctx.accounts.authenticate(request.cookies.get(ctx.COOKIE)):

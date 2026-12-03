@@ -463,7 +463,7 @@ class FeatureTests(unittest.TestCase):
             response=self.client.get(route)
             self.assertEqual(response.status_code,200)
             self.assertIn(marker,response.data);response.close()
-        for route,target in [('/indir/gecmis/','../gecmis'),('/indir/ayarlar/','../ayarlar'),('/indir/desktop-auth/','../desktop-auth')]:
+        for route,target in [('/indir/gecmis/','../gecmis'),('/indir/ayarlar/','../ayarlar')]:
             response=self.client.get(route)
             self.assertEqual(response.status_code,301)
             self.assertEqual(response.headers['Location'],target)
