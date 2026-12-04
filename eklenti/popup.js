@@ -3,12 +3,18 @@ const API_BASE = BASE_URL + '/api/';
 const $ = (id) => document.getElementById(id);
 
 let sessionToken = '';
+let tokenLoaded = false;
+let panelInitialized = false;
 let currentJobId = null;
 let currentJobMediaType = null;
 let inspectedJob = null;
+let lastInspectedUrl = '';
 let outputMode = 'video';
 let audioFormat = 'mp3';
 let pollTimer = null;
+let autoInputTimer = null;
+let sseSource = null;
+let sseActive = false;
 let generation = 0;
 let activeTabId = null;
 let selectedVideoIndex = 1;
@@ -17,14 +23,43 @@ let lastFailedJob = null;
 let pendingTwoFactor = null;
 let currentCollectionItems = [];
 let selectedCollectionUrls = new Set();
-let themeChoice = 'auto';
+let lastGlintUrl = '';
 const stage1AttemptedJobs = new Set();
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
 
-/* 6-Language Compact UI Dictionary (defaults cleanly to TR when unspecified) */
+/* Pre-paint synchronous theme apply so popup never flashes */
+(() => {
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('linkten_ext_theme') : '';
+    if ((saved === 'light' || saved === 'dark') && document?.documentElement?.setAttribute) {
+      document.documentElement.setAttribute('data-theme', saved);
+    }
+  } catch {}
+})();
+
+/* 14-Platform Official Inline SVG Specs (matches static/enhancements.js) */
+const PLATFORM_ICONS = {
+  YouTube: { fill: true, svg: '<path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6Z"/>' },
+  'YouTube Music': { fill: true, svg: '<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2.9a7.1 7.1 0 1 0 0 14.2 7.1 7.1 0 0 0 0-14.2Zm0 1.5a5.6 5.6 0 1 0 0 11.2 5.6 5.6 0 0 0 0-11.2Zm-1.8 2.7L15.1 12l-4.9 2.9Z"/>' },
+  X: { fill: true, svg: '<path fill-rule="evenodd" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>' },
+  Instagram: { fill: false, svg: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1.1" fill="currentColor" stroke="none"/>' },
+  TikTok: { fill: true, svg: '<path d="M16.6 1c.4 3.2 2.2 5.1 5.4 5.3v4.1a10 10 0 0 1-5.3-1.6v7.7a7.5 7.5 0 1 1-6.4-7.4v4.2a3.4 3.4 0 1 0 2.3 3.2V1Z"/>' },
+  Facebook: { fill: true, svg: '<path d="M22 12a10 10 0 1 0-11.6 9.9v-7h-2.5V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4H15c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12Z"/>' },
+  Spotify: { fill: true, svg: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.09-.5 9.73 1.11a.62.62 0 0 1 .21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.64-1.1 8.15-.57 11.24 1.33a.78.78 0 0 1 .25 1.07Zm.11-2.84c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 1 1-.54-1.8c3.53-1.07 9.41-.86 13.12 1.34a.94.94 0 0 1-.96 1.61Z"/>' },
+  Reddit: { fill: false, svg: '<circle cx="12" cy="14" r="6"/><circle cx="9.5" cy="13.5" r=".8" fill="currentColor"/><circle cx="14.5" cy="13.5" r=".8" fill="currentColor"/><path d="M12 8V4l4 1m0 0a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0"/>' },
+  SoundCloud: { fill: true, svg: '<path d="M11 8.5a4.5 4.5 0 0 1 8.2 2.2A3 3 0 0 1 19 17h-8V8.5Zm-2 1.5H7.5v7H9v-7Zm-3 2H4.5v5H6v-5Zm-3 1.5H1.5v3.5H3v-3.5Z"/>' },
+  Twitch: { fill: false, svg: '<path d="M4 3h16v11l-4 4h-4l-3 3H7v-3H4V3Zm11 4v4m-4-4v4"/>' },
+  Pinterest: { fill: false, svg: '<circle cx="12" cy="12" r="9"/><path d="M9.5 19 11 12.5m-1.2-2.2a3.2 3.2 0 1 1 5.5 2.2c0 2-1.4 3.2-3 3.2-1 0-1.7-.5-1.9-1.2"/>' },
+  Threads: { fill: false, svg: '<path d="M16.5 12a4.5 4.5 0 1 1-4.5-4.5c2.2 0 3.7 1.3 3.7 3.2 0 1.5-.8 2.6-2 2.6-1 0-1.7-.7-1.7-1.7 0-1.1.8-1.9 1.9-1.9"/><path d="M19.8 10.2A8 8 0 1 0 17.5 18"/>' },
+  Bluesky: { fill: true, svg: '<path d="M12 10.8C9.8 6.6 5 3.6 3.2 5c-1.5 1.1-.8 5.9.1 7.6.8 1.5 3.1 2.2 5.4 1.9-2.8.5-5.3 2-3.4 4.9 1.8 2.8 5.2-.3 6.7-3.4 1.5 3.1 4.9 6.2 6.7 3.4 1.9-2.9-.6-4.4-3.4-4.9 2.3.3 4.6-.4 5.4-1.9.9-1.7 1.6-6.5.1-7.6-1.8-1.4-6.6 1.6-8.8 5.8Z"/>' },
+  Vimeo: { fill: true, svg: '<path d="M21.5 7.4c-.1 2.2-1.6 5.2-4.6 9-3 3.9-5.6 5.8-7.7 5.8-1.3 0-2.4-1.2-3.3-3.6l-1.8-6.6c-.7-2.4-1.4-3.6-2.2-3.6-.2 0-.8.3-1.8 1L0 8.1c1.2-1 2.3-2 3.4-3C5 3.8 6.2 3.1 7 3c1.8-.2 2.9 1.1 3.3 3.8.5 3 .8 4.9 1 5.6.5 2.4 1.1 3.6 1.8 3.6.5 0 1.3-.8 2.4-2.5 1.1-1.7 1.6-3 1.7-3.9.2-1.5-.4-2.2-1.7-2.2-.6 0-1.2.1-1.9.4 1.3-4.1 3.7-6.1 7.3-6 2.6.1 3.9 1.8 3.6 5.6Z"/>' }
+};
+
+/* 6-Language Compact UI Dictionary */
 const EXT_STRINGS = {
   tr: {
     openWeb: 'Panel ↗',
+    yourAccount: 'Hesabın',
     signIn: 'Giriş yap',
     signInIntro: 'Devam etmek için Linkten hesabınla oturum aç.',
     emailPh: 'E-posta adresi',
@@ -36,8 +71,7 @@ const EXT_STRINGS = {
     back: 'Geri',
     resendCode: 'Kodu yeniden gönder',
     pastePh: 'Bağlantıyı yapıştır…',
-    openBtn: 'Aç',
-    emptyHint: 'Açık sekmedeki medya otomatik algılanır veya yukarıya herhangi bir link yapıştırabilirsin.',
+    emptyHint: 'Bağlantıyı yapıştırdığında video bilgileri ve kalite seçenekleri otomatik yüklenir.',
     cancel: 'İptal',
     download: 'İndir',
     retry: 'Yeniden dene',
@@ -45,8 +79,9 @@ const EXT_STRINGS = {
     downloadPhotosZip: 'Fotoğrafları İndir (ZIP)',
     toggleAll: 'Tümünü seç',
     queueSelected: 'Seçilenleri İndir',
-    modeVideo: 'Video · MP4',
-    modeAudio: 'Ses · MP3 / FLAC',
+    selectQuality: 'Kaliteyi seç',
+    modeVideo: 'Video',
+    modeAudio: 'Ses',
     customize: 'Dosyayı özelleştir',
     trimStart: 'Başlangıç (sn)',
     trimEnd: 'Bitiş (sn)',
@@ -87,6 +122,7 @@ const EXT_STRINGS = {
   },
   en: {
     openWeb: 'Panel ↗',
+    yourAccount: 'Account',
     signIn: 'Sign in',
     signInIntro: 'Sign in with your Linkten account to continue.',
     emailPh: 'Email address',
@@ -98,8 +134,7 @@ const EXT_STRINGS = {
     back: 'Back',
     resendCode: 'Resend code',
     pastePh: 'Paste media link…',
-    openBtn: 'Open',
-    emptyHint: 'Media on your active tab loads automatically, or paste any supported link above.',
+    emptyHint: 'Paste any supported link to load media details and quality choices automatically.',
     cancel: 'Cancel',
     download: 'Download',
     retry: 'Try again',
@@ -107,8 +142,9 @@ const EXT_STRINGS = {
     downloadPhotosZip: 'Download Photos (ZIP)',
     toggleAll: 'Select all',
     queueSelected: 'Download Selected',
-    modeVideo: 'Video · MP4',
-    modeAudio: 'Audio · MP3 / FLAC',
+    selectQuality: 'Select quality',
+    modeVideo: 'Video',
+    modeAudio: 'Audio',
     customize: 'Customize file',
     trimStart: 'Start (s)',
     trimEnd: 'End (s)',
@@ -149,6 +185,7 @@ const EXT_STRINGS = {
   },
   de: {
     openWeb: 'Panel ↗',
+    yourAccount: 'Konto',
     signIn: 'Anmelden',
     signInIntro: 'Melde dich mit deinem Linkten-Konto an.',
     emailPh: 'E-Mail-Adresse',
@@ -160,8 +197,7 @@ const EXT_STRINGS = {
     back: 'Zurück',
     resendCode: 'Code erneut senden',
     pastePh: 'Link einfügen…',
-    openBtn: 'Öffnen',
-    emptyHint: 'Medien im aktiven Tab werden automatisch erkannt oder füge oben einen Link ein.',
+    emptyHint: 'Füge einen Link ein – Details und Qualitätsoptionen laden automatisch.',
     cancel: 'Abbrechen',
     download: 'Herunterladen',
     retry: 'Erneut versuchen',
@@ -169,8 +205,9 @@ const EXT_STRINGS = {
     downloadPhotosZip: 'Fotos laden (ZIP)',
     toggleAll: 'Alle wählen',
     queueSelected: 'Auswahl laden',
-    modeVideo: 'Video · MP4',
-    modeAudio: 'Audio · MP3 / FLAC',
+    selectQuality: 'Qualität wählen',
+    modeVideo: 'Video',
+    modeAudio: 'Audio',
     customize: 'Datei anpassen',
     trimStart: 'Start (s)',
     trimEnd: 'Ende (s)',
@@ -211,6 +248,7 @@ const EXT_STRINGS = {
   },
   es: {
     openWeb: 'Panel ↗',
+    yourAccount: 'Tu cuenta',
     signIn: 'Iniciar sesión',
     signInIntro: 'Inicia sesión con tu cuenta de Linkten.',
     emailPh: 'Correo electrónico',
@@ -222,8 +260,7 @@ const EXT_STRINGS = {
     back: 'Atrás',
     resendCode: 'Reenviar código',
     pastePh: 'Pega el enlace…',
-    openBtn: 'Abrir',
-    emptyHint: 'El contenido de la pestaña activa se detecta solo o pega un enlace arriba.',
+    emptyHint: 'Al pegar un enlace compatible se cargarán las calidades automáticamente.',
     cancel: 'Cancelar',
     download: 'Descargar',
     retry: 'Reintentar',
@@ -231,8 +268,9 @@ const EXT_STRINGS = {
     downloadPhotosZip: 'Descargar Fotos (ZIP)',
     toggleAll: 'Seleccionar todo',
     queueSelected: 'Descargar selección',
-    modeVideo: 'Video · MP4',
-    modeAudio: 'Audio · MP3 / FLAC',
+    selectQuality: 'Elige calidad',
+    modeVideo: 'Video',
+    modeAudio: 'Audio',
     customize: 'Personalizar archivo',
     trimStart: 'Inicio (s)',
     trimEnd: 'Fin (s)',
@@ -273,6 +311,7 @@ const EXT_STRINGS = {
   },
   fr: {
     openWeb: 'Panneau ↗',
+    yourAccount: 'Compte',
     signIn: 'Connexion',
     signInIntro: 'Connectez-vous à votre compte Linkten.',
     emailPh: 'Adresse e-mail',
@@ -284,8 +323,7 @@ const EXT_STRINGS = {
     back: 'Retour',
     resendCode: 'Renvoyer le code',
     pastePh: 'Collez le lien…',
-    openBtn: 'Ouvrir',
-    emptyHint: 'Le média de l’onglet actif est détecté automatiquement, ou collez un lien ci-dessus.',
+    emptyHint: 'Collez un lien pris en charge pour charger automatiquement les qualités.',
     cancel: 'Annuler',
     download: 'Télécharger',
     retry: 'Réessayer',
@@ -293,8 +331,9 @@ const EXT_STRINGS = {
     downloadPhotosZip: 'Télécharger Photos (ZIP)',
     toggleAll: 'Tout cocher',
     queueSelected: 'Télécharger la sélection',
-    modeVideo: 'Vidéo · MP4',
-    modeAudio: 'Audio · MP3 / FLAC',
+    selectQuality: 'Choisir la qualité',
+    modeVideo: 'Vidéo',
+    modeAudio: 'Audio',
     customize: 'Personnaliser',
     trimStart: 'Début (s)',
     trimEnd: 'Fin (s)',
@@ -335,6 +374,7 @@ const EXT_STRINGS = {
   },
   pt: {
     openWeb: 'Painel ↗',
+    yourAccount: 'Sua conta',
     signIn: 'Entrar',
     signInIntro: 'Entre com sua conta Linkten para continuar.',
     emailPh: 'E-mail',
@@ -346,8 +386,7 @@ const EXT_STRINGS = {
     back: 'Voltar',
     resendCode: 'Reenviar código',
     pastePh: 'Cole o link…',
-    openBtn: 'Abrir',
-    emptyHint: 'A mídia da aba ativa é detectada automaticamente ou cole um link acima.',
+    emptyHint: 'Cole um link compatível para carregar as opções de qualidade automaticamente.',
     cancel: 'Cancelar',
     download: 'Baixar',
     retry: 'Tentar novamente',
@@ -355,8 +394,9 @@ const EXT_STRINGS = {
     downloadPhotosZip: 'Baixar Fotos (ZIP)',
     toggleAll: 'Selecionar tudo',
     queueSelected: 'Baixar selecionados',
-    modeVideo: 'Vídeo · MP4',
-    modeAudio: 'Áudio · MP3 / FLAC',
+    selectQuality: 'Escolher qualidade',
+    modeVideo: 'Vídeo',
+    modeAudio: 'Áudio',
     customize: 'Personalizar arquivo',
     trimStart: 'Início (s)',
     trimEnd: 'Fim (s)',
@@ -427,8 +467,8 @@ function applyStaticTranslations() {
     const key = el.getAttribute('data-i18n');
     if (key) el.textContent = tr(key);
   }
-  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) {
-    const key = el.getAttribute('data-i18n-placeholder');
+  for (const el of document.querySelectorAll('[data-i18n-ph], [data-i18n-placeholder]')) {
+    const key = el.getAttribute('data-i18n-ph') || el.getAttribute('data-i18n-placeholder');
     if (key) el.placeholder = tr(key);
   }
 }
@@ -442,38 +482,43 @@ function normalizeVideoUrl(raw) {
     const path = u.pathname.replace(/\/+$/, '');
 
     if (host === 'youtu.be') {
-      const m = path.match(/^\/([A-Za-z0-9_-]{11})$/);
-      return m ? { url: `https://youtu.be/${m[1]}`, platform: 'YouTube' } : null;
+      const id = path.slice(1);
+      return /^[\w-]{11}$/.test(id) ? { url: `https://www.youtube.com/watch?v=${id}`, platform: 'YouTube' } : null;
     }
 
     if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) {
-      const v = u.searchParams.get('v') || '';
-      if (path === '/watch' && /^[A-Za-z0-9_-]{11}$/.test(v)) {
-        return { url: `https://www.youtube.com/watch?v=${v}`, platform: 'YouTube' };
+      if (path === '/watch') {
+        const v = u.searchParams.get('v') || '';
+        return /^[\w-]{11}$/.test(v) ? { url: `https://www.youtube.com/watch?v=${v}`, platform: 'YouTube' } : null;
       }
-      const sm = path.match(/^\/(shorts|embed)\/([A-Za-z0-9_-]{11})$/);
-      if (sm) {
-        return { url: `https://www.youtube.com/${sm[1]}/${sm[2]}`, platform: 'YouTube' };
+      if (path === '/playlist') {
+        const list = u.searchParams.get('list') || '';
+        return /^(?!WL$|LL$)[\w-]{10,120}$/.test(list)
+          ? { url: `https://www.youtube.com/playlist?list=${list}`, platform: 'YouTube' }
+          : null;
       }
-      const list = u.searchParams.get('list') || '';
-      if (path === '/playlist' && /^(?!WL$|LL$)[A-Za-z0-9_-]{10,120}$/.test(list)) {
-        return { url: `https://www.youtube.com/playlist?list=${list}`, platform: 'YouTube' };
+      const m = path.match(/^\/(shorts|embed|live)\/([\w-]{11})$/);
+      if (m) {
+        return {
+          url: m[1] === 'shorts' ? `https://www.youtube.com/shorts/${m[2]}` : `https://www.youtube.com/watch?v=${m[2]}`,
+          platform: 'YouTube'
+        };
       }
       return null;
     }
 
-    if (['open.spotify.com', 'play.spotify.com'].includes(host)) {
-      const sp = path.match(/^(?:\/intl-[a-z]{2}(?:-[a-z]{2})?)?\/(track|playlist|album)\/([A-Za-z0-9]{10,32})$/i);
-      return sp ? { url: `https://open.spotify.com/${sp[1].toLowerCase()}/${sp[2]}`, platform: 'Spotify' } : null;
+    if (host === 'open.spotify.com') {
+      const sp = path.replace(/^\/intl-[a-z]{2}(?:-[a-z]{2})?(?=\/)/i, '').match(/^\/(track|album|playlist)\/([A-Za-z0-9]{22})$/);
+      return sp ? { url: `https://open.spotify.com/${sp[1]}/${sp[2]}`, platform: 'Spotify' } : null;
     }
 
-    if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
-      const xm = path.match(/^\/((?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/video\/\d+)?)/);
-      return xm ? { url: `https://x.com/${xm[1]}`, platform: 'X' } : null;
+    if (['x.com', 'www.x.com', 'mobile.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
+      const xm = path.match(/^\/(?:i\/web\/status|[A-Za-z0-9_]{1,30}\/status)\/(\d{5,25})(?:\/(?:video|photo)\/\d+)?$/);
+      return xm ? { url: u.origin + path, platform: 'X' } : null;
     }
 
-    if (['instagram.com', 'www.instagram.com'].includes(host)) {
-      const im = path.match(/^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
+    if (['instagram.com', 'www.instagram.com', 'm.instagram.com'].includes(host)) {
+      const im = path.match(/^\/(?:[A-Za-z0-9._]{1,30}\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,40})$/);
       return im ? { url: `https://www.instagram.com/${im[1]}/${im[2]}/`, platform: 'Instagram' } : null;
     }
 
@@ -564,20 +609,80 @@ function normalizeVideoUrl(raw) {
   }
 }
 
+/* Instant 0ms YouTube Cover Art Predictor (lights up ambiance before inspect returns) */
+function predictThumbnailUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const u = new URL(rawUrl.trim());
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname.replace(/\/+$/, '');
+    if (host === 'youtu.be') {
+      const id = path.slice(1);
+      if (/^[\w-]{11}$/.test(id)) return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    }
+    if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) {
+      const v = u.searchParams.get('v') || '';
+      if (path === '/watch' && /^[\w-]{11}$/.test(v)) return `https://i.ytimg.com/vi/${v}/hqdefault.jpg`;
+      const m = path.match(/^\/(?:shorts|embed|live)\/([\w-]{11})$/);
+      if (m) return `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`;
+    }
+  } catch {}
+  return '';
+}
+
+function resolveDisplayPlatform(platform, rawUrl = '') {
+  if (!platform) return '';
+  try {
+    if (platform === 'YouTube' && rawUrl && new URL(rawUrl).hostname.toLowerCase() === 'music.youtube.com') {
+      return 'YouTube Music';
+    }
+  } catch {}
+  return platform;
+}
+
+function renderPlatformPill(el, platform, rawUrl = '', iconSize = 13) {
+  if (!el) return;
+  const resolved = resolveDisplayPlatform(platform, rawUrl);
+  if (!resolved) {
+    el.hidden = true;
+    el.textContent = '';
+    if (el.dataset) delete el.dataset.platform;
+    return;
+  }
+  el.hidden = false;
+  if (el.dataset) el.dataset.platform = resolved;
+  const spec = PLATFORM_ICONS[resolved];
+  if (spec && typeof document?.createElementNS === 'function' && typeof el.replaceChildren === 'function') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', String(iconSize));
+    svg.setAttribute('height', String(iconSize));
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', spec.fill ? 'platform-inline-svg is-fill' : 'platform-inline-svg');
+    svg.dataset.platform = resolved;
+    svg.innerHTML = spec.svg;
+    el.replaceChildren(svg, document.createTextNode ? document.createTextNode(resolved) : resolved);
+  } else {
+    el.textContent = resolved;
+  }
+}
+
 function sendBg(payload) {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(payload, (res) => resolve(res || {}));
   });
 }
 
-async function refreshToken() {
+async function ensureSessionToken(force = false) {
+  if (tokenLoaded && !force) return sessionToken;
   const res = await sendBg({ type: 'AKIS_GET_TOKEN' });
   sessionToken = res.token || '';
+  tokenLoaded = true;
   return sessionToken;
 }
 
 async function api(path, body) {
-  await refreshToken();
+  await ensureSessionToken(false);
   const headers = {
     'X-Linkten-Client': 'chrome-extension',
     'Accept-Language': UI_LANG
@@ -597,6 +702,7 @@ async function api(path, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401 && path !== 'login' && !path.startsWith('auth/2fa/')) {
+      sessionToken = '';
       showAuth(false);
     }
     const err = new Error(data.error || 'İşlem tamamlanamadı. Tekrar dene.');
@@ -611,14 +717,44 @@ function showMessage(text = '') {
   $('message').hidden = !text;
 }
 
+/* Synchronized Cover-Derived Ambiance across Page Backdrop, Composer Card & Result Card */
 function setAmbientThumb(src) {
-  const amb = $('popupAmbient');
-  if (!amb) return;
-  if (src && /^https:\/\//.test(src)) {
-    if (amb.getAttribute?.('src') !== src) amb.src = src;
-    amb.hidden = false;
-  } else {
-    amb.hidden = true;
+  const valid = Boolean(src && /^https:\/\//.test(src));
+  for (const id of ['popupAmbient', 'linkAmbient', 'resultAmbient']) {
+    const img = $(id);
+    if (!img) continue;
+    if (valid) {
+      if (img.getAttribute?.('src') !== src) img.src = src;
+      img.hidden = false;
+    } else {
+      img.hidden = true;
+      img.removeAttribute?.('src');
+    }
+  }
+  document.body?.classList?.toggle('has-scene-ambient', valid);
+  $('workspaceCard')?.classList?.toggle('has-ambient', valid);
+  $('result')?.classList?.toggle('has-ambient', valid);
+}
+
+function setPlatformAura(platform, rawUrl = '') {
+  const resolved = resolveDisplayPlatform(platform, rawUrl);
+  if (document.body?.dataset) {
+    if (resolved) document.body.dataset.platform = resolved;
+    else delete document.body.dataset.platform;
+  }
+  if (resolved && rawUrl && rawUrl !== lastGlintUrl) {
+    lastGlintUrl = rawUrl;
+    const glint = $('linkGlint');
+    glint?.animate?.(
+      [
+        { transform: 'translateX(-85%)', opacity: 0 },
+        { opacity: 0.9, offset: 0.45 },
+        { transform: 'translateX(85%)', opacity: 0 }
+      ],
+      { duration: 640, easing: 'cubic-bezier(.22,.72,.28,1)' }
+    );
+  } else if (!resolved) {
+    lastGlintUrl = '';
   }
 }
 
@@ -687,29 +823,71 @@ function updateDetectedPlatformBadge() {
   if ($('clearUrlBtn')) $('clearUrlBtn').hidden = !raw;
   const info = normalizeVideoUrl(raw);
   if (info) {
-    $('detectedPlatform').textContent = info.platform;
-    $('detectedPlatform').hidden = false;
+    renderPlatformPill($('detectedPlatform'), info.platform, raw, 13);
+    setPlatformAura(info.platform, raw);
+    const predictedThumb = predictThumbnailUrl(raw);
+    if (predictedThumb && (!inspectedJob || inspectedJob.url !== info.url)) {
+      setAmbientThumb(predictedThumb);
+    }
   } else {
-    $('detectedPlatform').hidden = true;
+    renderPlatformPill($('detectedPlatform'), '', '', 13);
+    setPlatformAura('', '');
+    if (!currentJobId) setAmbientThumb('');
   }
 }
 
+/* Account Header: Shows User's Real Display Name + Avatar (never raw email prefix!) */
 function applyAccountHeader(sessionData) {
   const user = sessionData?.account || sessionData?.user || sessionData || {};
+  const isAuthed = Boolean(sessionData?.authenticated);
   const isVip = Boolean(user.is_vip || sessionData?.is_vip);
-  if ($('vipBadge')) $('vipBadge').hidden = !isVip;
+  if ($('vipBadge')) $('vipBadge').hidden = !(isAuthed && isVip);
+
+  const chip = $('userChip');
+  const avatarEl = $('userAvatar');
   const pill = $('userPill');
   if (!pill) return;
-  const handle = user.username
-    ? `@${user.username}`
-    : typeof user.email === 'string' && user.email.includes('@')
-      ? user.email.split('@')[0]
-      : '';
-  if (handle && sessionData?.authenticated) {
-    pill.textContent = handle;
-    pill.hidden = false;
-  } else {
+
+  if (!isAuthed) {
     pill.hidden = true;
+    if (chip) chip.hidden = true;
+    return;
+  }
+
+  const displayName = String(user.display_name || user.full_name || user.name || '').trim();
+  const label = displayName
+    || (user.username ? `@${user.username}` : '')
+    || tr('yourAccount');
+
+  pill.textContent = label;
+  pill.hidden = false;
+  if (chip) chip.hidden = false;
+
+  if (avatarEl) {
+    const rawAvatar = user.avatar_url || '';
+    const avatarSrc = rawAvatar.startsWith('https://')
+      ? rawAvatar
+      : rawAvatar
+        ? `${BASE_URL}/${rawAvatar.replace(/^\/+/, '')}`
+        : '';
+    const initial = (displayName || user.username || user.email || 'L').replace(/^@/, '').trim().slice(0, 1).toUpperCase() || 'L';
+    if (avatarSrc && typeof document?.createElement === 'function' && typeof avatarEl.replaceChildren === 'function') {
+      const img = document.createElement('img');
+      img.src = avatarSrc;
+      img.alt = '';
+      img.addEventListener?.('error', () => {
+        avatarEl.textContent = initial;
+      });
+      avatarEl.replaceChildren(img);
+    } else {
+      avatarEl.textContent = initial;
+    }
+  }
+
+  // Hydrate server theme only if user has not set a local extension theme override
+  const serverTheme = user.preferences?.theme;
+  if ((serverTheme === 'light' || serverTheme === 'dark') && !hasSavedLocalTheme()) {
+    setThemeImmediate(serverTheme, false);
   }
 }
 
@@ -823,7 +1001,7 @@ function selectVideoEntry(index) {
     }
   }
   if (chosen.title) $('title').textContent = chosen.title;
-  const metaParts = [inspectedJob?.platform, durationLabel(chosen.duration ?? inspectedJob?.duration), qualityLabel(inspectedJob)].filter(Boolean);
+  const metaParts = [durationLabel(chosen.duration ?? inspectedJob?.duration), qualityLabel(inspectedJob)].filter(Boolean);
   $('metaSub').textContent = metaParts.join(' · ');
   if (chosen.thumbnail && /^https:\/\//.test(chosen.thumbnail)) {
     if ($('thumbnail').getAttribute?.('src') !== chosen.thumbnail) $('thumbnail').src = chosen.thumbnail;
@@ -882,7 +1060,8 @@ function renderQualities(values, estimatesOverride = null) {
   const recommended = outputMode === 'audio'
     ? options[0]
     : (heights.includes(1080) ? 1080 : options[0]);
-  const estimateMap = estimatesOverride || activeEntry?.estimates || inspectedJob?.estimates;
+  const sourceRef = activeEntry || inspectedJob;
+  const estimateMap = estimatesOverride || sourceRef?.estimates;
   $('qualityOptions').replaceChildren(
     ...options.map((height) => {
       const btn = document.createElement('button');
@@ -899,7 +1078,9 @@ function renderQualities(values, estimatesOverride = null) {
             : `${height}p`;
       const sub = document.createElement('span');
       sub.className = 'quality-size';
-      const bytes = estimateMap?.[outputMode]?.[String(height)];
+      const bytes = height === 'best' && outputMode === 'video'
+        ? (sourceRef?.best_source_bytes || estimateMap?.video?.best)
+        : estimateMap?.[outputMode]?.[String(height)];
       const sz = sizeLabel(bytes);
       if (sz) sub.textContent = sz;
       btn.append(title, sub);
@@ -909,7 +1090,7 @@ function renderQualities(values, estimatesOverride = null) {
   );
 }
 
-function renderCollection(items, collectionTitle = '') {
+function renderCollection(items, collectionTitle = '', platform = 'Spotify') {
   const box = $('collectionBox');
   const listEl = $('collectionList');
   if (!box || !listEl || typeof listEl.replaceChildren !== 'function') return;
@@ -918,6 +1099,7 @@ function renderCollection(items, collectionTitle = '') {
   if (collectionTitle) {
     $('video').hidden = false;
     $('title').textContent = collectionTitle;
+    renderPlatformPill($('resultPlatformBadge'), platform, $('url')?.value || '', 12);
   }
   const refreshMeta = () => {
     if ($('collectionMeta')) {
@@ -990,6 +1172,7 @@ async function refreshActiveBackgroundQueue() {
         currentJobId = item.jobId;
         if (item.url && $('url')) {
           $('url').value = item.url;
+          lastInspectedUrl = item.url;
           updateDetectedPlatformBadge();
         }
         $('result').hidden = false;
@@ -1002,6 +1185,47 @@ async function refreshActiveBackgroundQueue() {
   );
   box.hidden = false;
   return allJobs;
+}
+
+/* Real-Time SSE Stream (0ms push parity with linkten.app web) */
+function openJobStream() {
+  if (typeof EventSource !== 'function' || sseSource) return;
+  try {
+    const es = new EventSource(API_BASE + 'jobs/stream', { withCredentials: true });
+    sseSource = es;
+    es.addEventListener('open', () => {
+      sseActive = true;
+    });
+    es.addEventListener('jobs', (ev) => {
+      sseActive = true;
+      try {
+        const snap = JSON.parse(ev.data || '{}');
+        const items = Array.isArray(snap.items) ? snap.items : [];
+        if (currentJobId) {
+          const match = items.find((it) => it.id === currentJobId);
+          if (match) {
+            clearTimeout(pollTimer);
+            applyJobPayload(match, generation);
+          }
+        }
+      } catch {}
+    });
+    es.addEventListener('error', () => {
+      sseActive = false;
+      try { es.close(); } catch {}
+      if (sseSource === es) sseSource = null;
+    });
+  } catch {
+    sseActive = false;
+  }
+}
+
+function closeJobStream() {
+  sseActive = false;
+  if (sseSource) {
+    try { sseSource.close(); } catch {}
+    sseSource = null;
+  }
 }
 
 async function handleRecoverableError(job, token) {
@@ -1091,18 +1315,23 @@ async function handleRecoverableError(job, token) {
   card.hidden = false;
 }
 
-async function startInspect(urlOverride) {
+async function startInspect(urlOverride, { force = false } = {}) {
   const raw = (urlOverride || $('url').value || '').trim();
   const normalized = normalizeVideoUrl(raw);
   if (!normalized) {
-    showMessage(tr('unsupportedUrl'));
+    if (force) showMessage(tr('unsupportedUrl'));
     return;
   }
+  if (!force && normalized.url === lastInspectedUrl && currentJobId) {
+    return;
+  }
+  lastInspectedUrl = normalized.url;
   $('url').value = normalized.url;
   updateDetectedPlatformBadge();
   showMessage('');
   hideRecoveryCard();
   clearTimeout(pollTimer);
+  clearTimeout(autoInputTimer);
   const token = ++generation;
   currentJobMediaType = null;
   inspectedJob = null;
@@ -1117,6 +1346,10 @@ async function startInspect(urlOverride) {
     $('extSubtitleLang').replaceChildren();
   }
   updateFineBadge();
+
+  // Instant cover preview for YouTube/YT Music at t=0ms
+  const predictedThumb = predictThumbnailUrl(raw);
+  setAmbientThumb(predictedThumb);
 
   $('result').hidden = false;
   $('busy').hidden = false;
@@ -1134,7 +1367,6 @@ async function startInspect(urlOverride) {
   setProgress(null);
 
   try {
-    // Dedicated YouTube playlist endpoint
     if (normalized.platform === 'YouTube' && normalized.url.includes('/playlist?list=')) {
       const pl = await api('playlist/inspect', { url: normalized.url });
       if (token !== generation) return;
@@ -1144,12 +1376,13 @@ async function startInspect(urlOverride) {
         url: e.url || (e.id ? `https://www.youtube.com/watch?v=${e.id}` : ''),
         title: e.title || e.id || ''
       })).filter((e) => e.url);
-      if ($('metaSub')) $('metaSub').textContent = `YouTube · ${items.length}`;
-      renderCollection(items, pl.title || 'YouTube Playlist');
+      if ($('metaSub')) $('metaSub').textContent = `${items.length}`;
+      renderCollection(items, pl.title || 'YouTube Playlist', 'YouTube');
       return;
     }
 
-    const res = await api('inspect', { url: normalized.url, include_photos: true });
+    // Exact parity with linkten.app web (`photo_choice: true` enables instant _find_reusable_job cache hits!)
+    const res = await api('inspect', { url: normalized.url, include_photos: true, photo_choice: true });
     if (token !== generation) return;
     currentJobId = res.id;
     if (res.media_type) currentJobMediaType = res.media_type;
@@ -1157,6 +1390,7 @@ async function startInspect(urlOverride) {
     pollJob(token);
   } catch (err) {
     if (token !== generation) return;
+    lastInspectedUrl = '';
     $('busy').hidden = true;
     showMessage(err.message);
   }
@@ -1187,7 +1421,7 @@ async function startDownload(quality, mode = outputMode) {
       if ($('extLoudnorm')?.checked) payload.loudnorm = true;
     } else if ($('extSubtitleLang')?.value) {
       payload.subtitle_lang = $('extSubtitleLang').value;
-      payload.subtitle_mode = 'sidecar';
+      payload.subtitle_mode = 'srt';
     }
     const rawStart = $('extClipStart')?.value ?? '';
     const rawEnd = $('extClipEnd')?.value ?? '';
@@ -1219,142 +1453,155 @@ async function startDownload(quality, mode = outputMode) {
   }
 }
 
+async function applyJobPayload(job, token) {
+  if (token !== generation || !job) return true;
+  if (job.media_type) currentJobMediaType = job.media_type;
+  $('retryButton').hidden = !['error', 'cancelled'].includes(job.status);
+  $('transferDetails').textContent = transferDetails(job);
+
+  if (job.platform) {
+    setPlatformAura(job.platform, job.url || $('url')?.value || '');
+  }
+
+  if (job.title) {
+    $('video').hidden = false;
+    $('video').classList?.toggle('is-square-cover', job.platform === 'Spotify');
+    $('title').textContent = job.title;
+    renderPlatformPill($('resultPlatformBadge'), job.platform, job.url || $('url')?.value || '', 12);
+    const metaParts = [durationLabel(job.duration), qualityLabel(job)].filter(Boolean);
+    $('metaSub').textContent = metaParts.join(' · ');
+    if (job.thumbnail && /^https:\/\//.test(job.thumbnail)) {
+      if ($('thumbnail').getAttribute?.('src') !== job.thumbnail) {
+        $('thumbnail').src = job.thumbnail;
+      }
+      $('thumbnail').hidden = false;
+      setAmbientThumb(job.thumbnail);
+    } else if (!predictThumbnailUrl($('url')?.value || '')) {
+      $('thumbnail').hidden = true;
+    }
+  }
+
+  if (job.status === 'ready' && !job.auto_prepare) {
+    inspectedJob = job;
+    hideRecoveryCard();
+    $('busy').hidden = true;
+    $('cancelButton').hidden = true;
+
+    if (Array.isArray(job.spotify_tracks) && job.spotify_tracks.length > 0) {
+      const tracks = job.spotify_tracks
+        .map((t) => ({
+          url: t.url || (t.id ? `https://open.spotify.com/track/${t.id}` : ''),
+          title: t.name || t.title || '',
+          artist: t.artist || ''
+        }))
+        .filter((t) => t.url);
+      renderCollection(tracks, job.title || 'Spotify', job.platform || 'Spotify');
+      return true;
+    }
+
+    if ($('photoReadyRow')) {
+      if (job.photo_post) {
+        const pCount = job.mixed_photo_count || 1;
+        if ($('photoReadyLabel')) $('photoReadyLabel').textContent = `${pCount} ${tr('photosWord')}`;
+        $('photoReadyRow').hidden = false;
+      } else {
+        $('photoReadyRow').hidden = true;
+      }
+    }
+
+    const rawQualities = Array.isArray(job.qualities)
+      ? job.qualities
+      : (Array.isArray(job.video_qualities) ? job.video_qualities : []);
+    const isAudioOnly = Boolean(job.audio_only) || (
+      rawQualities.length === 0 &&
+      job.audio_available !== false &&
+      !job.photo_post
+    );
+    const videoLabel = $('videoMode')?.parentElement;
+    if (isAudioOnly) {
+      outputMode = 'audio';
+      if ($('audioMode')) $('audioMode').checked = true;
+      if (videoLabel) videoLabel.hidden = true;
+    } else if (videoLabel) {
+      videoLabel.hidden = false;
+    }
+
+    const hasMultiple = renderVideoEntries(job);
+    if (!hasMultiple) {
+      $('audioMode').disabled = job.audio_available === false;
+      $('formatControls').hidden = isAudioOnly || job.audio_available === false;
+      syncCustomizationVisibility(job);
+      renderQualities(rawQualities);
+    }
+    $('qualitySettings').hidden = Boolean(job.photo_post && !job.audio_available);
+    return true;
+  }
+
+  if (job.status === 'complete') {
+    hideRecoveryCard();
+    if ($('videoEntries')) $('videoEntries').hidden = true;
+    if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
+    if ($('collectionBox')) $('collectionBox').hidden = true;
+    $('busy').hidden = true;
+    $('cancelButton').hidden = true;
+    $('qualitySettings').hidden = true;
+    $('completed').hidden = false;
+    const isImage = job.media_type === 'image';
+    const photoCount = Array.isArray(job.items) ? job.items.length : (job.image_count || 0);
+    const mb = ((job.size || 0) / 1048576).toFixed(1);
+    const fmtTag = job.mode === 'audio' ? String(job.audio_format || 'mp3').toUpperCase() : 'MP4';
+    $('size').textContent = isImage
+      ? `${tr('readyLabel')} · ${photoCount || 1} ${tr('photosWord')} · ${mb} MB (ZIP)`
+      : `${tr('readyLabel')} · ${mb} MB (${fmtTag})`;
+    refreshActiveBackgroundQueue();
+    return true;
+  }
+
+  if (job.status === 'cancelled') {
+    hideRecoveryCard();
+    $('busy').hidden = true;
+    $('cancelButton').hidden = true;
+    $('metaSub').textContent = tr('cancelledMsg');
+    refreshActiveBackgroundQueue();
+    return true;
+  }
+
+  if (job.status === 'error') {
+    $('busy').hidden = true;
+    $('cancelButton').hidden = true;
+    showMessage(job.error || 'Video hazırlanamadı.');
+    if (RECOVERABLE_CODES.has(job.error_code)) {
+      await handleRecoverableError(job, token);
+    } else {
+      hideRecoveryCard();
+    }
+    refreshActiveBackgroundQueue();
+    return true;
+  }
+
+  $('statusText').textContent =
+    job.status === 'cancelling'
+      ? tr('cancelling')
+      : job.status === 'queued'
+        ? tr('queued')
+        : job.status === 'inspecting'
+          ? tr('fetchingInfo')
+          : job.mode === 'audio'
+            ? tr('preparingAudio')
+            : tr('preparingVideo');
+  setProgress(job.status === 'downloading' ? job.progress : null);
+  return false;
+}
+
 async function pollJob(token) {
   if (token !== generation || !currentJobId) return;
   try {
     const job = await api(`jobs/${currentJobId}`);
     if (token !== generation) return;
-    if (job.media_type) currentJobMediaType = job.media_type;
-    $('retryButton').hidden = !['error', 'cancelled'].includes(job.status);
-    $('transferDetails').textContent = transferDetails(job);
-
-    if (job.title) {
-      $('video').hidden = false;
-      $('title').textContent = job.title;
-      const metaParts = [job.platform, durationLabel(job.duration), qualityLabel(job)].filter(Boolean);
-      $('metaSub').textContent = metaParts.join(' · ');
-      if (job.thumbnail && /^https:\/\//.test(job.thumbnail)) {
-        if ($('thumbnail').getAttribute('src') !== job.thumbnail) {
-          $('thumbnail').src = job.thumbnail;
-        }
-        $('thumbnail').hidden = false;
-        setAmbientThumb(job.thumbnail);
-      } else {
-        $('thumbnail').hidden = true;
-      }
-    }
-
-    if (job.status === 'ready' && !job.auto_prepare) {
-      inspectedJob = job;
-      hideRecoveryCard();
-      $('busy').hidden = true;
-      $('cancelButton').hidden = true;
-
-      // Spotify album / playlist collection
-      if (Array.isArray(job.spotify_tracks) && job.spotify_tracks.length > 0) {
-        const tracks = job.spotify_tracks
-          .map((t) => ({
-            url: t.url || (t.id ? `https://open.spotify.com/track/${t.id}` : ''),
-            title: t.name || t.title || '',
-            artist: t.artist || ''
-          }))
-          .filter((t) => t.url);
-        renderCollection(tracks, job.title || 'Spotify');
-        return;
-      }
-
-      if ($('photoReadyRow')) {
-        if (job.photo_post) {
-          const pCount = job.mixed_photo_count || 1;
-          if ($('photoReadyLabel')) $('photoReadyLabel').textContent = `${pCount} ${tr('photosWord')}`;
-          $('photoReadyRow').hidden = false;
-        } else {
-          $('photoReadyRow').hidden = true;
-        }
-      }
-
-      const rawQualities = Array.isArray(job.qualities)
-        ? job.qualities
-        : (Array.isArray(job.video_qualities) ? job.video_qualities : []);
-      const isAudioOnly = Boolean(job.audio_only) || (
-        rawQualities.length === 0 &&
-        job.audio_available !== false &&
-        !job.photo_post
-      );
-      const videoLabel = $('videoMode')?.parentElement;
-      if (isAudioOnly) {
-        outputMode = 'audio';
-        if ($('audioMode')) $('audioMode').checked = true;
-        if (videoLabel) videoLabel.hidden = true;
-      } else if (videoLabel) {
-        videoLabel.hidden = false;
-      }
-
-      const hasMultiple = renderVideoEntries(job);
-      if (!hasMultiple) {
-        $('audioMode').disabled = job.audio_available === false;
-        $('formatControls').hidden = job.audio_available === false && !isAudioOnly;
-        syncCustomizationVisibility(job);
-        renderQualities(rawQualities);
-      }
-      $('qualitySettings').hidden = Boolean(job.photo_post && !job.audio_available);
-      return;
-    }
-
-    if (job.status === 'complete') {
-      hideRecoveryCard();
-      if ($('videoEntries')) $('videoEntries').hidden = true;
-      if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
-      if ($('collectionBox')) $('collectionBox').hidden = true;
-      $('busy').hidden = true;
-      $('cancelButton').hidden = true;
-      $('qualitySettings').hidden = true;
-      $('completed').hidden = false;
-      const isImage = job.media_type === 'image';
-      const photoCount = Array.isArray(job.items) ? job.items.length : (job.image_count || 0);
-      const mb = ((job.size || 0) / 1048576).toFixed(1);
-      const fmtTag = job.mode === 'audio' ? String(job.audio_format || 'mp3').toUpperCase() : 'MP4';
-      $('size').textContent = isImage
-        ? `${tr('readyLabel')} · ${photoCount || 1} ${tr('photosWord')} · ${mb} MB (ZIP)`
-        : `${tr('readyLabel')} · ${mb} MB (${fmtTag})`;
-      refreshActiveBackgroundQueue();
-      return;
-    }
-
-    if (job.status === 'cancelled') {
-      hideRecoveryCard();
-      $('busy').hidden = true;
-      $('cancelButton').hidden = true;
-      $('metaSub').textContent = tr('cancelledMsg');
-      refreshActiveBackgroundQueue();
-      return;
-    }
-
-    if (job.status === 'error') {
-      $('busy').hidden = true;
-      $('cancelButton').hidden = true;
-      showMessage(job.error || 'Video hazırlanamadı.');
-      if (RECOVERABLE_CODES.has(job.error_code)) {
-        await handleRecoverableError(job, token);
-      } else {
-        hideRecoveryCard();
-      }
-      refreshActiveBackgroundQueue();
-      return;
-    }
-
-    $('statusText').textContent =
-      job.status === 'cancelling'
-        ? tr('cancelling')
-        : job.status === 'queued'
-          ? tr('queued')
-          : job.status === 'inspecting'
-            ? tr('fetchingInfo')
-            : job.mode === 'audio'
-              ? tr('preparingAudio')
-              : tr('preparingVideo');
-    setProgress(job.status === 'downloading' ? job.progress : null);
-    pollTimer = setTimeout(() => pollJob(token), job.status === 'inspecting' ? 250 : 380);
+    const done = await applyJobPayload(job, token);
+    if (done) return;
+    const delay = sseActive ? 900 : (job.status === 'inspecting' ? 180 : 320);
+    pollTimer = setTimeout(() => pollJob(token), delay);
   } catch (err) {
     if (token !== generation) return;
     $('busy').hidden = true;
@@ -1384,14 +1631,15 @@ async function readClipboardText() {
 
 async function detectActiveTab() {
   try {
-    const trackedRes = await sendBg({ type: 'AKIS_GET_TRACKED_JOBS' }).catch(() => ({ jobs: [] }));
+    const [trackedRes, tabs] = await Promise.all([
+      sendBg({ type: 'AKIS_GET_TRACKED_JOBS' }).catch(() => ({ jobs: [] })),
+      chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])
+    ]);
     const trackedList = normalizeTrackedJobsList(trackedRes);
-
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = Array.isArray(tabs) ? tabs[0] : null;
     if (tab) activeTabId = tab.id;
     const tabInfo = tab && tab.url ? normalizeVideoUrl(tab.url) : null;
 
-    // Reconnect immediately if an active background job matches this tab (or if tab has no media URL)
     const matchingTracked = tabInfo
       ? trackedList.find((j) => j.url === tabInfo.url || j.tabId === tab.id)
       : trackedList[0];
@@ -1399,6 +1647,7 @@ async function detectActiveTab() {
     if (matchingTracked && matchingTracked.jobId) {
       currentJobId = matchingTracked.jobId;
       if (matchingTracked.url) {
+        lastInspectedUrl = matchingTracked.url;
         $('url').value = matchingTracked.url;
         updateDetectedPlatformBadge();
       }
@@ -1412,9 +1661,9 @@ async function detectActiveTab() {
     }
 
     if (tabInfo) {
-      $('url').value = tabInfo.url;
+      $('url').value = tab.url;
       updateDetectedPlatformBadge();
-      startInspect(tabInfo.url);
+      startInspect(tab.url);
     }
     refreshActiveBackgroundQueue();
   } catch {
@@ -1506,6 +1755,7 @@ async function finalizeAuthResult(res, remember) {
     throw new Error(res?.error || 'Oturum doğrulanamadı. Lütfen tekrar giriş yap.');
   }
   sessionToken = token;
+  tokenLoaded = true;
   await sendBg({ type: 'AKIS_SET_TOKEN', token, remember });
   resetAuthView();
   showAuth(true);
@@ -1516,33 +1766,61 @@ function showAuth(authenticated) {
   $('loginSection').hidden = authenticated;
   $('panelSection').hidden = !authenticated;
   $('extFooter').hidden = !authenticated;
-  if (!authenticated && $('userPill')) $('userPill').hidden = true;
-  if (!authenticated && $('vipBadge')) $('vipBadge').hidden = true;
-  if (authenticated) {
-    detectActiveTab();
-  } else {
+  if (!authenticated) {
+    panelInitialized = false;
+    closeJobStream();
+    if ($('userPill')) $('userPill').hidden = true;
+    if ($('userChip')) $('userChip').hidden = true;
+    if ($('vipBadge')) $('vipBadge').hidden = true;
     resetAuthView();
     $('email')?.focus?.();
+  } else if (!panelInitialized) {
+    panelInitialized = true;
+    openJobStream();
+    detectActiveTab();
   }
 }
 
-function applyThemeChoice(choice) {
-  themeChoice = choice || 'auto';
+/* Instant Zero-Lag Theme Switcher (direct Dark <-> Light on every click) */
+function hasSavedLocalTheme() {
+  try {
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem('linkten_ext_theme') : '';
+    return v === 'light' || v === 'dark';
+  } catch {
+    return false;
+  }
+}
+
+function currentEffectiveTheme() {
+  const attr = document.documentElement?.getAttribute?.('data-theme');
+  if (attr === 'light' || attr === 'dark') return attr;
+  const sysLight = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)')?.matches;
+  return sysLight ? 'light' : 'dark';
+}
+
+function setThemeImmediate(next, persist = true) {
   const root = document.documentElement;
   if (!root || typeof root.setAttribute !== 'function') return;
-  if (themeChoice === 'light' || themeChoice === 'dark') {
-    root.setAttribute('data-theme', themeChoice);
-  } else if (typeof root.removeAttribute === 'function') {
-    root.removeAttribute('data-theme');
+  root.classList?.add('theme-switching');
+  root.setAttribute('data-theme', next);
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => root.classList?.remove('theme-switching'));
+    });
+  } else {
+    root.classList?.remove('theme-switching');
+  }
+  if (persist) {
+    try { localStorage.setItem('linkten_ext_theme', next); } catch {}
+    try { chrome.storage.local.set({ extTheme: next }); } catch {}
   }
 }
 
 applyStaticTranslations();
 
 $('themeToggleBtn')?.addEventListener('click', () => {
-  const next = themeChoice === 'dark' ? 'light' : themeChoice === 'light' ? 'auto' : 'dark';
-  applyThemeChoice(next);
-  try { chrome.storage.local.set({ extTheme: next }); } catch {}
+  const next = currentEffectiveTheme() === 'dark' ? 'light' : 'dark';
+  setThemeImmediate(next, true);
 });
 
 $('togglePasswordBtn')?.addEventListener('click', () => {
@@ -1644,32 +1922,63 @@ $('logoutButton').addEventListener('click', async () => {
   }
   await sendBg({ type: 'AKIS_CLEAR_TOKEN' });
   sessionToken = '';
+  tokenLoaded = true;
+  lastInspectedUrl = '';
   setAmbientThumb('');
+  setPlatformAura('', '');
   showAuth(false);
 });
 
+/* Instant Auto-Inspect on Paste & Supported URL Input (matches linkten.app) */
 $('url').addEventListener('input', () => {
+  clearTimeout(autoInputTimer);
   updateDetectedPlatformBadge();
+  const val = ($('url').value || '').trim();
+  if (!val) {
+    lastInspectedUrl = '';
+    return;
+  }
+  const norm = normalizeVideoUrl(val);
+  if (norm && norm.url !== lastInspectedUrl) {
+    autoInputTimer = setTimeout(() => startInspect(val), 110);
+  }
+});
+
+$('url').addEventListener('paste', (e) => {
+  const pasted = e.clipboardData?.getData?.('text')?.trim() || '';
+  if (!pasted) return;
+  const norm = normalizeVideoUrl(pasted);
+  if (norm) {
+    e.preventDefault?.();
+    clearTimeout(autoInputTimer);
+    $('url').value = pasted;
+    updateDetectedPlatformBadge();
+    startInspect(pasted, { force: true });
+  }
 });
 
 $('clearUrlBtn')?.addEventListener('click', () => {
   clearTimeout(pollTimer);
+  clearTimeout(autoInputTimer);
   generation++;
   currentJobId = null;
   inspectedJob = null;
+  lastInspectedUrl = '';
   $('url').value = '';
   updateDetectedPlatformBadge();
   $('result').hidden = true;
   showMessage('');
   hideRecoveryCard();
   setAmbientThumb('');
+  setPlatformAura('', '');
   $('url').focus?.();
   refreshActiveBackgroundQueue();
 });
 
 $('linkForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  startInspect();
+  clearTimeout(autoInputTimer);
+  startInspect(undefined, { force: true });
 });
 
 $('pasteButton').addEventListener('click', async () => {
@@ -1680,9 +1989,10 @@ $('pasteButton').addEventListener('click', async () => {
     $('url').focus();
     return;
   }
+  clearTimeout(autoInputTimer);
   $('url').value = text;
   updateDetectedPlatformBadge();
-  startInspect(text);
+  startInspect(text, { force: true });
 });
 
 $('formatControls').addEventListener('change', (e) => {
@@ -1690,7 +2000,8 @@ $('formatControls').addEventListener('change', (e) => {
     outputMode = e.target.value;
     syncCustomizationVisibility(inspectedJob);
     if (inspectedJob) {
-      renderQualities(activeEntry?.qualities || inspectedJob.qualities || [], activeEntry?.estimates || inspectedJob.estimates);
+      const rawQ = activeEntry?.qualities || inspectedJob.qualities || inspectedJob.video_qualities || [];
+      renderQualities(rawQ, activeEntry?.estimates || inspectedJob.estimates);
     }
   }
 });
@@ -1707,7 +2018,8 @@ $('audioFormatBar')?.addEventListener('click', (e) => {
     }
   }
   if (inspectedJob) {
-    renderQualities(activeEntry?.qualities || inspectedJob.qualities || [], activeEntry?.estimates || inspectedJob.estimates);
+    const rawQ = activeEntry?.qualities || inspectedJob.qualities || inspectedJob.video_qualities || [];
+    renderQualities(rawQ, activeEntry?.estimates || inspectedJob.estimates);
   }
 });
 
@@ -1903,21 +2215,35 @@ $('thumbnail').addEventListener('error', () => {
   $('thumbnail').hidden = true;
 });
 
+for (const id of ['popupAmbient', 'linkAmbient', 'resultAmbient']) {
+  $(id)?.addEventListener?.('error', () => setAmbientThumb(''));
+}
+
 chrome.storage.local.get(['inPageButton', 'extTheme'], (res) => {
   $('inPageToggle').checked = res.inPageButton !== false;
-  if (res.extTheme) applyThemeChoice(res.extTheme);
+  if ((res.extTheme === 'light' || res.extTheme === 'dark') && !hasSavedLocalTheme()) {
+    setThemeImmediate(res.extTheme, true);
+  }
 });
 
 $('inPageToggle').addEventListener('change', () => {
   chrome.storage.local.set({ inPageButton: $('inPageToggle').checked });
 });
 
-api('session')
-  .then((res) => {
+/* Parallel Zero-Waterfall Startup: if session token exists locally, open workspace & start inspect in parallel with /api/session */
+(async () => {
+  const existingToken = await ensureSessionToken(false).catch(() => '');
+  if (existingToken) {
+    showAuth(true);
+  }
+  try {
+    const res = await api('session');
     applyAccountHeader(res);
     showAuth(Boolean(res.authenticated));
-  })
-  .catch(() => {
-    showAuth(false);
-    showMessage(tr('offlineErr'));
-  });
+  } catch {
+    if (!existingToken) {
+      showAuth(false);
+      showMessage(tr('offlineErr'));
+    }
+  }
+})();

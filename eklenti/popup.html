@@ -2,51 +2,51 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Linkten</title>
   <link rel="stylesheet" href="popup.css">
-  <script src="popup.js" defer></script>
 </head>
 <body>
-  <div class="ambient" aria-hidden="true">
-    <img id="popupAmbient" class="ambient-cover" alt="" referrerpolicy="no-referrer" hidden>
+  <div id="popupAmbientStage" class="ambient" aria-hidden="true">
+    <img id="popupAmbient" class="ambient-scene" alt="" referrerpolicy="no-referrer" hidden>
     <div class="ambient-halo"></div>
-    <div class="ambient-arc"></div>
+    <div class="ambient-platform-glow"></div>
   </div>
 
   <header class="topbar">
-    <a class="brand" href="https://linkten.app/" target="_blank" rel="noreferrer">
-      <img src="icons/linkten.svg" width="25" height="25" alt="">
-      <span class="brand-word">Linkten</span>
-      <span id="vipBadge" class="vip-pill" hidden>+</span>
+    <a class="brand" href="https://linkten.app/" target="_blank" rel="noopener">
+      <img src="icons/linkten.svg" width="26" height="26" alt="">
+      <span>Linkten</span>
+      <span id="vipBadge" class="vip-pill" title="Linkten+" hidden>Linkten+</span>
     </a>
     <div class="header-actions">
-      <span id="userPill" class="user-pill" hidden></span>
-      <button id="themeToggleBtn" type="button" class="quiet icon-btn" aria-label="Temayı değiştir" title="Temayı değiştir">
-        <svg class="icon-sun" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
-        <svg class="icon-moon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      <button id="themeToggleBtn" class="quiet theme-toggle" type="button" title="Temayı değiştir" aria-label="Temayı değiştir">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
       </button>
-      <button id="openWebBtn" type="button" class="quiet" data-i18n="openWeb">Panel ↗</button>
+      <a id="userChip" class="user-chip" href="https://linkten.app/profil" target="_blank" rel="noopener" hidden title="Profili aç">
+        <span id="userAvatar" class="user-avatar" aria-hidden="true">L</span>
+        <span id="userPill" class="user-pill" hidden></span>
+      </a>
+      <button id="openWebBtn" class="quiet open-web-btn" type="button" data-i18n="openWeb">Panel ↗</button>
     </div>
   </header>
 
   <main>
-    <!-- Giriş Ekranı -->
-    <section id="loginSection" class="surface glass auth-surface" hidden>
+    <section id="loginSection" class="surface glass auth-card" hidden>
       <div id="authView">
         <div class="auth-head">
-          <h1 id="authHeading" data-i18n="signIn">Giriş yap</h1>
-          <p id="authIntro" class="intro" data-i18n="signInIntro">Devam etmek için Linkten hesabınla oturum aç.</p>
+          <h1 id="authHeading" data-i18n="signIn">Linkten’e giriş yap</h1>
+          <p id="authIntro" class="intro" data-i18n="signInIntro">Kaldığın yerden devam et.</p>
         </div>
 
         <form id="loginForm" class="auth-form">
           <div class="field-wrap">
-            <input id="email" type="email" autocomplete="username" inputmode="email" maxlength="254" placeholder="E-posta adresi" data-i18n-placeholder="emailPh" required>
+            <input id="email" type="email" autocomplete="username" placeholder="E-posta adresi" data-i18n-ph="emailPh" required>
           </div>
           <div class="field-wrap password-wrap">
-            <input id="password" type="password" autocomplete="current-password" maxlength="128" placeholder="Şifre" data-i18n-placeholder="passwordPh" required>
-            <button id="togglePasswordBtn" type="button" class="quiet icon-btn pw-toggle" aria-label="Şifreyi göster" title="Şifreyi göster">
-              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <input id="password" type="password" autocomplete="current-password" placeholder="Şifre" data-i18n-ph="passwordPh" required>
+            <button id="togglePasswordBtn" class="quiet icon-btn pw-toggle" type="button" aria-label="Şifreyi göster" title="Şifreyi göster">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
           <label class="remember">
@@ -59,55 +59,69 @@
           </button>
           <div class="auth-divider"><span data-i18n="or">veya</span></div>
           <button id="googleWebLoginBtn" type="button" class="quiet auth-web-btn">
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10H12v-4h5.6A6 6 0 1 1 12 6c1.5 0 2.9.5 4 1.5l2.8-2.8A10 10 0 0 0 12 2Z" fill="currentColor" stroke="none"/></svg>
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M21.35 11.1H12v2.9h5.35c-.25 1.4-.98 2.55-2.1 3.3v2.75h3.4c1.99-1.83 3.15-4.54 3.15-7.8 0-.73-.08-1.45-.45-2.15Z"/><path fill="currentColor" opacity=".78" d="M12 21c2.85 0 5.25-.94 7-2.55l-3.4-2.75c-.95.64-2.17 1.03-3.6 1.03-2.76 0-5.1-1.86-5.94-4.37H2.55v2.83A10.5 10.5 0 0 0 12 21Z"/></svg>
             <span data-i18n="googleOrWeb">Google veya Web ile Giriş Yap</span>
           </button>
         </form>
 
         <form id="twoFactorForm" class="auth-form" hidden>
-          <input id="twoFactorCode" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="32" placeholder="6 haneli doğrulama kodu" required>
+          <div class="field-wrap">
+            <input id="twoFactorCode" type="text" autocomplete="one-time-code" maxlength="16" placeholder="6 haneli doğrulama kodu" required>
+          </div>
           <button id="twoFactorVerifyBtn" type="submit" class="primary-submit">
             <span data-i18n="verify">Doğrula</span>
             <span aria-hidden="true">→</span>
           </button>
           <div class="auth-2fa-actions">
             <button id="twoFactorBackBtn" type="button" class="quiet" data-i18n="back">Geri</button>
-            <button id="twoFactorResendBtn" type="button" class="quiet" hidden data-i18n="resendCode">Kodu yeniden gönder</button>
+            <button id="twoFactorResendBtn" type="button" class="quiet" data-i18n="resendCode" hidden>Kodu yeniden gönder</button>
           </div>
         </form>
       </div>
     </section>
 
-    <!-- Ana İndirme Çalışma Alanı -->
-    <section id="panelSection" class="surface glass workspace-surface" hidden>
-      <form id="linkForm" novalidate>
-        <div class="input-row">
-          <svg class="link-glyph" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m10 13 4-4m-7 7-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 1 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(1 0)"/></svg>
-          <span id="detectedPlatform" class="detected-platform" hidden></span>
-          <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="Bağlantıyı yapıştır…" data-i18n-placeholder="pastePh" required>
-          <button id="clearUrlBtn" class="quiet icon-btn clear-btn" type="button" aria-label="Bağlantıyı temizle" title="Temizle" hidden>
-            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-          </button>
-          <button id="pasteButton" class="quiet icon-btn" type="button" aria-label="Yapıştır" title="Panodan yapıştır">
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="8" y="4" width="8" height="4" rx="2"/><path d="M8 6H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2"/></svg>
-          </button>
-          <button id="inspectButton" type="submit" aria-label="Bağlantıyı aç" title="Bağlantıyı aç">
-            <span class="inspect-label" data-i18n="openBtn">Aç</span>
-            <span aria-hidden="true">→</span>
-          </button>
+    <section id="panelSection" class="panel-stack" hidden>
+      <!-- Card 1: Link Composer Bar (matches #workspaceShell on linkten.app) -->
+      <div id="workspaceCard" class="surface glass workspace-surface">
+        <div class="result-ambient-stage" aria-hidden="true">
+          <img id="linkAmbient" class="result-ambient" alt="" referrerpolicy="no-referrer" hidden>
         </div>
-      </form>
+        <span class="workspace-link-feedback" aria-hidden="true"><span id="linkGlint"></span></span>
 
-      <div id="emptyState" class="empty-hint">
-        <span data-i18n="emptyHint">Açık sekmedeki medya otomatik algılanır veya yukarıya herhangi bir link yapıştırabilirsin.</span>
+        <form id="linkForm" novalidate>
+          <div id="inputRow" class="input-row">
+            <svg class="link-glyph" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m10 13 4-4m-7 7-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 1 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(1 0)"/></svg>
+            <span id="detectedPlatform" class="detected-platform" hidden></span>
+            <input id="url" type="url" inputmode="url" placeholder="Bağlantıyı yapıştır…" data-i18n-ph="pastePh" autocomplete="off" spellcheck="false">
+            <div class="link-actions">
+              <button id="clearUrlBtn" class="quiet icon-btn clear-btn" type="button" title="Temizle" aria-label="Temizle" hidden>
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+              <button id="pasteButton" class="quiet icon-btn paste-btn" type="button" title="Panodan yapıştır" aria-label="Panodan yapıştır">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="8" y="4" width="8" height="4" rx="1.8"/><path d="M8 6H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2M9 13h6m-6 4h6"/></svg>
+              </button>
+              <button id="inspectButton" class="submit-arrow-btn" type="submit" title="Bağlantıyı aç" aria-label="Bağlantıyı aç">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <p id="emptyStateHint" class="empty-hint" data-i18n="emptyHint">Bağlantıyı yapıştırdığında video bilgileri ve kalite seçenekleri otomatik yüklenir.</p>
       </div>
 
-      <div id="result" class="result-area" hidden>
+      <!-- Card 2: Frosted Cover-Ambient Media Card (matches #result on linkten.app) -->
+      <div id="result" class="surface glass result-card" hidden>
+        <div class="result-ambient-stage" aria-hidden="true">
+          <img id="resultAmbient" class="result-ambient" alt="" referrerpolicy="no-referrer" hidden>
+        </div>
+
         <div id="video" class="video-summary" hidden>
           <div class="thumb-frame">
             <img id="thumbnail" alt="" referrerpolicy="no-referrer" hidden>
           </div>
-          <div class="video-meta">
+          <div class="video-copy">
+            <span id="resultPlatformBadge" class="source-pill" hidden></span>
             <h2 id="title"></h2>
             <p id="metaSub" class="hint"></p>
           </div>
@@ -115,10 +129,10 @@
 
         <div id="busy" class="busy-block" hidden>
           <div class="status-head">
-            <span id="statusText">Medya bilgileri alınıyor…</span>
+            <span id="statusText">Video bilgileri alınıyor…</span>
             <div class="progress-actions">
               <span id="percent" class="percent-num"></span>
-              <button id="cancelButton" type="button" class="quiet cancel-pill" hidden data-i18n="cancel">İptal</button>
+              <button id="cancelButton" class="quiet cancel-pill" type="button" data-i18n="cancel" hidden>İptal</button>
             </div>
           </div>
           <div id="progressTrack" class="progress-track indeterminate" aria-hidden="true">
@@ -130,48 +144,60 @@
         <div id="completed" class="completed-row" hidden>
           <div class="completed-copy">
             <span class="ready-dot" aria-hidden="true">✓</span>
-            <span id="size" class="completed-meta">Dosya hazır</span>
+            <p id="size" class="completed-meta"></p>
           </div>
-          <button id="downloadFileBtn" type="button" class="button download-cta" data-i18n="download">İndir</button>
+          <button id="downloadFileBtn" type="button" class="download-cta">
+            <span data-i18n="download">İndir</span>
+            <span aria-hidden="true">↓</span>
+          </button>
         </div>
 
-        <button id="retryButton" class="quiet retry-btn" type="button" hidden data-i18n="retry">Yeniden dene</button>
+        <button id="retryButton" class="quiet retry-btn" type="button" data-i18n="retry" hidden>Yeniden dene</button>
 
-        <!-- Çoklu Video (X / Instagram Karusel) -->
         <div id="videoEntries" class="video-entries" hidden>
           <div class="video-entries-head">
             <span id="videoEntriesHint" class="hint"></span>
             <button id="queueAllVideosButton" type="button" class="quiet video-entries-all" data-i18n="queueAll">Tümünü ekle</button>
           </div>
-          <div id="videoEntryTabs" class="video-entry-tabs"></div>
+          <div id="videoEntryTabs" class="video-entry-tabs" role="tablist"></div>
         </div>
 
-        <!-- Karma Fotoğraf Gönderisi Eylemi -->
         <div id="photoReadyRow" class="photo-ready-row" hidden>
           <span id="photoReadyLabel" class="hint"></span>
-          <button id="preparePhotosBtn" type="button" class="button" data-i18n="downloadPhotosZip">Fotoğrafları İndir (ZIP)</button>
+          <button id="preparePhotosBtn" type="button" class="quiet" data-i18n="downloadPhotosZip">Fotoğrafları İndir (ZIP)</button>
         </div>
 
-        <!-- Çalma Listesi / Albüm Seçici (Spotify & YouTube Playlist) -->
         <div id="collectionBox" class="collection-box" hidden>
           <div class="collection-head">
             <span id="collectionMeta" class="hint"></span>
             <button id="collectionToggleAllBtn" type="button" class="quiet" data-i18n="toggleAll">Tümünü seç</button>
           </div>
           <div id="collectionList" class="collection-list"></div>
-          <div class="collection-foot">
-            <button id="collectionQueueBtn" type="button" class="button collection-cta" data-i18n="queueSelected">Seçilenleri İndir</button>
-          </div>
+          <button id="collectionQueueBtn" type="button" class="collection-cta" data-i18n="queueSelected">Seçilenleri İndir</button>
         </div>
 
-        <!-- Kalite & Format Seçici -->
         <fieldset id="qualitySettings" class="quality-settings" hidden>
-          <div id="formatControls" class="format-controls">
-            <label><input id="videoMode" type="radio" name="outputType" value="video" checked><span data-i18n="modeVideo">Video · MP4</span></label>
-            <label><input id="audioMode" type="radio" name="outputType" value="audio"><span data-i18n="modeAudio">Ses · MP3 / FLAC</span></label>
+          <div class="quality-header">
+            <span class="quality-heading-title" data-i18n="selectQuality">Kaliteyi seç</span>
+            <div id="formatControls" class="format-controls">
+              <label>
+                <input id="videoMode" type="radio" name="outputType" value="video" checked>
+                <span>
+                  <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3.5"/><path d="m10 9 5 3-5 3Z"/></svg>
+                  <b data-i18n="modeVideo">Video</b>
+                </span>
+              </label>
+              <label id="audioFormatLabel">
+                <input id="audioMode" type="radio" name="outputType" value="audio">
+                <span>
+                  <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M9 17V6l10-2v11"/><circle cx="6" cy="17" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>
+                  <b data-i18n="modeAudio">Ses</b>
+                </span>
+              </label>
+            </div>
           </div>
 
-          <div id="audioFormatBar" class="audio-format-bar" role="group" aria-label="Ses formatı" hidden>
+          <div id="audioFormatBar" class="audio-format-bar" hidden>
             <button type="button" class="format-pill is-active" data-audio-fmt="mp3" aria-pressed="true">MP3</button>
             <button type="button" class="format-pill" data-audio-fmt="m4a" aria-pressed="false">M4A</button>
             <button type="button" class="format-pill" data-audio-fmt="opus" aria-pressed="false">Opus</button>
@@ -180,32 +206,28 @@
 
           <div id="qualityOptions" class="quality-options"></div>
 
-          <!-- İnce Çizgili Özelleştirme Çekmecesi (Kırp / Bölümler / Altyazı / Ses) -->
           <details id="fineOptions" class="fine-options">
             <summary>
               <span data-i18n="customize">Dosyayı özelleştir</span>
               <span id="fineSummaryBadge" class="fine-badge"></span>
-              <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
             <div class="fine-body">
               <div class="trim-row">
                 <label class="mini-field">
                   <span data-i18n="trimStart">Başlangıç (sn)</span>
-                  <input id="extClipStart" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+                  <input id="extClipStart" type="number" min="0" step="1" placeholder="0">
                 </label>
                 <label class="mini-field">
                   <span data-i18n="trimEnd">Bitiş (sn)</span>
-                  <input id="extClipEnd" type="number" min="1" step="1" inputmode="numeric" placeholder="Son">
+                  <input id="extClipEnd" type="number" min="0" step="1" placeholder="Son">
                 </label>
-                <button id="extTrimClearBtn" type="button" class="quiet trim-reset" hidden data-i18n="reset">Sıfırla</button>
+                <button id="extTrimClearBtn" type="button" class="quiet trim-reset" data-i18n="reset" hidden>Sıfırla</button>
               </div>
               <div id="extChapterList" class="chapter-chips" hidden></div>
-
               <div id="extSubtitleRow" class="sub-row" hidden>
-                <span class="mini-label" data-i18n="subtitle">Altyazı</span>
+                <label for="extSubtitleLang" class="mini-label" data-i18n="subtitle">Altyazı</label>
                 <select id="extSubtitleLang"></select>
               </div>
-
               <div id="extAudioChecks" class="audio-checks" hidden>
                 <label class="check-pill"><input id="extEmbedCover" type="checkbox" checked><span data-i18n="embedCover">Kapak göm</span></label>
                 <label class="check-pill"><input id="extLoudnorm" type="checkbox"><span data-i18n="loudnorm">Ses dengele</span></label>
@@ -215,8 +237,8 @@
         </fieldset>
       </div>
 
-      <!-- Arka Planda Devam Eden Diğer İşler -->
-      <div id="activeJobsBox" class="active-jobs" hidden>
+      <!-- Active Background Transfers Card -->
+      <div id="activeJobsBox" class="surface glass active-jobs" hidden>
         <div class="active-jobs-head">
           <span class="active-jobs-title" data-i18n="activeTransfers">Arka planda hazırlananlar</span>
           <span id="activeJobsCount" class="hint"></span>
@@ -227,14 +249,14 @@
 
     <p id="message" role="alert" hidden></p>
 
-    <section id="recoveryCard" class="recovery-card" hidden>
+    <div id="recoveryCard" class="recovery-card" hidden>
       <p id="recoveryTitle" class="recovery-title"></p>
-      <p id="recoveryDesc" class="recovery-desc hint"></p>
+      <p id="recoveryDesc" class="hint recovery-desc"></p>
       <div id="recoveryStreams" class="recovery-streams" hidden></div>
       <div id="recoveryActions" class="recovery-actions" hidden>
         <button id="recoveryConfirmCookiesBtn" type="button" class="quiet" data-i18n="retryWithSession">Oturum izniyle tekrar dene</button>
       </div>
-    </section>
+    </div>
   </main>
 
   <footer id="extFooter" class="ext-footer" hidden>
@@ -244,9 +266,11 @@
       <span data-i18n="inPageBtn">Sayfa içi hızlı buton</span>
     </label>
     <div class="footer-right">
-      <button id="historyWebBtn" type="button" class="text-btn" data-i18n="history">Geçmiş ↗</button>
-      <button id="logoutButton" type="button" class="text-btn" data-i18n="signOut">Çıkış</button>
+      <button id="historyWebBtn" class="text-btn" type="button" data-i18n="history">Geçmiş ↗</button>
+      <button id="logoutButton" class="text-btn" type="button" data-i18n="signOut">Çıkış</button>
     </div>
   </footer>
+
+  <script src="popup.js"></script>
 </body>
 </html>

@@ -114,6 +114,8 @@ function buildPopupHarness({ onFetch, onSendMessage, activeTabUrl = null } = {})
     'vipBadge',
     'userPill',
     'clearUrlBtn',
+    'userChip',
+    'resultPlatformBadge',
     'photoReadyRow',
     'collectionBox',
     'audioFormatBar',
@@ -882,7 +884,7 @@ test('Group 5: v2.0 Studio upgrades — 6 locales, 14-platform permissions, incl
       const endpoint = url.replace('https://linkten.app/api/', '');
       reconnectCalls.push(endpoint);
       if (endpoint === 'session') {
-        return { ok: true, status: 200, json: async () => ({ authenticated: true, username: 'ardakrt', is_vip: true }) };
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, display_name: 'Arda Karataş', email: 'member@example.com', is_vip: true }) };
       }
       if (endpoint === 'jobs/job_running_42') {
         return {
@@ -918,7 +920,7 @@ test('Group 5: v2.0 Studio upgrades — 6 locales, 14-platform permissions, incl
   await new Promise((r) => setImmediate(r));
   assert.ok(!reconnectCalls.includes('inspect'), 'Reopening popup on a tab with an active job must NOT call inspect again');
   assert.ok(reconnectCalls.includes('jobs/job_running_42'), 'Must reconnect directly to jobs/job_running_42');
-  assert.equal(getReconnectEl('userPill').textContent, '@ardakrt');
+  assert.equal(getReconnectEl('userPill').textContent, 'Arda Karataş');
   assert.equal(getReconnectEl('vipBadge').hidden, false);
   assert.equal(getReconnectEl('activeJobsBox').hidden, false);
 
@@ -964,13 +966,16 @@ test('Group 5: v2.0 Studio upgrades — 6 locales, 14-platform permissions, incl
     }
   });
   await new Promise((r) => setImmediate(r));
-  getStudioEl('url').value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
-  await getStudioEl('linkForm').dispatch('submit');
+  // Paste event on #url auto-inspects immediately with include_photos: true & photo_choice: true
+  await getStudioEl('url').dispatch('paste', {
+    clipboardData: { getData: () => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }
+  });
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
 
   const inspectCall = studioApiCalls.find((c) => c.endpoint === 'inspect');
   assert.equal(inspectCall.body.include_photos, true, 'inspect must send include_photos: true');
+  assert.equal(inspectCall.body.photo_choice, true, 'inspect must send photo_choice: true for web cache parity');
 
   // Switch to audio + select FLAC + set clip start/end & subtitle
   getStudioEl('extClipStart').value = '10';
