@@ -13,6 +13,7 @@ from flask import Response, g, jsonify, redirect, request, send_file, session
 
 from . import avatar_media
 from . import i18n
+from . import landing_pages
 from . import profile_view
 from . import seo
 from .auth_routes import session_payload
@@ -232,9 +233,14 @@ def register_web(ctx):
             f'{base}/' if base else '/',
             f'{base}/gizlilik', f'{base}/kullanim', f'{base}/kullanim-sartlari', f'{base}/destek',
         }
+        for _lslug in landing_pages.landing_slugs():
+            indexable_paths.add(f'/{_lslug}')
+            if base:
+                indexable_paths.add(f'{base}/{_lslug}')
+        indexnow_file = f'{seo.INDEXNOW_KEY}.txt'
         crawler_meta_paths = {
-            '/robots.txt', '/sitemap.xml', '/sitemap-main.xml', '/google9b2f092985eae17c.html',
-            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/sitemap-main.xml', f'{base}/google9b2f092985eae17c.html',
+            '/robots.txt', '/sitemap.xml', '/sitemap-main.xml', '/google9b2f092985eae17c.html', f'/{indexnow_file}',
+            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/sitemap-main.xml', f'{base}/google9b2f092985eae17c.html', f'{base}/{indexnow_file}',
         }
         if p_path in crawler_meta_paths and response.status_code == 200:
             response.headers['Cache-Control'] = 'public, max-age=3600'
@@ -344,8 +350,7 @@ def register_web(ctx):
             resp.delete_cookie(i18n.LANG_COOKIE, path='/', secure=cookie_secure, samesite='Lax')
         return resp
 
-    @flask_app.get(base + '/')
-    def index():
+    def _render_home_or_landing(landing_slug=None):
         user = None
         is_navigation = request.headers.get('Sec-Fetch-Mode') == 'navigate'
         wants_html = any(mime == 'text/html' and weight > 0 for mime, weight in request.accept_mimetypes)
@@ -353,6 +358,13 @@ def register_web(ctx):
         # precached the root with Accept: */*, so they also receive the shell.
         if request.method == 'GET' and request.args.get('shell') != '1' and (is_navigation or wants_html):
             user = ctx.accounts.authenticate(request.cookies.get(ctx.COOKIE))
+        explicit_lang = request.args.get('lang')
+
+        def _apply_seo(html, lang):
+            if landing_slug:
+                return seo.apply_landing_seo(html, slug=landing_slug, lang=lang, explicit_lang=explicit_lang)
+            return seo.apply_home_seo(html, lang=lang, explicit_lang=explicit_lang)
+
         if user:
             g.video_user = user
             lang = i18n.get_request_lang()
@@ -367,7 +379,7 @@ def register_web(ctx):
             bootstrap = json.dumps(payload, separators=(',', ':')).replace('<', r'\u003c')
 
             def _apply_home(html):
-                html = seo.apply_home_seo(html, lang=lang, explicit_lang=request.args.get('lang'))
+                html = _apply_seo(html, lang)
                 html = html.replace('class="home-page"', 'class="home-page"' + attrs, 1)
                 if account.get('is_vip'):
                     html = re.sub(
@@ -381,9 +393,30 @@ def register_web(ctx):
             return _serve_html('index.html', user=user, post_transform=_apply_home)
 
         def _apply_guest_home(html):
-            return seo.apply_home_seo(html, lang=i18n.get_request_lang(), explicit_lang=request.args.get('lang'))
+            return _apply_seo(html, i18n.get_request_lang())
 
         return _serve_html('index.html', post_transform=_apply_guest_home)
+
+    @flask_app.get(base + '/')
+    def index():
+        return _render_home_or_landing()
+
+    for _landing_slug in landing_pages.landing_slugs():
+        def _make_landing_view(_s=_landing_slug):
+            def _view():
+                return _render_home_or_landing(landing_slug=_s)
+            return _view
+
+        def _make_landing_slash(_s=_landing_slug):
+            def _slash():
+                return redirect(f'../{_s}', code=301)
+            return _slash
+
+        flask_app.add_url_rule(f'/{_landing_slug}', f'landing_root_{_landing_slug}', _make_landing_view(), methods=['GET'])
+        flask_app.add_url_rule(f'/{_landing_slug}/', f'landing_root_slash_{_landing_slug}', _make_landing_slash(), methods=['GET'])
+        if base:
+            flask_app.add_url_rule(f'{base}/{_landing_slug}', f'landing_base_{_landing_slug}', _make_landing_view(), methods=['GET'])
+            flask_app.add_url_rule(f'{base}/{_landing_slug}/', f'landing_base_slash_{_landing_slug}', _make_landing_slash(), methods=['GET'])
 
     def _member_page(filename):
         """Serve an authenticated static page or redirect guests back to the main page."""
@@ -511,6 +544,11 @@ def register_web(ctx):
     @flask_app.get(base + '/google9b2f092985eae17c.html')
     def google_site_verification():
         return Response('google-site-verification: google9b2f092985eae17c.html', mimetype='text/html')
+
+    @flask_app.get(f'/{seo.INDEXNOW_KEY}.txt')
+    @flask_app.get(f'{base}/{seo.INDEXNOW_KEY}.txt')
+    def indexnow_key_file():
+        return Response(seo.INDEXNOW_KEY, mimetype='text/plain; charset=utf-8')
 
     @flask_app.get('/favicon.ico')
     @flask_app.get(base + '/favicon.ico')

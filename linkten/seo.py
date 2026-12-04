@@ -1,12 +1,15 @@
 """Multi-language SEO metadata, canonical/hreflang helpers, JSON-LD schemas, and sitemap builder."""
 import html as _html
 import json
+import os
 import re
 
 from . import i18n
+from . import landing_pages
 
 PUBLIC_ORIGIN = 'https://linkten.app'
 SITEMAP_LASTMOD = '2026-12-04'
+INDEXNOW_KEY = os.environ.get('INDEXNOW_KEY', '4e8c9a1f7b2d6053c8e4a91b3f6d207a').strip() or '4e8c9a1f7b2d6053c8e4a91b3f6d207a'
 _TAG_RE = re.compile(r'<[^>]+>')
 _WS_RE = re.compile(r'\s+')
 
@@ -246,6 +249,109 @@ def apply_home_seo(html_text: str, *, lang: str, explicit_lang: str | None = Non
     return html_text
 
 
+def landing_jsonld_tag(*, slug: str, lang: str, canonical: str) -> str:
+    clean = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
+    data = landing_pages.get_landing_copy(slug, clean)
+    if not data:
+        return ''
+    graph = [
+        {
+            '@type': 'WebApplication',
+            '@id': f'{canonical}#app',
+            'name': f'Linkten — {data["platform"]}',
+            'url': canonical,
+            'applicationCategory': 'MultimediaApplication',
+            'operatingSystem': 'Web, iOS, Android, Windows, macOS',
+            'browserRequirements': 'Requires JavaScript',
+            'inLanguage': clean,
+            'description': data['desc'],
+            'image': f'{PUBLIC_ORIGIN}/static/og-cover.jpg',
+            'offers': {
+                '@type': 'Offer',
+                'price': '0',
+                'priceCurrency': 'USD',
+            },
+            'publisher': {'@id': f'{PUBLIC_ORIGIN}/#org'},
+        },
+        {
+            '@type': 'BreadcrumbList',
+            'itemListElement': [
+                {
+                    '@type': 'ListItem',
+                    'position': 1,
+                    'name': 'Linkten',
+                    'item': f'{PUBLIC_ORIGIN}/',
+                },
+                {
+                    '@type': 'ListItem',
+                    'position': 2,
+                    'name': data['h1'].rstrip('.'),
+                    'item': canonical,
+                },
+            ],
+        },
+        {
+            '@type': 'FAQPage',
+            '@id': f'{canonical}#faq',
+            'mainEntity': [
+                {
+                    '@type': 'Question',
+                    'name': q,
+                    'acceptedAnswer': {'@type': 'Answer', 'text': a},
+                }
+                for q, a in data['faqs']
+            ],
+        },
+    ]
+    return _jsonld_script({'@context': 'https://schema.org', '@graph': graph})
+
+
+def apply_landing_seo(html_text: str, *, slug: str, lang: str, explicit_lang: str | None = None) -> str:
+    """Apply platform landing copy, canonical, 6-language hreflang, og:locale:alternate, and JSON-LD."""
+    clean = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
+    canonical = canonical_url_for(slug, explicit_lang)
+    html_text = landing_pages.transform_landing_html(html_text, slug=slug, lang=clean)
+    html_text = html_text.replace(
+        '<link rel="canonical" href="https://linkten.app/">',
+        f'<link rel="canonical" href="{_html.escape(canonical)}">\n{hreflang_links_html(slug)}',
+        1,
+    )
+    html_text = html_text.replace(
+        '<meta property="og:url" content="https://linkten.app/">',
+        f'<meta property="og:url" content="{_html.escape(canonical)}">',
+        1,
+    )
+    alt_locales = og_locale_alternates_html(clean)
+    if alt_locales and 'og:locale:alternate' not in html_text:
+        html_text = re.sub(
+            r'(<meta property="og:locale" content="[^"]+">)',
+            r'\1\n' + alt_locales,
+            html_text,
+            count=1,
+        )
+    if 'application/ld+json' not in html_text:
+        jsonld = landing_jsonld_tag(slug=slug, lang=clean, canonical=canonical)
+        if jsonld:
+            if '<!-- akis-home-data -->' in html_text:
+                html_text = html_text.replace('<!-- akis-home-data -->', f'{jsonld}\n  <!-- akis-home-data -->', 1)
+            elif '</head>' in html_text:
+                html_text = html_text.replace('</head>', f'{jsonld}\n</head>', 1)
+    return html_text
+
+
+def all_sitemap_urls() -> list[str]:
+    codes = i18n.supported_codes()
+    urls: list[str] = []
+    for code in codes:
+        urls.append(page_url_for('', code))
+    for slug in landing_pages.landing_slugs():
+        for code in codes:
+            urls.append(page_url_for(slug, code))
+    for slug in ('destek', 'gizlilik', 'kullanim-sartlari'):
+        urls.append(page_url_for(slug))
+    return urls
+
+
 def build_sitemap_xml(lastmod: str = SITEMAP_LASTMOD) -> str:
     codes = i18n.supported_codes()
 
@@ -256,7 +362,6 @@ def build_sitemap_xml(lastmod: str = SITEMAP_LASTMOD) -> str:
         return '\n'.join(out)
 
     entries = []
-    # All 6 localized home URLs with bidirectional hreflang
     home_alts = _alt_lines('')
     for code in codes:
         loc = page_url_for('', code)
@@ -270,6 +375,21 @@ def build_sitemap_xml(lastmod: str = SITEMAP_LASTMOD) -> str:
             f'    <priority>{prio}</priority>\n'
             f'  </url>'
         )
+
+    for slug in landing_pages.landing_slugs():
+        slug_alts = _alt_lines(slug)
+        for code in codes:
+            loc = page_url_for(slug, code)
+            prio = '0.8' if code == i18n.DEFAULT_LANG else '0.7'
+            entries.append(
+                f'  <url>\n'
+                f'    <loc>{loc}</loc>\n'
+                f'{slug_alts}\n'
+                f'    <lastmod>{lastmod}</lastmod>\n'
+                f'    <changefreq>weekly</changefreq>\n'
+                f'    <priority>{prio}</priority>\n'
+                f'  </url>'
+            )
 
     for slug, prio in (('destek', '0.7'), ('gizlilik', '0.5'), ('kullanim-sartlari', '0.5')):
         alts = _alt_lines(slug)

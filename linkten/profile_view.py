@@ -8,12 +8,12 @@ from flask import has_request_context, request
 from . import i18n
 
 DEFAULT_ORIGIN = os.environ.get('PUBLIC_ORIGIN', 'https://linkten.app').rstrip('/')
-STYLE_VERSION = '5280011'
+STYLE_VERSION = '4216288'
 THEME_VERSION = '7419219'
 I18N_VERSION = '2626874'
 SVG_VERSION = '1442673'
 PUBLIC_JS_VERSION = '2035265'
-MOBILE_VERSION = '1491146'
+MOBILE_VERSION = '8407234'
 
 _MONTHS = {
     'tr': ('Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'),

@@ -114,6 +114,30 @@ class AccountEndpointTests(unittest.TestCase):
         self.assertIn('"@type":"FAQPage"', sup_html)
         self.assertIn('"@type":"BreadcrumbList"', sup_html)
 
+        from linkten import landing_pages, seo
+        for slug in landing_pages.landing_slugs():
+            lp = guest.get(f'/indir/{slug}')
+            self.assertEqual(lp.status_code, 200, slug)
+            self.assertEqual(lp.headers.get('X-Robots-Tag'), 'index, follow')
+            lp_html = lp.get_data(as_text=True)
+            self.assertIn(f'<link rel="canonical" href="https://linkten.app/{slug}">', lp_html)
+            self.assertIn('"@type":"FAQPage"', lp_html)
+            self.assertIn('"@type":"BreadcrumbList"', lp_html)
+            self.assertIn('class="seo-landing-guide"', lp_html)
+        lp_en = guest.get('/indir/youtube-video-indir?lang=en')
+        self.assertEqual(lp_en.status_code, 200)
+        self.assertIn('<link rel="canonical" href="https://linkten.app/youtube-video-indir?lang=en">', lp_en.get_data(as_text=True))
+        self.assertIn('YouTube video downloader.', lp_en.get_data(as_text=True))
+        lp_slash = guest.get('/indir/instagram-video-indir/')
+        self.assertEqual(lp_slash.status_code, 301)
+        self.assertEqual(lp_slash.headers['Location'], '../instagram-video-indir')
+
+        inow = guest.get(f'/{seo.INDEXNOW_KEY}.txt')
+        self.assertEqual(inow.status_code, 200)
+        self.assertEqual(inow.get_data(as_text=True), seo.INDEXNOW_KEY)
+        self.assertIsNone(inow.headers.get('X-Robots-Tag'))
+        self.assertGreaterEqual(len(seo.all_sitemap_urls()), 69)
+
     def test_trailing_slash_and_guest_page_redirects(self):
         guest = main_app.app.test_client()
         for path, expected in (

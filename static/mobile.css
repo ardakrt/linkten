@@ -89,9 +89,11 @@
   #mobilePlatforms .platforms-popover .platforms{
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;
   }
-  #mobilePlatforms .platforms-popover .platforms>span{
+  #mobilePlatforms .platforms-popover .platforms>span,
+  #mobilePlatforms .platforms-popover .platforms>a{
     max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;
     min-height:36px;padding:6px 0;border:0;border-radius:0;background:none;box-shadow:none;
+    text-decoration:none;color:var(--ink);
   }
 
   #panel:has(#musicSearchForm:not([hidden])) #mobilePlatforms{display:none}
