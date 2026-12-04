@@ -239,8 +239,8 @@ def register_web(ctx):
                 indexable_paths.add(f'{base}/{_lslug}')
         indexnow_file = f'{seo.INDEXNOW_KEY}.txt'
         crawler_meta_paths = {
-            '/robots.txt', '/sitemap.xml', '/sitemap-main.xml', '/google9b2f092985eae17c.html', f'/{indexnow_file}',
-            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/sitemap-main.xml', f'{base}/google9b2f092985eae17c.html', f'{base}/{indexnow_file}',
+            '/robots.txt', '/sitemap.xml', '/sitemap-main.xml', '/google9b2f092985eae17c.html', '/BingSiteAuth.xml', f'/{indexnow_file}',
+            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/sitemap-main.xml', f'{base}/google9b2f092985eae17c.html', f'{base}/BingSiteAuth.xml', f'{base}/{indexnow_file}',
         }
         if p_path in crawler_meta_paths and response.status_code == 200:
             response.headers['Cache-Control'] = 'public, max-age=3600'
@@ -544,6 +544,11 @@ def register_web(ctx):
     @flask_app.get(base + '/google9b2f092985eae17c.html')
     def google_site_verification():
         return Response('google-site-verification: google9b2f092985eae17c.html', mimetype='text/html')
+
+    @flask_app.get('/BingSiteAuth.xml')
+    @flask_app.get(base + '/BingSiteAuth.xml')
+    def bing_site_auth():
+        return send_file(ctx.ROOT / 'static' / 'BingSiteAuth.xml', mimetype='application/xml')
 
     @flask_app.get(f'/{seo.INDEXNOW_KEY}.txt')
     @flask_app.get(f'{base}/{seo.INDEXNOW_KEY}.txt')
