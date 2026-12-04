@@ -99,9 +99,10 @@ def register_process_runner(ctx):
     def _kill_proc(proc, close_pipes=True):
         if proc is None:
             return
-        if hasattr(ctx.os, 'killpg'):
+        pid = getattr(proc, 'pid', None)
+        if hasattr(ctx.os, 'killpg') and type(pid) is int and pid > 1:
             try:
-                ctx.os.killpg(proc.pid, ctx.signal.SIGKILL)
+                ctx.os.killpg(pid, ctx.signal.SIGKILL)
             except ProcessLookupError:
                 pass
             except (PermissionError, OSError):

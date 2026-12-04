@@ -14,6 +14,7 @@ from flask import Response, g, jsonify, redirect, request, send_file, session
 from . import avatar_media
 from . import i18n
 from . import profile_view
+from . import seo
 from .auth_routes import session_payload
 from .job_routes import mark_history_available
 
@@ -366,6 +367,7 @@ def register_web(ctx):
             bootstrap = json.dumps(payload, separators=(',', ':')).replace('<', r'\u003c')
 
             def _apply_home(html):
+                html = seo.apply_home_seo(html, lang=lang, explicit_lang=request.args.get('lang'))
                 html = html.replace('class="home-page"', 'class="home-page"' + attrs, 1)
                 if account.get('is_vip'):
                     html = re.sub(
@@ -377,7 +379,11 @@ def register_web(ctx):
                 return html.replace('<!-- akis-home-data -->', f'<script id="akisHomeData" type="application/json">{bootstrap}</script>', 1)
 
             return _serve_html('index.html', user=user, post_transform=_apply_home)
-        return _serve_html('index.html')
+
+        def _apply_guest_home(html):
+            return seo.apply_home_seo(html, lang=i18n.get_request_lang(), explicit_lang=request.args.get('lang'))
+
+        return _serve_html('index.html', post_transform=_apply_guest_home)
 
     def _member_page(filename):
         """Serve an authenticated static page or redirect guests back to the main page."""
@@ -499,44 +505,7 @@ def register_web(ctx):
     @flask_app.get(base + '/sitemap.xml')
     @flask_app.get(base + '/sitemap-main.xml')
     def sitemap():
-        xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n'
-            '        xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
-            '  <url>\n'
-            '    <loc>https://linkten.app/</loc>\n'
-            '    <xhtml:link rel="alternate" hreflang="x-default" href="https://linkten.app/"/>\n'
-            '    <xhtml:link rel="alternate" hreflang="tr" href="https://linkten.app/?lang=tr"/>\n'
-            '    <xhtml:link rel="alternate" hreflang="en" href="https://linkten.app/?lang=en"/>\n'
-            '    <xhtml:link rel="alternate" hreflang="de" href="https://linkten.app/?lang=de"/>\n'
-            '    <xhtml:link rel="alternate" hreflang="es" href="https://linkten.app/?lang=es"/>\n'
-            '    <xhtml:link rel="alternate" hreflang="fr" href="https://linkten.app/?lang=fr"/>\n'
-            '    <xhtml:link rel="alternate" hreflang="pt" href="https://linkten.app/?lang=pt"/>\n'
-            '    <lastmod>2026-12-04</lastmod>\n'
-            '    <changefreq>weekly</changefreq>\n'
-            '    <priority>1.0</priority>\n'
-            '  </url>\n'
-            '  <url>\n'
-            '    <loc>https://linkten.app/destek</loc>\n'
-            '    <lastmod>2026-12-04</lastmod>\n'
-            '    <changefreq>monthly</changefreq>\n'
-            '    <priority>0.7</priority>\n'
-            '  </url>\n'
-            '  <url>\n'
-            '    <loc>https://linkten.app/gizlilik</loc>\n'
-            '    <lastmod>2026-12-04</lastmod>\n'
-            '    <changefreq>monthly</changefreq>\n'
-            '    <priority>0.5</priority>\n'
-            '  </url>\n'
-            '  <url>\n'
-            '    <loc>https://linkten.app/kullanim-sartlari</loc>\n'
-            '    <lastmod>2026-12-04</lastmod>\n'
-            '    <changefreq>monthly</changefreq>\n'
-            '    <priority>0.5</priority>\n'
-            '  </url>\n'
-            '</urlset>\n'
-        )
-        return Response(xml, mimetype='application/xml')
+        return Response(seo.build_sitemap_xml(), mimetype='application/xml')
 
     @flask_app.get('/google9b2f092985eae17c.html')
     @flask_app.get(base + '/google9b2f092985eae17c.html')

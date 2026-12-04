@@ -89,7 +89,30 @@ class AccountEndpointTests(unittest.TestCase):
         self.assertIn('Sitemap: https://linkten.app/sitemap.xml', robots_text)
         sitemap = guest.get('/sitemap.xml')
         self.assertEqual(sitemap.status_code, 200)
-        self.assertIn('https://linkten.app/', sitemap.get_data(as_text=True))
+        self.assertEqual(sitemap.headers.get('Cache-Control'), 'public, max-age=3600')
+        sm_text = sitemap.get_data(as_text=True)
+        self.assertIn('https://linkten.app/', sm_text)
+        self.assertIn('https://linkten.app/?lang=en', sm_text)
+        self.assertIn('hreflang="x-default"', sm_text)
+
+        home_html = home.get_data(as_text=True)
+        self.assertIn('<link rel="canonical" href="https://linkten.app/">', home_html)
+        self.assertIn('hreflang="en" href="https://linkten.app/?lang=en"', home_html)
+        self.assertIn('"@type":"WebApplication"', home_html)
+        self.assertIn('og:locale:alternate', home_html)
+
+        home_en = guest.get('/indir/?lang=en')
+        self.assertEqual(home_en.status_code, 200)
+        en_html = home_en.get_data(as_text=True)
+        self.assertIn('<link rel="canonical" href="https://linkten.app/?lang=en">', en_html)
+        self.assertIn('<meta property="og:url" content="https://linkten.app/?lang=en">', en_html)
+
+        support_resp = guest.get('/indir/destek')
+        self.assertEqual(support_resp.status_code, 200)
+        sup_html = support_resp.get_data(as_text=True)
+        self.assertIn('<link rel="canonical" href="https://linkten.app/destek">', sup_html)
+        self.assertIn('"@type":"FAQPage"', sup_html)
+        self.assertIn('"@type":"BreadcrumbList"', sup_html)
 
     def test_trailing_slash_and_guest_page_redirects(self):
         guest = main_app.app.test_client()

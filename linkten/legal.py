@@ -5,7 +5,7 @@ import re
 
 from flask import Response, g, has_request_context, jsonify, redirect, request
 
-from . import i18n, mailer
+from . import i18n, mailer, seo
 
 UPDATED = '26.11.2026'
 DEFAULT_CONTACT = os.environ.get('LEGAL_CONTACT_EMAIL', 'destek@linkten.app').strip() or 'destek@linkten.app'
@@ -82,6 +82,7 @@ def _shell(
     toc_action_href='ayarlar#guvenlik',
     toc_action_label=None,
     hero_badge_html=None,
+    faqs_for_schema=None,
 ):
     contact = html.escape(_contact())
     loc = i18n.get_locale_section(lang, 'legal')
@@ -133,20 +134,40 @@ def _shell(
       </div>"""
 
     full_title = html.escape(f'{title} · Linkten')
+    explicit_lang = request.args.get('lang') if has_request_context() else None
+    canonical = seo.canonical_url_for(slug, explicit_lang)
+    hreflang_block = seo.hreflang_links_html(slug)
+    og_alt_block = seo.og_locale_alternates_html(lang)
+    raw_og_desc = og_desc_override if og_desc_override is not None else (
+        loc['og_desc_terms'] if active_slug == 'kullanim-sartlari' else loc['og_desc_privacy']
+    )
+    jsonld_block = seo.legal_jsonld_tag(
+        slug=slug,
+        title=title,
+        description=raw_og_desc,
+        lang=lang,
+        canonical=canonical,
+        faqs=faqs_for_schema,
+        contact=_contact(),
+    )
     raw_html = f"""<!doctype html>
 <html lang="{html.escape(lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="{html.escape(canonical)}">
+{hreflang_block}
 <meta name="theme-color" content="#08090b">
 <title>{full_title}</title>
 <meta name="description" content="{og_desc}">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="{html.escape(meta['og_locale'])}">
+{og_alt_block}
 <meta property="og:site_name" content="Linkten">
 <meta property="og:title" content="{full_title}">
 <meta property="og:description" content="{og_desc}">
-<meta property="og:url" content="{og_url}">
+<meta property="og:url" content="{html.escape(canonical)}">
 <meta property="og:image" content="{og_image}">
 <meta property="og:image:secure_url" content="{og_image}">
 <meta property="og:image:type" content="image/jpeg">
@@ -157,6 +178,7 @@ def _shell(
 <meta name="twitter:title" content="{full_title}">
 <meta name="twitter:description" content="{og_desc}">
 <meta name="twitter:image" content="{og_image}">
+{jsonld_block}
 <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
 <script src="static/i18n.js?v=2626874"></script>
 <script src="static/theme.js?v=7419219"></script>
@@ -405,6 +427,7 @@ def _support_body(lang=None):
         og_desc_override=loc.get('og_desc_support'),
         toc_action_href=None,
         hero_badge_html=hero_badge_html,
+        faqs_for_schema=sup['faqs'],
     )
 
 

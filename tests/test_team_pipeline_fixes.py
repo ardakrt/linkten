@@ -272,6 +272,7 @@ class RemoteWorkerSecurityAndReliabilityTests(unittest.TestCase):
                 self.assertFalse(ctx.remote_upload_file(job, fpath))
 
             fake_proc = MagicMock()
+            fake_proc.pid = None
             fake_proc.poll.return_value = None
             fake_proc.stdin = MagicMock()
             fake_proc.stdout = MagicMock()

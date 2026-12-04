@@ -37,6 +37,7 @@ jobs:
         env:
           SESSION_SECRET: ci-test-secret-key-32-bytes-minimum!!
           AKIS_SKIP_WORKERS: '1'
+          PYTHONUNBUFFERED: '1'
         run: |
           TD=$(mktemp -d)
           DATA_DIR="$TD" python -m unittest discover -s tests -v
@@ -57,6 +58,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install system FFmpeg
+        run: |
+          choco install ffmpeg --no-progress -y
+          $ff = (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue).Source
+          if (-not $ff) {
+            $cand = Get-ChildItem "C:\ProgramData\chocolatey\bin\ffmpeg.exe","C:\ProgramData\chocolatey\lib\ffmpeg*\tools\ffmpeg\bin\ffmpeg.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($cand) { $ff = $cand.FullName }
+          }
+          if ($ff) {
+            $ffDir = Split-Path -Parent $ff
+            "FFMPEG_DIR=$ffDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            $ffDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
@@ -70,6 +84,7 @@ jobs:
         env:
           SESSION_SECRET: ci-test-secret-key-32-bytes-minimum!!
           AKIS_SKIP_WORKERS: '1'
+          PYTHONUNBUFFERED: '1'
         run: |
           $td = Join-Path $env:RUNNER_TEMP ("linkten-data-" + [guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Force -Path $td | Out-Null

@@ -112,7 +112,11 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             with BrowserSession(srv) as br2:
                 br2.transfer_cookies_from(c)
                 br2.goto('/gecmis')
-                br2.page.wait_for_selector('.history-row')
+                br2.page.wait_for_selector('.history-row', timeout=10000)
+                br2.page.wait_for_function(
+                    "() => (document.querySelector('#historyList')?.innerText || '').includes('SoundCloud')",
+                    timeout=10000,
+                )
                 self.assertIn('SoundCloud', br2.page.locator('#historyList').inner_text())
 
             prep = c.post(f'/indir/api/history/{jid}/prepare', {})

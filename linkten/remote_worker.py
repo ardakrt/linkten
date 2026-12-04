@@ -337,8 +337,9 @@ class RemoteWorkerContext:
         if proc is None:
             return
         try:
-            if os.name != 'nt':
-                os.killpg(proc.pid, signal.SIGKILL)
+            pid = getattr(proc, 'pid', None)
+            if os.name != 'nt' and type(pid) is int and pid > 1:
+                os.killpg(pid, signal.SIGKILL)
             else:
                 proc.kill()
         except OSError:
