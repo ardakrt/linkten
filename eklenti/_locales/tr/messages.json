@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Linkten — Video, Müzik ve Fotoğraf İndirici"
+  },
+  "extDescription": {
+    "message": "14 platformdan video, ses (MP3, FLAC, M4A, Opus), fotoğraf albümü ve çalma listelerini tek tıkla hazırlayın ve indirin."
+  },
+  "cmdOpenPopup": {
+    "message": "Linkten indirme penceresini aç"
+  }
+}

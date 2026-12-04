@@ -7,6 +7,7 @@ let currentJobId = null;
 let currentJobMediaType = null;
 let inspectedJob = null;
 let outputMode = 'video';
+let audioFormat = 'mp3';
 let pollTimer = null;
 let generation = 0;
 let activeTabId = null;
@@ -14,8 +15,423 @@ let selectedVideoIndex = 1;
 let activeEntry = null;
 let lastFailedJob = null;
 let pendingTwoFactor = null;
+let currentCollectionItems = [];
+let selectedCollectionUrls = new Set();
+let themeChoice = 'auto';
 const stage1AttemptedJobs = new Set();
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
+
+/* 6-Language Compact UI Dictionary (defaults cleanly to TR when unspecified) */
+const EXT_STRINGS = {
+  tr: {
+    openWeb: 'Panel ↗',
+    signIn: 'Giriş yap',
+    signInIntro: 'Devam etmek için Linkten hesabınla oturum aç.',
+    emailPh: 'E-posta adresi',
+    passwordPh: 'Şifre',
+    rememberMe: 'Beni hatırla',
+    or: 'veya',
+    googleOrWeb: 'Google veya Web ile Giriş Yap',
+    verify: 'Doğrula',
+    back: 'Geri',
+    resendCode: 'Kodu yeniden gönder',
+    pastePh: 'Bağlantıyı yapıştır…',
+    openBtn: 'Aç',
+    emptyHint: 'Açık sekmedeki medya otomatik algılanır veya yukarıya herhangi bir link yapıştırabilirsin.',
+    cancel: 'İptal',
+    download: 'İndir',
+    retry: 'Yeniden dene',
+    queueAll: 'Tümünü ekle',
+    downloadPhotosZip: 'Fotoğrafları İndir (ZIP)',
+    toggleAll: 'Tümünü seç',
+    queueSelected: 'Seçilenleri İndir',
+    modeVideo: 'Video · MP4',
+    modeAudio: 'Ses · MP3 / FLAC',
+    customize: 'Dosyayı özelleştir',
+    trimStart: 'Başlangıç (sn)',
+    trimEnd: 'Bitiş (sn)',
+    reset: 'Sıfırla',
+    subtitle: 'Altyazı',
+    subNone: 'Altyazı yok',
+    embedCover: 'Kapak göm',
+    loudnorm: 'Ses dengele',
+    activeTransfers: 'Arka planda hazırlananlar',
+    retryWithSession: 'Oturum izniyle tekrar dene',
+    inPageBtn: 'Sayfa içi hızlı buton',
+    history: 'Geçmiş ↗',
+    signOut: 'Çıkış',
+    source: 'Kaynak',
+    losslessFlac: 'Kayıpsız FLAC',
+    fetchingInfo: 'Video bilgileri alınıyor…',
+    preparingAudio: 'Ses hazırlanıyor…',
+    preparingVideo: 'Video hazırlanıyor…',
+    cancelling: 'İptal ediliyor…',
+    queued: 'Sırada bekliyor…',
+    cancelledMsg: 'İşlem iptal edildi.',
+    unsupportedUrl: 'Desteklenen bir video veya medya bağlantısı gir.',
+    clipboardEmpty: 'Panoda bir bağlantı bulunamadı.',
+    offlineErr: 'Linkten sunucusuna bağlanılamadı.',
+    readyLabel: 'Hazır',
+    photosWord: 'fotoğraf',
+    videosFound: '{n} video bulundu',
+    videosQueued: '{n} video sıraya eklendi',
+    tracksSelected: '{s} / {t} parça seçili',
+    tracksQueued: '{n} parça arka planda indiriliyor ✓',
+    emailVerifyTitle: 'E-posta doğrulaması',
+    twoFaTitle: 'İki aşamalı doğrulama',
+    phaseDownload: 'İndiriliyor',
+    phaseMerge: 'Birleştiriliyor',
+    phaseConvert: 'Dönüştürülüyor',
+    phaseVerify: 'Kontrol ediliyor',
+    phaseRetry: 'Yeniden deneniyor'
+  },
+  en: {
+    openWeb: 'Panel ↗',
+    signIn: 'Sign in',
+    signInIntro: 'Sign in with your Linkten account to continue.',
+    emailPh: 'Email address',
+    passwordPh: 'Password',
+    rememberMe: 'Remember me',
+    or: 'or',
+    googleOrWeb: 'Sign in with Google or Web',
+    verify: 'Verify',
+    back: 'Back',
+    resendCode: 'Resend code',
+    pastePh: 'Paste media link…',
+    openBtn: 'Open',
+    emptyHint: 'Media on your active tab loads automatically, or paste any supported link above.',
+    cancel: 'Cancel',
+    download: 'Download',
+    retry: 'Try again',
+    queueAll: 'Queue all',
+    downloadPhotosZip: 'Download Photos (ZIP)',
+    toggleAll: 'Select all',
+    queueSelected: 'Download Selected',
+    modeVideo: 'Video · MP4',
+    modeAudio: 'Audio · MP3 / FLAC',
+    customize: 'Customize file',
+    trimStart: 'Start (s)',
+    trimEnd: 'End (s)',
+    reset: 'Reset',
+    subtitle: 'Subtitles',
+    subNone: 'No subtitles',
+    embedCover: 'Embed cover',
+    loudnorm: 'Normalize audio',
+    activeTransfers: 'Preparing in background',
+    retryWithSession: 'Retry with session cookies',
+    inPageBtn: 'In-page quick button',
+    history: 'History ↗',
+    signOut: 'Sign out',
+    source: 'Source',
+    losslessFlac: 'Lossless FLAC',
+    fetchingInfo: 'Loading media details…',
+    preparingAudio: 'Preparing audio…',
+    preparingVideo: 'Preparing video…',
+    cancelling: 'Cancelling…',
+    queued: 'Waiting in queue…',
+    cancelledMsg: 'Cancelled.',
+    unsupportedUrl: 'Enter a supported video, audio, or photo link.',
+    clipboardEmpty: 'No link found in clipboard.',
+    offlineErr: 'Could not connect to Linkten.',
+    readyLabel: 'Ready',
+    photosWord: 'photos',
+    videosFound: '{n} videos found',
+    videosQueued: '{n} videos queued',
+    tracksSelected: '{s} / {t} tracks selected',
+    tracksQueued: 'Downloading {n} tracks in background ✓',
+    emailVerifyTitle: 'Email verification',
+    twoFaTitle: 'Two-factor authentication',
+    phaseDownload: 'Downloading',
+    phaseMerge: 'Merging',
+    phaseConvert: 'Converting',
+    phaseVerify: 'Verifying',
+    phaseRetry: 'Retrying'
+  },
+  de: {
+    openWeb: 'Panel ↗',
+    signIn: 'Anmelden',
+    signInIntro: 'Melde dich mit deinem Linkten-Konto an.',
+    emailPh: 'E-Mail-Adresse',
+    passwordPh: 'Passwort',
+    rememberMe: 'Angemeldet bleiben',
+    or: 'oder',
+    googleOrWeb: 'Mit Google oder Web anmelden',
+    verify: 'Bestätigen',
+    back: 'Zurück',
+    resendCode: 'Code erneut senden',
+    pastePh: 'Link einfügen…',
+    openBtn: 'Öffnen',
+    emptyHint: 'Medien im aktiven Tab werden automatisch erkannt oder füge oben einen Link ein.',
+    cancel: 'Abbrechen',
+    download: 'Herunterladen',
+    retry: 'Erneut versuchen',
+    queueAll: 'Alle einreihen',
+    downloadPhotosZip: 'Fotos laden (ZIP)',
+    toggleAll: 'Alle wählen',
+    queueSelected: 'Auswahl laden',
+    modeVideo: 'Video · MP4',
+    modeAudio: 'Audio · MP3 / FLAC',
+    customize: 'Datei anpassen',
+    trimStart: 'Start (s)',
+    trimEnd: 'Ende (s)',
+    reset: 'Zurücksetzen',
+    subtitle: 'Untertitel',
+    subNone: 'Keine',
+    embedCover: 'Cover einbetten',
+    loudnorm: 'Lautheit angleichen',
+    activeTransfers: 'Im Hintergrund aktiv',
+    retryWithSession: 'Mit Sitzung erneut versuchen',
+    inPageBtn: 'Schnellbutton auf Seiten',
+    history: 'Verlauf ↗',
+    signOut: 'Abmelden',
+    source: 'Original',
+    losslessFlac: 'Verlustfrei FLAC',
+    fetchingInfo: 'Mediendaten werden geladen…',
+    preparingAudio: 'Audio wird vorbereitet…',
+    preparingVideo: 'Video wird vorbereitet…',
+    cancelling: 'Wird abgebrochen…',
+    queued: 'In der Warteschlange…',
+    cancelledMsg: 'Abgebrochen.',
+    unsupportedUrl: 'Bitte einen unterstützten Medienlink eingeben.',
+    clipboardEmpty: 'Kein Link in der Zwischenablage.',
+    offlineErr: 'Verbindung zu Linkten fehlgeschlagen.',
+    readyLabel: 'Bereit',
+    photosWord: 'Fotos',
+    videosFound: '{n} Videos gefunden',
+    videosQueued: '{n} Videos eingereiht',
+    tracksSelected: '{s} / {t} Titel gewählt',
+    tracksQueued: '{n} Titel werden geladen ✓',
+    emailVerifyTitle: 'E-Mail-Bestätigung',
+    twoFaTitle: 'Zwei-Faktor-Prüfung',
+    phaseDownload: 'Lädt herunter',
+    phaseMerge: 'Führt zusammen',
+    phaseConvert: 'Konvertiert',
+    phaseVerify: 'Prüft',
+    phaseRetry: 'Versucht erneut'
+  },
+  es: {
+    openWeb: 'Panel ↗',
+    signIn: 'Iniciar sesión',
+    signInIntro: 'Inicia sesión con tu cuenta de Linkten.',
+    emailPh: 'Correo electrónico',
+    passwordPh: 'Contraseña',
+    rememberMe: 'Recordarme',
+    or: 'o',
+    googleOrWeb: 'Entrar con Google o Web',
+    verify: 'Verificar',
+    back: 'Atrás',
+    resendCode: 'Reenviar código',
+    pastePh: 'Pega el enlace…',
+    openBtn: 'Abrir',
+    emptyHint: 'El contenido de la pestaña activa se detecta solo o pega un enlace arriba.',
+    cancel: 'Cancelar',
+    download: 'Descargar',
+    retry: 'Reintentar',
+    queueAll: 'Añadir todos',
+    downloadPhotosZip: 'Descargar Fotos (ZIP)',
+    toggleAll: 'Seleccionar todo',
+    queueSelected: 'Descargar selección',
+    modeVideo: 'Video · MP4',
+    modeAudio: 'Audio · MP3 / FLAC',
+    customize: 'Personalizar archivo',
+    trimStart: 'Inicio (s)',
+    trimEnd: 'Fin (s)',
+    reset: 'Restablecer',
+    subtitle: 'Subtítulos',
+    subNone: 'Sin subtítulos',
+    embedCover: 'Incrustar portada',
+    loudnorm: 'Normalizar volumen',
+    activeTransfers: 'Preparando en segundo plano',
+    retryWithSession: 'Reintentar con sesión',
+    inPageBtn: 'Botón rápido en páginas',
+    history: 'Historial ↗',
+    signOut: 'Salir',
+    source: 'Original',
+    losslessFlac: 'FLAC sin pérdida',
+    fetchingInfo: 'Obteniendo información…',
+    preparingAudio: 'Preparando audio…',
+    preparingVideo: 'Preparando video…',
+    cancelling: 'Cancelando…',
+    queued: 'En cola…',
+    cancelledMsg: 'Cancelado.',
+    unsupportedUrl: 'Introduce un enlace compatible.',
+    clipboardEmpty: 'No hay enlace en el portapapeles.',
+    offlineErr: 'No se pudo conectar con Linkten.',
+    readyLabel: 'Listo',
+    photosWord: 'fotos',
+    videosFound: '{n} videos encontrados',
+    videosQueued: '{n} videos en cola',
+    tracksSelected: '{s} / {t} pistas elegidas',
+    tracksQueued: 'Descargando {n} pistas ✓',
+    emailVerifyTitle: 'Verificación por correo',
+    twoFaTitle: 'Verificación en dos pasos',
+    phaseDownload: 'Descargando',
+    phaseMerge: 'Uniendo',
+    phaseConvert: 'Convirtiendo',
+    phaseVerify: 'Verificando',
+    phaseRetry: 'Reintentando'
+  },
+  fr: {
+    openWeb: 'Panneau ↗',
+    signIn: 'Connexion',
+    signInIntro: 'Connectez-vous à votre compte Linkten.',
+    emailPh: 'Adresse e-mail',
+    passwordPh: 'Mot de passe',
+    rememberMe: 'Se souvenir de moi',
+    or: 'ou',
+    googleOrWeb: 'Continuer avec Google ou le Web',
+    verify: 'Vérifier',
+    back: 'Retour',
+    resendCode: 'Renvoyer le code',
+    pastePh: 'Collez le lien…',
+    openBtn: 'Ouvrir',
+    emptyHint: 'Le média de l’onglet actif est détecté automatiquement, ou collez un lien ci-dessus.',
+    cancel: 'Annuler',
+    download: 'Télécharger',
+    retry: 'Réessayer',
+    queueAll: 'Tout ajouter',
+    downloadPhotosZip: 'Télécharger Photos (ZIP)',
+    toggleAll: 'Tout cocher',
+    queueSelected: 'Télécharger la sélection',
+    modeVideo: 'Vidéo · MP4',
+    modeAudio: 'Audio · MP3 / FLAC',
+    customize: 'Personnaliser',
+    trimStart: 'Début (s)',
+    trimEnd: 'Fin (s)',
+    reset: 'Réinitialiser',
+    subtitle: 'Sous-titres',
+    subNone: 'Aucun',
+    embedCover: 'Intégrer pochette',
+    loudnorm: 'Normaliser le son',
+    activeTransfers: 'En cours en arrière-plan',
+    retryWithSession: 'Réessayer avec la session',
+    inPageBtn: 'Bouton rapide sur les pages',
+    history: 'Historique ↗',
+    signOut: 'Déconnexion',
+    source: 'Source',
+    losslessFlac: 'FLAC sans perte',
+    fetchingInfo: 'Récupération des infos…',
+    preparingAudio: 'Préparation de l’audio…',
+    preparingVideo: 'Préparation de la vidéo…',
+    cancelling: 'Annulation…',
+    queued: 'En file d’attente…',
+    cancelledMsg: 'Annulé.',
+    unsupportedUrl: 'Entrez un lien média pris en charge.',
+    clipboardEmpty: 'Aucun lien dans le presse-papiers.',
+    offlineErr: 'Impossible de joindre Linkten.',
+    readyLabel: 'Prêt',
+    photosWord: 'photos',
+    videosFound: '{n} vidéos trouvées',
+    videosQueued: '{n} vidéos ajoutées',
+    tracksSelected: '{s} / {t} titres choisis',
+    tracksQueued: 'Téléchargement de {n} titres ✓',
+    emailVerifyTitle: 'Vérification e-mail',
+    twoFaTitle: 'Double authentification',
+    phaseDownload: 'Téléchargement',
+    phaseMerge: 'Fusion',
+    phaseConvert: 'Conversion',
+    phaseVerify: 'Vérification',
+    phaseRetry: 'Nouvel essai'
+  },
+  pt: {
+    openWeb: 'Painel ↗',
+    signIn: 'Entrar',
+    signInIntro: 'Entre com sua conta Linkten para continuar.',
+    emailPh: 'E-mail',
+    passwordPh: 'Senha',
+    rememberMe: 'Lembrar de mim',
+    or: 'ou',
+    googleOrWeb: 'Entrar com Google ou Web',
+    verify: 'Verificar',
+    back: 'Voltar',
+    resendCode: 'Reenviar código',
+    pastePh: 'Cole o link…',
+    openBtn: 'Abrir',
+    emptyHint: 'A mídia da aba ativa é detectada automaticamente ou cole um link acima.',
+    cancel: 'Cancelar',
+    download: 'Baixar',
+    retry: 'Tentar novamente',
+    queueAll: 'Adicionar todos',
+    downloadPhotosZip: 'Baixar Fotos (ZIP)',
+    toggleAll: 'Selecionar tudo',
+    queueSelected: 'Baixar selecionados',
+    modeVideo: 'Vídeo · MP4',
+    modeAudio: 'Áudio · MP3 / FLAC',
+    customize: 'Personalizar arquivo',
+    trimStart: 'Início (s)',
+    trimEnd: 'Fim (s)',
+    reset: 'Limpar',
+    subtitle: 'Legendas',
+    subNone: 'Sem legendas',
+    embedCover: 'Incorporar capa',
+    loudnorm: 'Normalizar volume',
+    activeTransfers: 'Preparando em segundo plano',
+    retryWithSession: 'Tentar com sessão',
+    inPageBtn: 'Botão rápido nas páginas',
+    history: 'Histórico ↗',
+    signOut: 'Sair',
+    source: 'Original',
+    losslessFlac: 'FLAC sem perdas',
+    fetchingInfo: 'Carregando detalhes…',
+    preparingAudio: 'Preparando áudio…',
+    preparingVideo: 'Preparando vídeo…',
+    cancelling: 'Cancelando…',
+    queued: 'Na fila…',
+    cancelledMsg: 'Cancelado.',
+    unsupportedUrl: 'Insira um link de mídia compatível.',
+    clipboardEmpty: 'Nenhum link na área de transferência.',
+    offlineErr: 'Não foi possível conectar ao Linkten.',
+    readyLabel: 'Pronto',
+    photosWord: 'fotos',
+    videosFound: '{n} vídeos encontrados',
+    videosQueued: '{n} vídeos na fila',
+    tracksSelected: '{s} / {t} faixas escolhidas',
+    tracksQueued: 'Baixando {n} faixas ✓',
+    emailVerifyTitle: 'Verificação por e-mail',
+    twoFaTitle: 'Autenticação em duas etapas',
+    phaseDownload: 'Baixando',
+    phaseMerge: 'Mesclando',
+    phaseConvert: 'Convertendo',
+    phaseVerify: 'Verificando',
+    phaseRetry: 'Tentando novamente'
+  }
+};
+
+function detectUiLang() {
+  try {
+    const raw = (chrome?.i18n?.getUILanguage?.() || navigator?.language || 'tr').toLowerCase().split(/[-_]/)[0];
+    return EXT_STRINGS[raw] ? raw : 'tr';
+  } catch {
+    return 'tr';
+  }
+}
+
+const UI_LANG = detectUiLang();
+function tr(key, vars = null) {
+  const dict = EXT_STRINGS[UI_LANG] || EXT_STRINGS.tr;
+  let val = dict[key] || EXT_STRINGS.tr[key] || key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      val = val.replace(`{${k}}`, String(v));
+    }
+  }
+  return val;
+}
+
+function applyStaticTranslations() {
+  if (typeof document?.querySelectorAll !== 'function') return;
+  if (document.documentElement?.setAttribute) {
+    document.documentElement.setAttribute('lang', UI_LANG);
+  }
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = tr(key);
+  }
+  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) {
+    const key = el.getAttribute('data-i18n-placeholder');
+    if (key) el.placeholder = tr(key);
+  }
+}
 
 function normalizeVideoUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -162,7 +578,10 @@ async function refreshToken() {
 
 async function api(path, body) {
   await refreshToken();
-  const headers = { 'X-Linkten-Client': 'chrome-extension' };
+  const headers = {
+    'X-Linkten-Client': 'chrome-extension',
+    'Accept-Language': UI_LANG
+  };
   if (sessionToken) {
     headers['X-Linkten-Session'] = sessionToken;
   }
@@ -192,6 +611,17 @@ function showMessage(text = '') {
   $('message').hidden = !text;
 }
 
+function setAmbientThumb(src) {
+  const amb = $('popupAmbient');
+  if (!amb) return;
+  if (src && /^https:\/\//.test(src)) {
+    if (amb.getAttribute?.('src') !== src) amb.src = src;
+    amb.hidden = false;
+  } else {
+    amb.hidden = true;
+  }
+}
+
 function setProgress(value = null) {
   const known = typeof value === 'number' && Number.isFinite(value);
   $('progressTrack').classList.toggle('indeterminate', !known);
@@ -208,32 +638,35 @@ function setProgress(value = null) {
 function durationLabel(seconds) {
   if (!seconds) return '';
   const total = Math.round(seconds);
-  return `${Math.floor(total / 60)} dk ${total % 60} sn`;
+  const mins = Math.floor(total / 60);
+  const secs = String(total % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
 }
 
 function sizeLabel(bytes) {
-  if (!bytes) return '—';
+  if (!bytes) return '';
   const unit = bytes < 1048576 ? ' KB' : ' MB';
   const val = bytes / (bytes < 1048576 ? 1024 : 1048576);
-  return '≈ ' + new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 }).format(val) + unit;
+  const loc = UI_LANG === 'tr' ? 'tr-TR' : UI_LANG;
+  return '≈ ' + new Intl.NumberFormat(loc, { maximumFractionDigits: 1 }).format(val) + unit;
 }
 
 function qualityLabel(item) {
   if (!item || item.quality === undefined || item.quality === null) return '';
-  return item.mode === 'audio'
-    ? `MP3 · ${item.quality} kbps`
-    : item.quality === 'best'
-      ? 'Kaynak kalitesi'
-      : `${item.quality}p`;
+  if (item.mode === 'audio') {
+    const fmt = String(item.audio_format || 'mp3').toUpperCase();
+    return item.quality === 'lossless' ? 'FLAC' : `${fmt} · ${item.quality} kbps`;
+  }
+  return item.quality === 'best' ? tr('source') : `${item.quality}p`;
 }
 
 function transferDetails(job) {
   const phaseMap = {
-    download: 'İndiriliyor',
-    merge: 'Birleştiriliyor',
-    convert: 'Dönüştürülüyor',
-    verify: 'Kontrol ediliyor',
-    retry: 'Yeniden deneniyor'
+    download: tr('phaseDownload'),
+    merge: tr('phaseMerge'),
+    convert: tr('phaseConvert'),
+    verify: tr('phaseVerify'),
+    retry: tr('phaseRetry')
   };
   const parts = phaseMap[job.phase] ? [phaseMap[job.phase]] : [];
   if (job.downloaded_bytes) {
@@ -244,18 +677,39 @@ function transferDetails(job) {
     );
   }
   if (job.speed) {
-    parts.push((job.speed / 1048576).toFixed(1) + ' MB/sn');
+    parts.push((job.speed / 1048576).toFixed(1) + ' MB/s');
   }
   return parts.join(' · ');
 }
 
 function updateDetectedPlatformBadge() {
-  const info = normalizeVideoUrl($('url').value);
+  const raw = ($('url')?.value || '').trim();
+  if ($('clearUrlBtn')) $('clearUrlBtn').hidden = !raw;
+  const info = normalizeVideoUrl(raw);
   if (info) {
     $('detectedPlatform').textContent = info.platform;
     $('detectedPlatform').hidden = false;
   } else {
     $('detectedPlatform').hidden = true;
+  }
+}
+
+function applyAccountHeader(sessionData) {
+  const user = sessionData?.account || sessionData?.user || sessionData || {};
+  const isVip = Boolean(user.is_vip || sessionData?.is_vip);
+  if ($('vipBadge')) $('vipBadge').hidden = !isVip;
+  const pill = $('userPill');
+  if (!pill) return;
+  const handle = user.username
+    ? `@${user.username}`
+    : typeof user.email === 'string' && user.email.includes('@')
+      ? user.email.split('@')[0]
+      : '';
+  if (handle && sessionData?.authenticated) {
+    pill.textContent = handle;
+    pill.hidden = false;
+  } else {
+    pill.hidden = true;
   }
 }
 
@@ -270,6 +724,90 @@ function hideRecoveryCard() {
   }
   const actions = $('recoveryActions');
   if (actions) actions.hidden = true;
+}
+
+function updateFineBadge() {
+  const badge = $('fineSummaryBadge');
+  if (!badge) return;
+  const parts = [];
+  const cs = Number($('extClipStart')?.value || '');
+  const ce = Number($('extClipEnd')?.value || '');
+  const hasStart = $('extClipStart')?.value !== '' && Number.isFinite(cs) && cs >= 0;
+  const hasEnd = $('extClipEnd')?.value !== '' && Number.isFinite(ce) && ce > 0;
+  if (hasStart || hasEnd) {
+    parts.push(`${hasStart ? cs : 0}s–${hasEnd ? ce + 's' : '…'}`);
+  }
+  if ($('extTrimClearBtn')) $('extTrimClearBtn').hidden = !(hasStart || hasEnd);
+  if (outputMode === 'video' && $('extSubtitleLang')?.value) {
+    parts.push($('extSubtitleLang').value.toUpperCase());
+  }
+  if (outputMode === 'audio' && $('extLoudnorm')?.checked) {
+    parts.push('R128');
+  }
+  badge.textContent = parts.join(' · ');
+}
+
+function syncCustomizationVisibility(job) {
+  if ($('audioFormatBar')) $('audioFormatBar').hidden = outputMode !== 'audio';
+  if ($('extAudioChecks')) $('extAudioChecks').hidden = outputMode !== 'audio';
+
+  const chaptersBox = $('extChapterList');
+  const chapters = Array.isArray(job?.chapters) ? job.chapters : [];
+  if (chaptersBox && typeof chaptersBox.replaceChildren === 'function') {
+    if (chapters.length > 0) {
+      chaptersBox.replaceChildren(
+        ...chapters.slice(0, 12).map((ch) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chapter-chip';
+          const s = Math.max(0, Math.floor(Number(ch.start_time ?? ch.start ?? 0)));
+          const e = Math.ceil(Number(ch.end_time ?? ch.end ?? 0));
+          btn.textContent = `${durationLabel(s) || '0:00'} ${ch.title || ''}`.trim();
+          btn.addEventListener('click', () => {
+            if ($('extClipStart')) $('extClipStart').value = String(s);
+            if ($('extClipEnd') && e > s) $('extClipEnd').value = String(e);
+            updateFineBadge();
+          });
+          return btn;
+        })
+      );
+      chaptersBox.hidden = false;
+    } else {
+      chaptersBox.replaceChildren();
+      chaptersBox.hidden = true;
+    }
+  }
+
+  const subRow = $('extSubtitleRow');
+  const subSelect = $('extSubtitleLang');
+  const subs = Array.isArray(job?.subtitles) ? job.subtitles : [];
+  if (subRow && subSelect && typeof subSelect.replaceChildren === 'function') {
+    if (outputMode === 'video' && subs.length > 0) {
+      const prev = subSelect.value;
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = tr('subNone');
+      const opts = [
+        noneOpt,
+        ...subs.slice(0, 20).map((s) => {
+          const opt = document.createElement('option');
+          const code = typeof s === 'string' ? s : (s.lang || s.code || '');
+          const name = typeof s === 'object' && s.name ? `${s.name} (${code})` : code;
+          opt.value = code;
+          opt.textContent = name;
+          return opt;
+        })
+      ];
+      subSelect.replaceChildren(...opts);
+      if (prev && subs.some((s) => (typeof s === 'string' ? s : (s.lang || s.code)) === prev)) {
+        subSelect.value = prev;
+      }
+      subRow.hidden = false;
+    } else {
+      subRow.hidden = true;
+    }
+  }
+  updateFineBadge();
 }
 
 function selectVideoEntry(index) {
@@ -290,11 +828,13 @@ function selectVideoEntry(index) {
   if (chosen.thumbnail && /^https:\/\//.test(chosen.thumbnail)) {
     if ($('thumbnail').getAttribute?.('src') !== chosen.thumbnail) $('thumbnail').src = chosen.thumbnail;
     $('thumbnail').hidden = false;
+    setAmbientThumb(chosen.thumbnail);
   }
   const hasAudio = chosen.audio_available !== false;
   if ($('audioMode')) $('audioMode').disabled = !hasAudio;
   if ($('formatControls')) $('formatControls').hidden = !hasAudio;
   if (!hasAudio && outputMode === 'audio') outputMode = 'video';
+  syncCustomizationVisibility(inspectedJob);
   renderQualities(chosen.qualities || inspectedJob?.qualities || [], chosen.estimates || inspectedJob?.estimates);
 }
 
@@ -310,7 +850,7 @@ function renderVideoEntries(job) {
   }
   selectedVideoIndex = entries.some((e) => e.index === job.selected_video) ? job.selected_video : entries[0].index;
   if ($('videoEntriesHint')) {
-    $('videoEntriesHint').textContent = `${entries.length} video bulundu`;
+    $('videoEntriesHint').textContent = tr('videosFound', { n: entries.length });
   }
   if ($('queueAllVideosButton')) {
     $('queueAllVideosButton').hidden = false;
@@ -336,29 +876,132 @@ function renderVideoEntries(job) {
 
 function renderQualities(values, estimatesOverride = null) {
   const heights = [...new Set((values || []).filter((v) => typeof v === 'number'))].sort((a, b) => b - a);
-  const options = outputMode === 'audio' ? [320, 192, 128] : ['best', ...heights];
+  const options = outputMode === 'audio'
+    ? (audioFormat === 'flac' ? ['lossless'] : [320, 192, 128])
+    : ['best', ...heights];
+  const recommended = outputMode === 'audio'
+    ? options[0]
+    : (heights.includes(1080) ? 1080 : options[0]);
   const estimateMap = estimatesOverride || activeEntry?.estimates || inspectedJob?.estimates;
   $('qualityOptions').replaceChildren(
     ...options.map((height) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'quality-option';
+      btn.dataset.quality = String(height);
+      btn.setAttribute('aria-pressed', height === recommended ? 'true' : 'false');
       const title = document.createElement('strong');
       title.textContent =
         outputMode === 'audio'
-          ? `${height} kbps`
+          ? (height === 'lossless' ? tr('losslessFlac') : `${audioFormat.toUpperCase()} · ${height}k`)
           : height === 'best'
-            ? 'Kaynak'
+            ? tr('source')
             : `${height}p`;
       const sub = document.createElement('span');
       sub.className = 'quality-size';
       const bytes = estimateMap?.[outputMode]?.[String(height)];
-      sub.textContent = sizeLabel(bytes);
+      const sz = sizeLabel(bytes);
+      if (sz) sub.textContent = sz;
       btn.append(title, sub);
       btn.addEventListener('click', () => startDownload(height, outputMode));
       return btn;
     })
   );
+}
+
+function renderCollection(items, collectionTitle = '') {
+  const box = $('collectionBox');
+  const listEl = $('collectionList');
+  if (!box || !listEl || typeof listEl.replaceChildren !== 'function') return;
+  currentCollectionItems = items;
+  selectedCollectionUrls = new Set(items.map((it) => it.url).filter(Boolean));
+  if (collectionTitle) {
+    $('video').hidden = false;
+    $('title').textContent = collectionTitle;
+  }
+  const refreshMeta = () => {
+    if ($('collectionMeta')) {
+      $('collectionMeta').textContent = tr('tracksSelected', {
+        s: selectedCollectionUrls.size,
+        t: currentCollectionItems.length
+      });
+    }
+    if ($('collectionQueueBtn')) {
+      $('collectionQueueBtn').disabled = selectedCollectionUrls.size === 0;
+    }
+  };
+  listEl.replaceChildren(
+    ...items.map((item, idx) => {
+      const row = document.createElement('label');
+      row.className = 'collection-item';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = true;
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedCollectionUrls.add(item.url);
+        else selectedCollectionUrls.delete(item.url);
+        refreshMeta();
+      });
+      const text = document.createElement('span');
+      text.className = 'collection-item-title';
+      const artist = item.artist ? `${item.artist} — ` : '';
+      text.textContent = `${idx + 1}. ${artist}${item.title || item.name || item.url}`;
+      row.append(cb, text);
+      return row;
+    })
+  );
+  refreshMeta();
+  box.hidden = false;
+}
+
+function normalizeTrackedJobsList(res) {
+  if (Array.isArray(res?.jobs)) return res.jobs;
+  if (res?.jobs && typeof res.jobs === 'object') {
+    return Object.entries(res.jobs).map(([jobId, val]) => ({ jobId, ...(val || {}) }));
+  }
+  return [];
+}
+
+async function refreshActiveBackgroundQueue() {
+  const box = $('activeJobsBox');
+  const listEl = $('activeJobsList');
+  if (!box || !listEl || typeof listEl.replaceChildren !== 'function') return [];
+  const res = await sendBg({ type: 'AKIS_GET_TRACKED_JOBS' }).catch(() => ({ jobs: [] }));
+  const allJobs = normalizeTrackedJobsList(res);
+  const others = allJobs.filter((j) => j.jobId && j.jobId !== currentJobId);
+  if (others.length === 0) {
+    box.hidden = true;
+    listEl.replaceChildren();
+    return allJobs;
+  }
+  if ($('activeJobsCount')) $('activeJobsCount').textContent = String(others.length);
+  listEl.replaceChildren(
+    ...others.slice(0, 4).map((item) => {
+      const row = document.createElement('div');
+      row.className = 'active-job-row';
+      const label = document.createElement('span');
+      label.className = 'active-job-label';
+      label.textContent = item.title || item.platform || item.url || 'Medya';
+      const pct = document.createElement('span');
+      pct.className = 'active-job-pct';
+      pct.textContent = typeof item.progress === 'number' ? `${Math.round(item.progress)}%` : '…';
+      row.append(label, pct);
+      row.addEventListener('click', () => {
+        currentJobId = item.jobId;
+        if (item.url && $('url')) {
+          $('url').value = item.url;
+          updateDetectedPlatformBadge();
+        }
+        $('result').hidden = false;
+        $('busy').hidden = false;
+        pollJob(++generation);
+        refreshActiveBackgroundQueue();
+      });
+      return row;
+    })
+  );
+  box.hidden = false;
+  return allJobs;
 }
 
 async function handleRecoverableError(job, token) {
@@ -452,7 +1095,7 @@ async function startInspect(urlOverride) {
   const raw = (urlOverride || $('url').value || '').trim();
   const normalized = normalizeVideoUrl(raw);
   if (!normalized) {
-    showMessage('Desteklenen bir video veya medya bağlantısı gir.');
+    showMessage(tr('unsupportedUrl'));
     return;
   }
   $('url').value = normalized.url;
@@ -465,6 +1108,15 @@ async function startInspect(urlOverride) {
   inspectedJob = null;
   activeEntry = null;
   selectedVideoIndex = 1;
+  currentCollectionItems = [];
+  outputMode = 'video';
+  if ($('videoMode')) $('videoMode').checked = true;
+  if ($('extClipStart')) $('extClipStart').value = '';
+  if ($('extClipEnd')) $('extClipEnd').value = '';
+  if ($('extSubtitleLang') && typeof $('extSubtitleLang').replaceChildren === 'function') {
+    $('extSubtitleLang').replaceChildren();
+  }
+  updateFineBadge();
 
   $('result').hidden = false;
   $('busy').hidden = false;
@@ -472,15 +1124,32 @@ async function startInspect(urlOverride) {
   $('completed').hidden = true;
   $('qualitySettings').hidden = true;
   if ($('videoEntries')) $('videoEntries').hidden = true;
+  if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
+  if ($('collectionBox')) $('collectionBox').hidden = true;
   $('retryButton').hidden = true;
   $('cancelButton').hidden = false;
   $('cancelButton').disabled = true;
-  $('statusText').textContent = 'Video bilgileri alınıyor…';
+  $('statusText').textContent = tr('fetchingInfo');
   $('transferDetails').textContent = '';
   setProgress(null);
 
   try {
-    const res = await api('inspect', { url: normalized.url });
+    // Dedicated YouTube playlist endpoint
+    if (normalized.platform === 'YouTube' && normalized.url.includes('/playlist?list=')) {
+      const pl = await api('playlist/inspect', { url: normalized.url });
+      if (token !== generation) return;
+      $('busy').hidden = true;
+      $('cancelButton').hidden = true;
+      const items = (pl.entries || pl.items || []).map((e) => ({
+        url: e.url || (e.id ? `https://www.youtube.com/watch?v=${e.id}` : ''),
+        title: e.title || e.id || ''
+      })).filter((e) => e.url);
+      if ($('metaSub')) $('metaSub').textContent = `YouTube · ${items.length}`;
+      renderCollection(items, pl.title || 'YouTube Playlist');
+      return;
+    }
+
+    const res = await api('inspect', { url: normalized.url, include_photos: true });
     if (token !== generation) return;
     currentJobId = res.id;
     if (res.media_type) currentJobMediaType = res.media_type;
@@ -499,11 +1168,12 @@ async function startDownload(quality, mode = outputMode) {
   showMessage('');
   hideRecoveryCard();
   if ($('videoEntries')) $('videoEntries').hidden = true;
+  if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
   $('qualitySettings').hidden = true;
   $('busy').hidden = false;
   $('cancelButton').hidden = false;
   $('cancelButton').disabled = false;
-  $('statusText').textContent = mode === 'audio' ? 'MP3 hazırlanıyor…' : 'Video hazırlanıyor…';
+  $('statusText').textContent = mode === 'audio' ? tr('preparingAudio') : tr('preparingVideo');
   setProgress(null);
 
   try {
@@ -511,13 +1181,34 @@ async function startDownload(quality, mode = outputMode) {
     if (inspectedJob?.video_entries?.length > 1) {
       payload.video_index = selectedVideoIndex;
     }
+    if (mode === 'audio') {
+      payload.audio_format = audioFormat;
+      if ($('extEmbedCover')) payload.embed_cover = $('extEmbedCover').checked !== false;
+      if ($('extLoudnorm')?.checked) payload.loudnorm = true;
+    } else if ($('extSubtitleLang')?.value) {
+      payload.subtitle_lang = $('extSubtitleLang').value;
+      payload.subtitle_mode = 'sidecar';
+    }
+    const rawStart = $('extClipStart')?.value ?? '';
+    const rawEnd = $('extClipEnd')?.value ?? '';
+    if (rawStart !== '' && Number.isFinite(Number(rawStart)) && Number(rawStart) >= 0) {
+      payload.clip_start = Number(rawStart);
+    }
+    if (rawEnd !== '' && Number.isFinite(Number(rawEnd)) && Number(rawEnd) > 0) {
+      payload.clip_end = Number(rawEnd);
+    }
+
     await api(`jobs/${currentJobId}/download`, payload);
     if (token !== generation) return;
     await sendBg({
       type: 'AKIS_TRACK_JOB',
       jobId: currentJobId,
       tabId: activeTabId,
-      autoDownload: true
+      autoDownload: true,
+      url: $('url')?.value || '',
+      title: $('title')?.textContent || '',
+      platform: inspectedJob?.platform || '',
+      mode
     });
     pollJob(token);
   } catch (err) {
@@ -547,6 +1238,7 @@ async function pollJob(token) {
           $('thumbnail').src = job.thumbnail;
         }
         $('thumbnail').hidden = false;
+        setAmbientThumb(job.thumbnail);
       } else {
         $('thumbnail').hidden = true;
       }
@@ -557,19 +1249,63 @@ async function pollJob(token) {
       hideRecoveryCard();
       $('busy').hidden = true;
       $('cancelButton').hidden = true;
+
+      // Spotify album / playlist collection
+      if (Array.isArray(job.spotify_tracks) && job.spotify_tracks.length > 0) {
+        const tracks = job.spotify_tracks
+          .map((t) => ({
+            url: t.url || (t.id ? `https://open.spotify.com/track/${t.id}` : ''),
+            title: t.name || t.title || '',
+            artist: t.artist || ''
+          }))
+          .filter((t) => t.url);
+        renderCollection(tracks, job.title || 'Spotify');
+        return;
+      }
+
+      if ($('photoReadyRow')) {
+        if (job.photo_post) {
+          const pCount = job.mixed_photo_count || 1;
+          if ($('photoReadyLabel')) $('photoReadyLabel').textContent = `${pCount} ${tr('photosWord')}`;
+          $('photoReadyRow').hidden = false;
+        } else {
+          $('photoReadyRow').hidden = true;
+        }
+      }
+
+      const rawQualities = Array.isArray(job.qualities)
+        ? job.qualities
+        : (Array.isArray(job.video_qualities) ? job.video_qualities : []);
+      const isAudioOnly = Boolean(job.audio_only) || (
+        rawQualities.length === 0 &&
+        job.audio_available !== false &&
+        !job.photo_post
+      );
+      const videoLabel = $('videoMode')?.parentElement;
+      if (isAudioOnly) {
+        outputMode = 'audio';
+        if ($('audioMode')) $('audioMode').checked = true;
+        if (videoLabel) videoLabel.hidden = true;
+      } else if (videoLabel) {
+        videoLabel.hidden = false;
+      }
+
       const hasMultiple = renderVideoEntries(job);
       if (!hasMultiple) {
         $('audioMode').disabled = job.audio_available === false;
-        $('formatControls').hidden = job.audio_available === false;
-        renderQualities(job.qualities || []);
+        $('formatControls').hidden = job.audio_available === false && !isAudioOnly;
+        syncCustomizationVisibility(job);
+        renderQualities(rawQualities);
       }
-      $('qualitySettings').hidden = false;
+      $('qualitySettings').hidden = Boolean(job.photo_post && !job.audio_available);
       return;
     }
 
     if (job.status === 'complete') {
       hideRecoveryCard();
       if ($('videoEntries')) $('videoEntries').hidden = true;
+      if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
+      if ($('collectionBox')) $('collectionBox').hidden = true;
       $('busy').hidden = true;
       $('cancelButton').hidden = true;
       $('qualitySettings').hidden = true;
@@ -577,9 +1313,11 @@ async function pollJob(token) {
       const isImage = job.media_type === 'image';
       const photoCount = Array.isArray(job.items) ? job.items.length : (job.image_count || 0);
       const mb = ((job.size || 0) / 1048576).toFixed(1);
+      const fmtTag = job.mode === 'audio' ? String(job.audio_format || 'mp3').toUpperCase() : 'MP4';
       $('size').textContent = isImage
-        ? `Hazır · ${photoCount || 1} fotoğraf · ${mb} MB (ZIP)`
-        : `Hazır · ${mb} MB (${job.mode === 'audio' ? 'MP3' : 'MP4'})`;
+        ? `${tr('readyLabel')} · ${photoCount || 1} ${tr('photosWord')} · ${mb} MB (ZIP)`
+        : `${tr('readyLabel')} · ${mb} MB (${fmtTag})`;
+      refreshActiveBackgroundQueue();
       return;
     }
 
@@ -587,7 +1325,8 @@ async function pollJob(token) {
       hideRecoveryCard();
       $('busy').hidden = true;
       $('cancelButton').hidden = true;
-      $('metaSub').textContent = 'İşlem iptal edildi.';
+      $('metaSub').textContent = tr('cancelledMsg');
+      refreshActiveBackgroundQueue();
       return;
     }
 
@@ -600,17 +1339,20 @@ async function pollJob(token) {
       } else {
         hideRecoveryCard();
       }
+      refreshActiveBackgroundQueue();
       return;
     }
 
     $('statusText').textContent =
       job.status === 'cancelling'
-        ? 'İptal ediliyor…'
+        ? tr('cancelling')
         : job.status === 'queued'
-          ? 'Sırada bekliyor…'
+          ? tr('queued')
           : job.status === 'inspecting'
-            ? 'Video bilgileri alınıyor…'
-            : 'Video hazırlanıyor…';
+            ? tr('fetchingInfo')
+            : job.mode === 'audio'
+              ? tr('preparingAudio')
+              : tr('preparingVideo');
     setProgress(job.status === 'downloading' ? job.progress : null);
     pollTimer = setTimeout(() => pollJob(token), job.status === 'inspecting' ? 250 : 380);
   } catch (err) {
@@ -642,14 +1384,39 @@ async function readClipboardText() {
 
 async function detectActiveTab() {
   try {
+    const trackedRes = await sendBg({ type: 'AKIS_GET_TRACKED_JOBS' }).catch(() => ({ jobs: [] }));
+    const trackedList = normalizeTrackedJobsList(trackedRes);
+
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !tab.url) return;
-    activeTabId = tab.id;
-    const info = normalizeVideoUrl(tab.url);
-    if (!info) return;
-    $('url').value = info.url;
-    updateDetectedPlatformBadge();
-    startInspect(info.url);
+    if (tab) activeTabId = tab.id;
+    const tabInfo = tab && tab.url ? normalizeVideoUrl(tab.url) : null;
+
+    // Reconnect immediately if an active background job matches this tab (or if tab has no media URL)
+    const matchingTracked = tabInfo
+      ? trackedList.find((j) => j.url === tabInfo.url || j.tabId === tab.id)
+      : trackedList[0];
+
+    if (matchingTracked && matchingTracked.jobId) {
+      currentJobId = matchingTracked.jobId;
+      if (matchingTracked.url) {
+        $('url').value = matchingTracked.url;
+        updateDetectedPlatformBadge();
+      }
+      $('result').hidden = false;
+      $('busy').hidden = false;
+      $('cancelButton').hidden = false;
+      $('cancelButton').disabled = false;
+      pollJob(++generation);
+      refreshActiveBackgroundQueue();
+      return;
+    }
+
+    if (tabInfo) {
+      $('url').value = tabInfo.url;
+      updateDetectedPlatformBadge();
+      startInspect(tabInfo.url);
+    }
+    refreshActiveBackgroundQueue();
   } catch {
     // Ignore
   }
@@ -658,8 +1425,8 @@ async function detectActiveTab() {
 function resetAuthView() {
   pendingTwoFactor = null;
   if ($('authView')?.dataset) delete $('authView').dataset.step;
-  if ($('authHeading')) $('authHeading').textContent = 'Giriş yap';
-  if ($('authIntro')) $('authIntro').textContent = 'Devam etmek için Linkten hesabınla oturum aç.';
+  if ($('authHeading')) $('authHeading').textContent = tr('signIn');
+  if ($('authIntro')) $('authIntro').textContent = tr('signInIntro');
   if ($('loginForm')) $('loginForm').hidden = false;
   if ($('twoFactorForm')) $('twoFactorForm').hidden = true;
   if ($('twoFactorCode')) $('twoFactorCode').value = '';
@@ -681,7 +1448,7 @@ function enterTwoFactorStep(res, remember) {
   if ($('twoFactorForm')) $('twoFactorForm').hidden = false;
   const isEmailStep = step === 'email' || step === 'both';
   if ($('authHeading')) {
-    $('authHeading').textContent = isEmailStep ? 'E-posta doğrulaması' : 'İki aşamalı doğrulama';
+    $('authHeading').textContent = isEmailStep ? tr('emailVerifyTitle') : tr('twoFaTitle');
   }
   if ($('authIntro')) {
     const fallbackPrompt = isEmailStep
@@ -731,6 +1498,9 @@ async function finalizeAuthResult(res, remember) {
     }).catch(() => null);
     const probeData = probeResp && probeResp.ok ? await probeResp.json().catch(() => ({})) : {};
     authenticated = Boolean(probeData.authenticated);
+    applyAccountHeader(probeData);
+  } else {
+    applyAccountHeader(res);
   }
   if (!Boolean(authenticated && token)) {
     throw new Error(res?.error || 'Oturum doğrulanamadı. Lütfen tekrar giriş yap.');
@@ -746,6 +1516,8 @@ function showAuth(authenticated) {
   $('loginSection').hidden = authenticated;
   $('panelSection').hidden = !authenticated;
   $('extFooter').hidden = !authenticated;
+  if (!authenticated && $('userPill')) $('userPill').hidden = true;
+  if (!authenticated && $('vipBadge')) $('vipBadge').hidden = true;
   if (authenticated) {
     detectActiveTab();
   } else {
@@ -754,12 +1526,44 @@ function showAuth(authenticated) {
   }
 }
 
+function applyThemeChoice(choice) {
+  themeChoice = choice || 'auto';
+  const root = document.documentElement;
+  if (!root || typeof root.setAttribute !== 'function') return;
+  if (themeChoice === 'light' || themeChoice === 'dark') {
+    root.setAttribute('data-theme', themeChoice);
+  } else if (typeof root.removeAttribute === 'function') {
+    root.removeAttribute('data-theme');
+  }
+}
+
+applyStaticTranslations();
+
+$('themeToggleBtn')?.addEventListener('click', () => {
+  const next = themeChoice === 'dark' ? 'light' : themeChoice === 'light' ? 'auto' : 'dark';
+  applyThemeChoice(next);
+  try { chrome.storage.local.set({ extTheme: next }); } catch {}
+});
+
+$('togglePasswordBtn')?.addEventListener('click', () => {
+  const pw = $('password');
+  if (!pw) return;
+  pw.type = pw.type === 'password' ? 'text' : 'password';
+  pw.focus?.();
+});
+
 $('openWebBtn').addEventListener('click', () => {
-  chrome.tabs.create({ url: BASE_URL + '/' });
+  const norm = normalizeVideoUrl($('url')?.value || '');
+  const target = norm ? `${BASE_URL}/#url=${encodeURIComponent(norm.url)}` : `${BASE_URL}/`;
+  chrome.tabs.create({ url: target });
+});
+
+$('historyWebBtn')?.addEventListener('click', () => {
+  chrome.tabs.create({ url: `${BASE_URL}/gecmis` });
 });
 
 $('googleWebLoginBtn')?.addEventListener('click', () => {
-  chrome.tabs.create({ url: BASE_URL + '/' });
+  chrome.tabs.create({ url: `${BASE_URL}/?auth=1` });
 });
 
 $('loginForm').addEventListener('submit', async (e) => {
@@ -840,11 +1644,27 @@ $('logoutButton').addEventListener('click', async () => {
   }
   await sendBg({ type: 'AKIS_CLEAR_TOKEN' });
   sessionToken = '';
+  setAmbientThumb('');
   showAuth(false);
 });
 
 $('url').addEventListener('input', () => {
   updateDetectedPlatformBadge();
+});
+
+$('clearUrlBtn')?.addEventListener('click', () => {
+  clearTimeout(pollTimer);
+  generation++;
+  currentJobId = null;
+  inspectedJob = null;
+  $('url').value = '';
+  updateDetectedPlatformBadge();
+  $('result').hidden = true;
+  showMessage('');
+  hideRecoveryCard();
+  setAmbientThumb('');
+  $('url').focus?.();
+  refreshActiveBackgroundQueue();
 });
 
 $('linkForm').addEventListener('submit', (e) => {
@@ -856,7 +1676,7 @@ $('pasteButton').addEventListener('click', async () => {
   showMessage('');
   const text = await readClipboardText();
   if (!text) {
-    showMessage('Panoda bir bağlantı bulunamadı.');
+    showMessage(tr('clipboardEmpty'));
     $('url').focus();
     return;
   }
@@ -868,9 +1688,113 @@ $('pasteButton').addEventListener('click', async () => {
 $('formatControls').addEventListener('change', (e) => {
   if (e.target.name === 'outputType') {
     outputMode = e.target.value;
+    syncCustomizationVisibility(inspectedJob);
     if (inspectedJob) {
       renderQualities(activeEntry?.qualities || inspectedJob.qualities || [], activeEntry?.estimates || inspectedJob.estimates);
     }
+  }
+});
+
+$('audioFormatBar')?.addEventListener('click', (e) => {
+  const btn = e.target?.closest?.('[data-audio-fmt]');
+  if (!btn) return;
+  audioFormat = btn.dataset.audioFmt || 'mp3';
+  if (typeof $('audioFormatBar').querySelectorAll === 'function') {
+    for (const pill of $('audioFormatBar').querySelectorAll('[data-audio-fmt]')) {
+      const active = pill.dataset.audioFmt === audioFormat;
+      pill.classList.toggle('is-active', active);
+      pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+  if (inspectedJob) {
+    renderQualities(activeEntry?.qualities || inspectedJob.qualities || [], activeEntry?.estimates || inspectedJob.estimates);
+  }
+});
+
+for (const id of ['extClipStart', 'extClipEnd', 'extSubtitleLang', 'extLoudnorm']) {
+  $(id)?.addEventListener('input', updateFineBadge);
+  $(id)?.addEventListener('change', updateFineBadge);
+}
+
+$('extTrimClearBtn')?.addEventListener('click', () => {
+  if ($('extClipStart')) $('extClipStart').value = '';
+  if ($('extClipEnd')) $('extClipEnd').value = '';
+  updateFineBadge();
+});
+
+$('preparePhotosBtn')?.addEventListener('click', async () => {
+  if (!currentJobId) return;
+  $('preparePhotosBtn').disabled = true;
+  try {
+    await api(`jobs/${currentJobId}/photos`, {});
+    $('photoReadyRow').hidden = true;
+    $('qualitySettings').hidden = true;
+    $('busy').hidden = false;
+    await sendBg({
+      type: 'AKIS_TRACK_JOB',
+      jobId: currentJobId,
+      tabId: activeTabId,
+      autoDownload: true
+    });
+    pollJob(++generation);
+  } catch (err) {
+    showMessage(err.message);
+  } finally {
+    $('preparePhotosBtn').disabled = false;
+  }
+});
+
+$('collectionToggleAllBtn')?.addEventListener('click', () => {
+  const selectAll = selectedCollectionUrls.size < currentCollectionItems.length;
+  selectedCollectionUrls = selectAll
+    ? new Set(currentCollectionItems.map((i) => i.url).filter(Boolean))
+    : new Set();
+  if ($('collectionList') && typeof $('collectionList').querySelectorAll === 'function') {
+    for (const cb of $('collectionList').querySelectorAll('input[type="checkbox"]')) {
+      cb.checked = selectAll;
+    }
+  }
+  if ($('collectionMeta')) {
+    $('collectionMeta').textContent = tr('tracksSelected', {
+      s: selectedCollectionUrls.size,
+      t: currentCollectionItems.length
+    });
+  }
+  if ($('collectionQueueBtn')) $('collectionQueueBtn').disabled = selectedCollectionUrls.size === 0;
+});
+
+$('collectionQueueBtn')?.addEventListener('click', async () => {
+  const urls = [...selectedCollectionUrls];
+  if (urls.length === 0) return;
+  const btn = $('collectionQueueBtn');
+  btn.disabled = true;
+  showMessage('');
+  try {
+    const res = await api('batch', {
+      urls,
+      mode: 'audio',
+      quality: 320
+    });
+    const queued = Array.isArray(res.items) ? res.items : [];
+    for (const item of queued) {
+      if (item.id) {
+        await sendBg({
+          type: 'AKIS_TRACK_JOB',
+          jobId: item.id,
+          tabId: activeTabId,
+          autoDownload: true,
+          mode: 'audio',
+          title: item.title || ''
+        });
+      }
+    }
+    if ($('collectionMeta')) {
+      $('collectionMeta').textContent = tr('tracksQueued', { n: queued.length || urls.length });
+    }
+    refreshActiveBackgroundQueue();
+  } catch (err) {
+    showMessage(err.message);
+    btn.disabled = false;
   }
 });
 
@@ -885,6 +1809,7 @@ $('cancelButton').addEventListener('click', async () => {
   $('cancelButton').disabled = true;
   try {
     await api(`jobs/${currentJobId}/cancel`, {});
+    await sendBg({ type: 'AKIS_UNTRACK_JOB', jobId: currentJobId }).catch(() => {});
     clearTimeout(pollTimer);
     pollJob(generation);
   } catch (err) {
@@ -906,7 +1831,7 @@ $('queueAllVideosButton')?.addEventListener('click', async () => {
     });
     const count = Array.isArray(res.items) ? res.items.length : targets.length;
     if ($('videoEntriesHint')) {
-      $('videoEntriesHint').textContent = `${count} video sıraya eklendi`;
+      $('videoEntriesHint').textContent = tr('videosQueued', { n: count });
     }
   } catch (err) {
     showMessage(err.message);
@@ -978,8 +1903,9 @@ $('thumbnail').addEventListener('error', () => {
   $('thumbnail').hidden = true;
 });
 
-chrome.storage.local.get(['inPageButton'], (res) => {
+chrome.storage.local.get(['inPageButton', 'extTheme'], (res) => {
   $('inPageToggle').checked = res.inPageButton !== false;
+  if (res.extTheme) applyThemeChoice(res.extTheme);
 });
 
 $('inPageToggle').addEventListener('change', () => {
@@ -987,8 +1913,11 @@ $('inPageToggle').addEventListener('change', () => {
 });
 
 api('session')
-  .then((res) => showAuth(Boolean(res.authenticated)))
+  .then((res) => {
+    applyAccountHeader(res);
+    showAuth(Boolean(res.authenticated));
+  })
   .catch(() => {
     showAuth(false);
-    showMessage('Linkten sunucusuna bağlanılamadı.');
+    showMessage(tr('offlineErr'));
   });

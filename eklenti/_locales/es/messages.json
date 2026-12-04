@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Linkten — Descargador de Video, Audio y Fotos"
+  },
+  "extDescription": {
+    "message": "Descarga videos, audio (MP3, FLAC, M4A, Opus), álbumes de fotos y listas desde 14 plataformas en un clic."
+  },
+  "cmdOpenPopup": {
+    "message": "Abrir Linkten"
+  }
+}

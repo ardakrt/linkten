@@ -110,7 +110,18 @@ function buildPopupHarness({ onFetch, onSendMessage, activeTabUrl = null } = {})
     'recoveryCard',
     'recoveryStreams',
     'recoveryActions',
-    'cancelButton'
+    'cancelButton',
+    'vipBadge',
+    'userPill',
+    'clearUrlBtn',
+    'photoReadyRow',
+    'collectionBox',
+    'audioFormatBar',
+    'fineOptions',
+    'extChapterList',
+    'extSubtitleRow',
+    'extAudioFlags',
+    'activeJobsBox'
   ]) {
     getEl(hiddenId).hidden = true;
   }
@@ -442,8 +453,12 @@ test('Group 1: Chrome extension uses video_auth on path=/, restricts privileged 
     'https://linkten.app/|video_member'
   ]);
 
-  // Verify zip package parity against eklenti/
-  const pyBin = process.platform === 'win32' ? 'python' : 'python3';
+  // Verify zip package parity against eklenti/ (18 files including 6 _locales/*/messages.json)
+  const pyBin = process.platform === 'win32'
+    ? (fs.existsSync('C:\\Users\\ardak\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe')
+      ? 'C:\\Users\\ardak\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe'
+      : 'python')
+    : 'python3';
   const zipReport = execFileSync(
     pyBin,
     [
@@ -460,7 +475,7 @@ test('Group 1: Chrome extension uses video_auth on path=/, restricts privileged 
     { cwd: ROOT, encoding: 'utf8' }
   );
   const parsedZip = JSON.parse(zipReport);
-  assert.equal(parsedZip.names.length, 12);
+  assert.equal(parsedZip.names.length, 18);
   assert.deepEqual(parsedZip.diffs, []);
   assert.ok(!parsedZip.names.some((n) => n.includes('.DS_Store') || n.includes('Thumbs.db') || n.includes('.git') || n.includes('\\')));
 });
@@ -527,9 +542,9 @@ test('Group 2: popup.js handles 2FA email/TOTP/recovery challenge, requires auth
   assert.equal(getEl('loginSection').hidden, false);
   assert.equal(getEl('panelSection').hidden, true);
 
-  // Google/Web sign-in handoff opens https://linkten.app/
+  // Google/Web sign-in handoff opens https://linkten.app/?auth=1 directly
   await getEl('googleWebLoginBtn').dispatch('click');
-  assert.deepEqual(plain(openedTabs), [{ url: 'https://linkten.app/' }]);
+  assert.deepEqual(plain(openedTabs), [{ url: 'https://linkten.app/?auth=1' }]);
 
   // Guard: response missing session_token or authenticated=false must NOT authenticate
   loginHandler = async () => ({ ok: true, authenticated: false, session_token: 'should-not-save' });
@@ -834,4 +849,177 @@ test('Group 4: 14-platform URL normalization parity across popup.js, background.
   for (let i = 0; i < 100; i++) mutationCb();
   assert.equal(scheduledTimers.length, 1);
   assert.equal(scheduledTimers[0].ms, 250);
+});
+
+test('Group 5: v2.0 Studio upgrades — 6 locales, 14-platform permissions, include_photos, tracked-job reconnect, FLAC/trim/subtitles, and Spotify batch queue', async () => {
+  // 1. Validate 6 _locales and 14-platform manifest coverage
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'eklenti', 'manifest.json'), 'utf8'));
+  assert.equal(manifest.default_locale, 'tr');
+  const csMatches = manifest.content_scripts[0].matches.join(' ');
+  for (const hostFrag of [
+    'youtube.com', 'open.spotify.com', 'instagram.com', 'tiktok.com',
+    'x.com', 'facebook.com', 'reddit.com', 'soundcloud.com',
+    'twitch.tv', 'pinterest.com', 'threads.net', 'bsky.app', 'vimeo.com'
+  ]) {
+    assert.ok(csMatches.includes(hostFrag), `content_scripts missing ${hostFrag}`);
+  }
+  const locales = ['tr', 'en', 'de', 'es', 'fr', 'pt'];
+  let baseKeys = null;
+  for (const loc of locales) {
+    const msgPath = path.join(ROOT, 'eklenti', '_locales', loc, 'messages.json');
+    assert.ok(fs.existsSync(msgPath), `Missing locale ${loc}`);
+    const parsed = JSON.parse(fs.readFileSync(msgPath, 'utf8'));
+    const keys = Object.keys(parsed).sort();
+    if (!baseKeys) baseKeys = keys;
+    else assert.deepEqual(keys, baseKeys, `Locale key mismatch in ${loc}`);
+  }
+
+  // 2. Active tab job reconnection via AKIS_GET_TRACKED_JOBS (no duplicate inspect!) + #activeJobsBox
+  const reconnectCalls = [];
+  const { getEl: getReconnectEl } = buildPopupHarness({
+    activeTabUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    async onFetch(url) {
+      const endpoint = url.replace('https://linkten.app/api/', '');
+      reconnectCalls.push(endpoint);
+      if (endpoint === 'session') {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, username: 'ardakrt', is_vip: true }) };
+      }
+      if (endpoint === 'jobs/job_running_42') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'job_running_42',
+            status: 'downloading',
+            phase: 'download',
+            progress: 54,
+            title: 'Active Tab Download'
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    async onSendMessage(payload) {
+      if (payload.type === 'AKIS_GET_TOKEN') return { ok: true, token: 'tok-v2' };
+      if (payload.type === 'AKIS_GET_TRACKED_JOBS') {
+        return {
+          ok: true,
+          jobs: {
+            job_running_42: { tabId: 42, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', status: 'downloading', progress: 54, title: 'Active Tab Download' },
+            job_other_99: { tabId: 99, url: 'https://vimeo.com/123456', status: 'converting', progress: 88, title: 'Background Vimeo' }
+          }
+        };
+      }
+      return { ok: true };
+    }
+  });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.ok(!reconnectCalls.includes('inspect'), 'Reopening popup on a tab with an active job must NOT call inspect again');
+  assert.ok(reconnectCalls.includes('jobs/job_running_42'), 'Must reconnect directly to jobs/job_running_42');
+  assert.equal(getReconnectEl('userPill').textContent, '@ardakrt');
+  assert.equal(getReconnectEl('vipBadge').hidden, false);
+  assert.equal(getReconnectEl('activeJobsBox').hidden, false);
+
+  // 3. Inspect sends include_photos: true; FLAC + trim + subtitle options flow into /download; Spotify tracks batch queue
+  const studioApiCalls = [];
+  let currentMockJob = {
+    id: 'job_studio_1',
+    status: 'ready',
+    title: 'Studio Master Video',
+    platform: 'YouTube',
+    duration: 180,
+    video_qualities: [1080, 720],
+    audio_qualities: [320, 192],
+    subtitles: [{ lang: 'tr', name: 'Türkçe' }]
+  };
+  const { getEl: getStudioEl } = buildPopupHarness({
+    async onFetch(url, opts) {
+      const endpoint = url.replace('https://linkten.app/api/', '');
+      const body = opts.body ? JSON.parse(opts.body) : undefined;
+      studioApiCalls.push({ endpoint, body });
+      if (endpoint === 'session') {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true }) };
+      }
+      if (endpoint === 'inspect') {
+        return { ok: true, status: 200, json: async () => ({ id: currentMockJob.id }) };
+      }
+      if (endpoint.startsWith('jobs/') && endpoint.endsWith('/download')) {
+        currentMockJob = { ...currentMockJob, status: 'complete', size: 10485760 };
+        return { ok: true, status: 202, json: async () => ({ ok: true }) };
+      }
+      if (endpoint === 'batch') {
+        return { ok: true, status: 202, json: async () => ({ items: [{ id: 'batch_sp_1', title: 'Track 1' }, { id: 'batch_sp_2', title: 'Track 2' }] }) };
+      }
+      if (endpoint.startsWith('jobs/')) {
+        return { ok: true, status: 200, json: async () => currentMockJob };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    async onSendMessage(payload) {
+      if (payload.type === 'AKIS_GET_TOKEN') return { ok: true, token: 'tok-studio' };
+      if (payload.type === 'AKIS_GET_TRACKED_JOBS') return { ok: true, jobs: {} };
+      return { ok: true };
+    }
+  });
+  await new Promise((r) => setImmediate(r));
+  getStudioEl('url').value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+  await getStudioEl('linkForm').dispatch('submit');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  const inspectCall = studioApiCalls.find((c) => c.endpoint === 'inspect');
+  assert.equal(inspectCall.body.include_photos, true, 'inspect must send include_photos: true');
+
+  // Switch to audio + select FLAC + set clip start/end & subtitle
+  getStudioEl('extClipStart').value = '10';
+  getStudioEl('extClipEnd').value = '45';
+  getStudioEl('extSubtitleLang').value = 'tr';
+  await getStudioEl('formatControls').dispatch('change', {
+    target: { name: 'outputType', value: 'audio' }
+  });
+  const flacPill = createMockElement('', 'button');
+  flacPill.dataset.audioFmt = 'flac';
+  await getStudioEl('audioFormatBar').dispatch('click', {
+    target: { closest: () => flacPill }
+  });
+  const losslessBtn = getStudioEl('qualityOptions').children[0];
+  assert.equal(losslessBtn.dataset.quality, 'lossless');
+  await losslessBtn.dispatch('click');
+  await new Promise((r) => setImmediate(r));
+
+  const dlCall = studioApiCalls.find((c) => c.endpoint === 'jobs/job_studio_1/download');
+  assert.equal(dlCall.body.mode, 'audio');
+  assert.equal(dlCall.body.audio_format, 'flac');
+  assert.equal(dlCall.body.quality, 'lossless');
+  assert.equal(dlCall.body.clip_start, 10);
+  assert.equal(dlCall.body.clip_end, 45);
+
+  // Spotify playlist collection batch download
+  currentMockJob = {
+    id: 'job_sp_99',
+    status: 'ready',
+    title: 'Synthwave Mix',
+    platform: 'Spotify',
+    video_qualities: [],
+    audio_qualities: [320],
+    spotify_tracks: [
+      { title: 'Track 1', url: 'https://open.spotify.com/track/111' },
+      { title: 'Track 2', url: 'https://open.spotify.com/track/222' }
+    ]
+  };
+  getStudioEl('url').value = 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M';
+  await getStudioEl('linkForm').dispatch('submit');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(getStudioEl('collectionBox').hidden, false);
+  await getStudioEl('collectionQueueBtn').dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  const batchCall = studioApiCalls.find((c) => c.endpoint === 'batch');
+  assert.deepEqual(plain(batchCall.body), {
+    urls: ['https://open.spotify.com/track/111', 'https://open.spotify.com/track/222'],
+    mode: 'audio',
+    quality: 320
+  });
 });

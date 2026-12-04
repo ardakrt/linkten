@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Linkten — Video, Audio & Photo Downloader"
+  },
+  "extDescription": {
+    "message": "Save videos, audio (MP3, FLAC, M4A, Opus), photo carousels, and playlists from 14 platforms in one click."
+  },
+  "cmdOpenPopup": {
+    "message": "Open Linkten downloader"
+  }
+}

@@ -4,20 +4,79 @@ const API_BASE = BASE_URL + '/api/';
 const COOKIE_NAME = 'video_auth';
 const LEGACY_COOKIE_NAME = 'video_member';
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
+
 const PLATFORM_COOKIE_DOMAINS = {
   YouTube: ['youtube.com'],
   X: ['x.com', 'twitter.com'],
   Instagram: ['instagram.com'],
   Facebook: ['facebook.com', 'fb.com'],
-  TikTok: ['tiktok.com']
+  TikTok: ['tiktok.com'],
+  Reddit: ['reddit.com'],
+  SoundCloud: ['soundcloud.com'],
+  Twitch: ['twitch.tv'],
+  Pinterest: ['pinterest.com'],
+  Threads: ['threads.net', 'threads.com', 'instagram.com'],
+  Bluesky: ['bsky.app'],
+  Vimeo: ['vimeo.com']
 };
+
 const PLATFORM_HOSTS = {
   YouTube: ['youtube.com', 'youtu.be'],
+  Spotify: ['spotify.com'],
   X: ['x.com', 'twitter.com'],
   Instagram: ['instagram.com'],
   Facebook: ['facebook.com', 'fb.watch'],
-  TikTok: ['tiktok.com']
+  TikTok: ['tiktok.com'],
+  Reddit: ['reddit.com', 'redd.it'],
+  SoundCloud: ['soundcloud.com'],
+  Twitch: ['twitch.tv'],
+  Pinterest: ['pinterest.com', 'pin.it'],
+  Threads: ['threads.net', 'threads.com'],
+  Bluesky: ['bsky.app'],
+  Vimeo: ['vimeo.com']
 };
+
+const BG_I18N = {
+  tr: {
+    menuMp4: 'Linkten ile MP4 İndir (Kaynak Kalitesi)',
+    menuMp3: 'Linkten ile MP3 İndir (320 kbps)',
+    menuPanel: 'Linkten Panelinde Aç'
+  },
+  en: {
+    menuMp4: 'Download MP4 with Linkten (Source Quality)',
+    menuMp3: 'Download MP3 with Linkten (320 kbps)',
+    menuPanel: 'Open in Linkten Panel'
+  },
+  de: {
+    menuMp4: 'Mit Linkten als MP4 laden (Originalqualität)',
+    menuMp3: 'Mit Linkten als MP3 laden (320 kbps)',
+    menuPanel: 'Im Linkten-Panel öffnen'
+  },
+  es: {
+    menuMp4: 'Descargar MP4 con Linkten (Calidad original)',
+    menuMp3: 'Descargar MP3 con Linkten (320 kbps)',
+    menuPanel: 'Abrir en el panel de Linkten'
+  },
+  fr: {
+    menuMp4: 'Télécharger en MP4 avec Linkten (Qualité source)',
+    menuMp3: 'Télécharger en MP3 avec Linkten (320 kbps)',
+    menuPanel: 'Ouvrir dans Linkten'
+  },
+  pt: {
+    menuMp4: 'Baixar MP4 com Linkten (Qualidade original)',
+    menuMp3: 'Baixar MP3 com Linkten (320 kbps)',
+    menuPanel: 'Abrir no painel do Linkten'
+  }
+};
+
+function getBgLocale() {
+  try {
+    const raw = (chrome?.i18n?.getUILanguage?.() || 'tr').toLowerCase().split(/[-_]/)[0];
+    return BG_I18N[raw] ? raw : 'tr';
+  } catch {
+    return 'tr';
+  }
+}
 
 const trackedJobs = new Map();
 
@@ -356,7 +415,7 @@ async function triggerFileDownload(jobId, kind = 'file') {
   if (token) {
     await syncBrowserCookie(token, true);
   }
-  const suffix = kind === 'archive' ? 'archive' : 'file';
+  const suffix = kind === 'archive' ? 'archive' : kind === 'subtitle' ? 'subtitle' : 'file';
   const fileUrl = `${API_BASE}jobs/${jobId}/${suffix}`;
   await chrome.downloads.download({
     url: fileUrl,
@@ -472,17 +531,30 @@ function notifyTab(tabId, payload) {
   chrome.tabs.sendMessage(tabId, payload).catch(() => {});
 }
 
+function isCollectionMediaUrl(url) {
+  return /open\.spotify\.com\/(?:playlist|album)\/|youtube\.com\/playlist\?list=/i.test(String(url || ''));
+}
+
 async function pollTrackedJob(jobId) {
   const entry = trackedJobs.get(jobId);
   if (!entry) return;
   try {
     const job = await apiRequest(`jobs/${jobId}`);
+    if (job.title) entry.title = job.title;
+    if (job.platform) entry.platform = job.platform;
+    entry.status = job.status;
+    entry.phase = job.phase || '';
+    if (typeof job.progress === 'number') entry.progress = job.progress;
+
     if (job.status === 'complete') {
       await untrackJob(jobId);
       await setGlobalBadge('✓', '#1f2421');
       notifyTab(entry.tabId, { type: 'AKIS_JOB_UPDATE', jobId, status: 'complete', title: job.title });
       if (entry.autoDownload) {
         await triggerFileDownload(jobId, job.media_type === 'image' ? 'archive' : 'file');
+        if (job.subtitle_file) {
+          try { await triggerFileDownload(jobId, 'subtitle'); } catch {}
+        }
       }
       setTimeout(() => {
         if (trackedJobs.size === 0) setGlobalBadge('');
@@ -541,6 +613,7 @@ async function pollTrackedJob(jobId) {
       }, 5000);
       return;
     }
+    await saveTrackedJobs();
     const pct = job.status === 'downloading' && typeof job.progress === 'number'
       ? `${Math.round(job.progress)}%`
       : '…';
@@ -568,22 +641,32 @@ async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', ta
   if (!normalized) {
     throw new Error('Bu sayfada desteklenen bir medya bağlantısı bulunamadı.');
   }
+  if (isCollectionMediaUrl(normalized.url)) {
+    await chrome.tabs.create({ url: `${BASE_URL}/#url=${encodeURIComponent(normalized.url)}` });
+    return { openedPanel: true, platform: normalized.platform, url: normalized.url };
+  }
   const session = await apiRequest('session');
   if (!session.authenticated) {
-    await chrome.tabs.create({ url: `${BASE_URL}/#url=${encodeURIComponent(normalized.url)}` });
+    await chrome.tabs.create({ url: `${BASE_URL}/?auth=1#url=${encodeURIComponent(normalized.url)}` });
     return { openedPanel: true };
   }
+  const forceAudio = normalized.platform === 'Spotify' || normalized.platform === 'SoundCloud';
+  const effectiveMode = forceAudio ? 'audio' : mode;
+  const effectiveQuality = effectiveMode === 'audio'
+    ? (typeof quality === 'number' ? quality : 320)
+    : (quality || 'best');
   const inspectBody = {
     url: normalized.url,
-    mode,
-    quality: mode === 'audio' ? (typeof quality === 'number' ? quality : 320) : (quality || 'best')
+    mode: effectiveMode,
+    quality: effectiveQuality,
+    ...(effectiveMode === 'video' ? { include_photos: true } : {})
   };
   const result = await apiRequest('inspect', inspectBody);
   trackedJobs.set(result.id, {
     tabId,
     autoDownload: true,
     url: normalized.url,
-    mode,
+    mode: effectiveMode,
     platform: normalized.platform,
     triedStage1: false
   });
@@ -607,37 +690,51 @@ function createContextMenu(properties) {
 }
 
 async function setupContextMenus() {
-  // Installation and browser startup can arrive before menu setup finishes.
   if (contextMenuSetupRunning) return;
   contextMenuSetupRunning = true;
   try {
     await chrome.contextMenus.removeAll();
+    const copy = BG_I18N[getBgLocale()] || BG_I18N.tr;
     const patterns = [
       'https://*.youtube.com/*',
       'https://youtu.be/*',
       'https://open.spotify.com/*',
+      'https://play.spotify.com/*',
       'https://*.x.com/*',
       'https://*.twitter.com/*',
       'https://*.tiktok.com/*',
       'https://*.instagram.com/*',
       'https://*.facebook.com/*',
-      'https://*.fb.watch/*'
+      'https://*.fb.watch/*',
+      'https://*.reddit.com/*',
+      'https://v.redd.it/*',
+      'https://*.soundcloud.com/*',
+      'https://soundcloud.com/*',
+      'https://*.twitch.tv/*',
+      'https://*.pinterest.com/*',
+      'https://pin.it/*',
+      'https://*.threads.net/*',
+      'https://*.threads.com/*',
+      'https://bsky.app/*',
+      'https://*.bsky.app/*',
+      'https://*.vimeo.com/*',
+      'https://vimeo.com/*'
     ];
     await createContextMenu({
       id: 'akis-quick-mp4',
-      title: 'Linkten ile MP4 İndir (Kaynak Kalitesi)',
+      title: copy.menuMp4,
       contexts: ['page', 'link', 'video'],
       documentUrlPatterns: patterns
     });
     await createContextMenu({
       id: 'akis-quick-mp3',
-      title: 'Linkten ile MP3 İndir (320 kbps)',
+      title: copy.menuMp3,
       contexts: ['page', 'link', 'video'],
       documentUrlPatterns: patterns
     });
     await createContextMenu({
       id: 'akis-open-panel',
-      title: 'Linkten Panelinde Aç',
+      title: copy.menuPanel,
       contexts: ['page', 'link'],
       documentUrlPatterns: patterns
     });
@@ -659,6 +756,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup.addListener(() => {
   setupContextMenus();
+  restoreTrackedJobs();
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -738,11 +836,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true });
       return;
     }
+    if (msg.type === 'AKIS_GET_TRACKED_JOBS') {
+      await restoreTrackedJobs();
+      const jobs = [...trackedJobs.entries()].map(([jobId, meta]) => ({
+        jobId,
+        ...(meta || {})
+      }));
+      sendResponse({ ok: true, jobs });
+      return;
+    }
     if (msg.type === 'AKIS_TRACK_JOB') {
       const jobId = assertValidJobId(msg.jobId);
       trackedJobs.set(jobId, {
         tabId: msg.tabId || null,
-        autoDownload: msg.autoDownload !== false
+        autoDownload: msg.autoDownload !== false,
+        url: msg.url || '',
+        title: msg.title || '',
+        platform: msg.platform || '',
+        mode: msg.mode || 'video'
       });
       await saveTrackedJobs();
       await armTrackedJobsAlarm();
@@ -750,9 +861,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true });
       return;
     }
+    if (msg.type === 'AKIS_UNTRACK_JOB') {
+      const jobId = assertValidJobId(msg.jobId);
+      await untrackJob(jobId);
+      if (trackedJobs.size === 0) await setGlobalBadge('');
+      sendResponse({ ok: true });
+      return;
+    }
     if (msg.type === 'AKIS_DOWNLOAD_FILE') {
       const jobId = assertValidJobId(msg.jobId);
-      await triggerFileDownload(jobId, msg.kind === 'archive' ? 'archive' : 'file');
+      const kind = msg.kind === 'archive' ? 'archive' : msg.kind === 'subtitle' ? 'subtitle' : 'file';
+      await triggerFileDownload(jobId, kind);
       sendResponse({ ok: true });
       return;
     }

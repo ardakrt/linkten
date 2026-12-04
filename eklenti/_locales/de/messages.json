@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Linkten — Video-, Audio- & Foto-Downloader"
+  },
+  "extDescription": {
+    "message": "Videos, Audio (MP3, FLAC, M4A, Opus), Foto-Karussells und Playlists von 14 Plattformen mit einem Klick speichern."
+  },
+  "cmdOpenPopup": {
+    "message": "Linkten-Downloader öffnen"
+  }
+}
