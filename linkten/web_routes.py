@@ -232,10 +232,11 @@ def register_web(ctx):
             f'{base}/gizlilik', f'{base}/kullanim', f'{base}/kullanim-sartlari', f'{base}/destek',
         }
         crawler_meta_paths = {
-            '/robots.txt', '/sitemap.xml', '/google9b2f092985eae17c.html',
-            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/google9b2f092985eae17c.html',
+            '/robots.txt', '/sitemap.xml', '/sitemap-main.xml', '/google9b2f092985eae17c.html',
+            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/sitemap-main.xml', f'{base}/google9b2f092985eae17c.html',
         }
         if p_path in crawler_meta_paths and response.status_code == 200:
+            response.headers['Cache-Control'] = 'public, max-age=3600'
             response.headers.pop('X-Robots-Tag', None)
         elif (
             response.status_code == 200
@@ -494,28 +495,42 @@ def register_web(ctx):
         return Response(policy, mimetype='text/plain')
 
     @flask_app.get('/sitemap.xml')
+    @flask_app.get('/sitemap-main.xml')
     @flask_app.get(base + '/sitemap.xml')
+    @flask_app.get(base + '/sitemap-main.xml')
     def sitemap():
         xml = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n'
+            '        xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
             '  <url>\n'
             '    <loc>https://linkten.app/</loc>\n'
+            '    <xhtml:link rel="alternate" hreflang="x-default" href="https://linkten.app/"/>\n'
+            '    <xhtml:link rel="alternate" hreflang="tr" href="https://linkten.app/?lang=tr"/>\n'
+            '    <xhtml:link rel="alternate" hreflang="en" href="https://linkten.app/?lang=en"/>\n'
+            '    <xhtml:link rel="alternate" hreflang="de" href="https://linkten.app/?lang=de"/>\n'
+            '    <xhtml:link rel="alternate" hreflang="es" href="https://linkten.app/?lang=es"/>\n'
+            '    <xhtml:link rel="alternate" hreflang="fr" href="https://linkten.app/?lang=fr"/>\n'
+            '    <xhtml:link rel="alternate" hreflang="pt" href="https://linkten.app/?lang=pt"/>\n'
+            '    <lastmod>2026-12-04</lastmod>\n'
             '    <changefreq>weekly</changefreq>\n'
             '    <priority>1.0</priority>\n'
             '  </url>\n'
             '  <url>\n'
             '    <loc>https://linkten.app/destek</loc>\n'
+            '    <lastmod>2026-12-04</lastmod>\n'
             '    <changefreq>monthly</changefreq>\n'
             '    <priority>0.7</priority>\n'
             '  </url>\n'
             '  <url>\n'
             '    <loc>https://linkten.app/gizlilik</loc>\n'
+            '    <lastmod>2026-12-04</lastmod>\n'
             '    <changefreq>monthly</changefreq>\n'
             '    <priority>0.5</priority>\n'
             '  </url>\n'
             '  <url>\n'
             '    <loc>https://linkten.app/kullanim-sartlari</loc>\n'
+            '    <lastmod>2026-12-04</lastmod>\n'
             '    <changefreq>monthly</changefreq>\n'
             '    <priority>0.5</priority>\n'
             '  </url>\n'
