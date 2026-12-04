@@ -231,7 +231,10 @@ def register_web(ctx):
             f'{base}/' if base else '/',
             f'{base}/gizlilik', f'{base}/kullanim', f'{base}/kullanim-sartlari', f'{base}/destek',
         }
-        crawler_meta_paths = {'/robots.txt', '/sitemap.xml', f'{base}/robots.txt', f'{base}/sitemap.xml'}
+        crawler_meta_paths = {
+            '/robots.txt', '/sitemap.xml', '/google9b2f092985eae17c.html',
+            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/google9b2f092985eae17c.html',
+        }
         if p_path in crawler_meta_paths and response.status_code == 200:
             response.headers.pop('X-Robots-Tag', None)
         elif (
@@ -519,6 +522,11 @@ def register_web(ctx):
             '</urlset>\n'
         )
         return Response(xml, mimetype='application/xml')
+
+    @flask_app.get('/google9b2f092985eae17c.html')
+    @flask_app.get(base + '/google9b2f092985eae17c.html')
+    def google_site_verification():
+        return Response('google-site-verification: google9b2f092985eae17c.html', mimetype='text/html')
 
     @flask_app.get('/favicon.ico')
     @flask_app.get(base + '/favicon.ico')
