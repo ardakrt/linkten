@@ -24,28 +24,42 @@ function resolvePlatformName(platform,rawUrl=''){
   }catch{}
   return platform;
 }
+const _platformSvgTemplates=new Map();
 function createPlatformSvg(platform,rawUrl='',iconSize=13){
   if(typeof document.createElementNS!=='function')return null;
   const resolved=resolvePlatformName(platform,rawUrl);
   const spec=platformIcons[resolved];
   if(!spec)return null;
-  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  svg.setAttribute('viewBox','0 0 24 24');
-  svg.setAttribute('width',String(iconSize));
-  svg.setAttribute('height',String(iconSize));
-  svg.setAttribute('aria-hidden','true');
-  svg.classList.add('platform-inline-svg');
-  svg.dataset.platform=resolved;
-  if(spec.fill)svg.classList.add('is-fill');
-  svg.innerHTML=spec.svg;
-  return svg;
+  const cacheKey=resolved+':'+iconSize;
+  let tpl=_platformSvgTemplates.get(cacheKey);
+  if(!tpl){
+    tpl=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    tpl.setAttribute('viewBox','0 0 24 24');
+    tpl.setAttribute('width',String(iconSize));
+    tpl.setAttribute('height',String(iconSize));
+    tpl.setAttribute('aria-hidden','true');
+    tpl.classList.add('platform-inline-svg');
+    tpl.dataset.platform=resolved;
+    if(spec.fill)tpl.classList.add('is-fill');
+    tpl.innerHTML=spec.svg;
+    _platformSvgTemplates.set(cacheKey,tpl);
+  }
+  return tpl.cloneNode(true);
 }
 function setPlatformBadge(badge,platform,rawUrl='',iconSize=13){
   if(!badge)return;
   const resolved=resolvePlatformName(platform,rawUrl);
+  if(!resolved){
+    if(badge.dataset.platform||badge.childNodes.length){
+      badge.replaceChildren();
+      delete badge.dataset.platform;
+    }
+    return;
+  }
+  if(badge.dataset.platform===resolved&&badge.dataset.iconSize===String(iconSize))return;
   badge.replaceChildren();
-  if(!resolved){delete badge.dataset.platform;return;}
   badge.dataset.platform=resolved;
+  badge.dataset.iconSize=String(iconSize);
   const svg=createPlatformSvg(resolved,rawUrl,iconSize);
   if(svg)badge.append(svg);
   badge.append(document.createTextNode(resolved));
@@ -88,7 +102,7 @@ function updateDetectedPlatform(){
   if(row)row.classList.toggle('has-value',Boolean(raw));
   if(clearBtn)clearBtn.hidden=!raw;
   let platform=null;
-  let action='Seçenekleri gör';
+  let action=typeof flowText==='function'?flowText('Bağlantıyı aç','Open link'):'Bağlantıyı aç';
   try{
     if(raw){
       const detected=window.LinktenPlatforms?.detectPlatform?.(raw)||'';
@@ -97,13 +111,13 @@ function updateDetectedPlatform(){
         const url=new URL(raw);
         const cleanPath=url.pathname.replace(/\/+$/,'');
         if((platform==='YouTube'||platform==='YouTube Music')&&cleanPath==='/playlist'){
-          action='Listeyi aç';
+          action=(window.__t ? window.__t('js.open_playlist', 'Listeyi aç'):'Listeyi aç');
         }else if(platform==='YouTube Music'){
-          action='Şarkıyı bul';
+          action=(window.__t ? window.__t('js.find_song', 'Şarkıyı bul'):'Şarkıyı bul');
         }
         if(platform==='Spotify'){
           const kind=url.pathname.split('/').find(part=>['playlist','album','track'].includes(part));
-          action={playlist:'Listeyi aç',album:'Albümü aç',track:'Şarkıyı bul'}[kind]||action;
+          action={playlist:(window.__t ? window.__t('js.open_playlist', 'Listeyi aç'):'Listeyi aç'),album:(window.__t ? window.__t('js.open_album', 'Albümü aç'):'Albümü aç'),track:(window.__t ? window.__t('js.find_song', 'Şarkıyı bul'):'Şarkıyı bul')}[kind]||action;
         }
       }
     }

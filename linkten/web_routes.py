@@ -1,0 +1,561 @@
+"""Flask security middleware, extension origin guards, and static/member page routes."""
+import base64
+import json
+import mimetypes
+import re
+import secrets
+import time
+from urllib.parse import urlsplit
+
+mimetypes.add_type('application/manifest+json', '.webmanifest')
+
+from flask import Response, g, jsonify, redirect, request, send_file, session
+
+from . import avatar_media
+from . import i18n
+from . import profile_view
+from .auth_routes import session_payload
+from .job_routes import mark_history_available
+
+
+def _public_queue_job(ctx, job):
+    result = {
+        k: v for k, v in job.items()
+        if k != 'owner' and not k.startswith('_')
+    }
+    if job.get('status') == 'complete':
+        result['file_expires_at'] = job.get('_expires_at') or job['updated'] + ctx.TTL
+    result.setdefault('chapters', [])
+    result.setdefault('subtitles', [])
+    return result
+
+
+def initial_home(ctx, user):
+    account = session_payload(ctx, user)
+    rows, _ = ctx.accounts.download_history(user['id'], limit=3)
+    recent_items = mark_history_available(ctx, user['id'], rows[:3])
+    owner = 'member:' + user['id']
+    with ctx.lock:
+        pending_pos = {key: idx + 1 for idx, (key, _action) in enumerate(ctx.work.pending())}
+        owned = [
+            j for j in ctx.jobs.values()
+            if j.get('owner') == owner and not j.get('dismiss_requested')
+        ]
+        queue_items = []
+        for job in sorted(owned, key=lambda j: j.get('_order', j.get('updated', 0) * 1e9)):
+            item = _public_queue_job(ctx, job)
+            item['position'] = pending_pos.get(job['id'])
+            queue_items.append(item)
+    if account.get('avatar_url'):
+        try:
+            with avatar_media.avatar_path(ctx.DATA, user['id']).open('rb') as avatar:
+                photo = avatar.read(96 * 1024 + 1)
+            if 0 < len(photo) <= 96 * 1024:
+                account['avatar_url'] = 'data:image/webp;base64,' + base64.b64encode(photo).decode('ascii')
+        except (OSError, ValueError):
+            pass
+    return dict(account=account, recent_items=recent_items, queue_items=queue_items, items=recent_items)
+
+
+def register_web(ctx):
+    """Register request guards, security headers, and HTML/PWA routes on ctx.app."""
+    flask_app = ctx.app
+    base = ctx.BASE
+
+    def is_allowed_extension_origin(origin):
+        """Return True when Origin belongs to an allowlisted Chromium extension."""
+        if not origin or not ctx.EXTENSION_IDS:
+            return False
+        matched = re.fullmatch(r'chrome-extension://([a-p]{32})', origin)
+        return bool(matched and matched.group(1) in ctx.EXTENSION_IDS)
+
+    def is_extension_request():
+        return is_allowed_extension_origin(request.headers.get('Origin', ''))
+
+    def request_cookie_token():
+        token = request.cookies.get(ctx.COOKIE, '')
+        if not token and is_extension_request():
+            token = request.headers.get('X-Linkten-Session') or request.headers.get('X-Akis-Session', '')
+        return token
+
+    @flask_app.before_request
+    def access():
+        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+            origin = request.headers.get('Origin')
+            ext_origin = is_allowed_extension_origin(origin)
+            if origin and not ext_origin:
+                parsed_origin = urlsplit(origin)
+                if (
+                    parsed_origin.scheme not in ('http', 'https')
+                    or parsed_origin.netloc != request.host
+                    or parsed_origin.scheme != request.scheme
+                ):
+                    return jsonify(error='Geçersiz istek kaynağı.'), 403
+            if not ext_origin and request.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+                return jsonify(error='Geçersiz istek kaynağı.'), 403
+            is_avatar_upload = request.method == 'POST' and request.path == base + '/api/profile/avatar'
+            is_avatar_delete = request.method == 'DELETE' and request.path == base + '/api/profile/avatar'
+            is_empty_delete = request.method == 'DELETE' and (request.content_length or 0) == 0
+            if is_avatar_upload:
+                if request.mimetype != 'multipart/form-data':
+                    return jsonify(error='Görsel dosyası yüklenmeli.'), 415
+                body_len = request.content_length
+                if body_len is not None and body_len > 5 * 1024 * 1024 + 65536:
+                    return jsonify(error='Profil fotoğrafı en fazla 5 MB olabilir.'), 413
+            elif is_avatar_delete or is_empty_delete:
+                body_len = request.content_length or 0
+                if body_len > 1024:
+                    return jsonify(error='İstek boyutu çok büyük.'), 413
+            else:
+                if request.mimetype != 'application/json':
+                    return jsonify(error='JSON isteği gerekli.'), 415
+                body_len = request.content_length if request.content_length is not None else len(request.get_data(cache=True))
+                ext_retry = is_extension_request() and bool(re.match(r'^' + re.escape(base) + r'/api/jobs/[a-f0-9]{32}/retry$', request.path))
+                is_batch = request.method == 'POST' and request.path == base + '/api/batch'
+                max_json_bytes = 65536 if ext_retry else (32768 if is_batch else 4096)
+                if body_len > max_json_bytes:
+                    return jsonify(error='İstek boyutu çok büyük.'), 413
+                if not isinstance(request.get_json(silent=True), dict):
+                    return jsonify(error='Geçersiz istek.'), 400
+        if request.path.startswith(base + '/api/'):
+            g.shortcut_request = request.path.startswith(base + '/api/shortcut/')
+            authorization = request.headers.get('Authorization', '').strip() if g.shortcut_request else ''
+            shortcut_token = authorization[7:].strip() if authorization[:7].lower() == 'bearer ' else ''
+            if g.shortcut_request:
+                g.video_user = ctx.accounts.authenticate_shortcut(shortcut_token)
+            else:
+                member_token = request_cookie_token()
+                g.video_user = ctx.accounts.authenticate(member_token)
+                g.expired_member_session = bool(member_token and not g.video_user)
+            # Never accept the old shared-password session as membership authorization.
+            if session.get('owner') and not str(session.get('owner')).startswith(('member:', 'guest:')):
+                session.clear()
+            session['authenticated'] = bool(g.video_user)
+            if g.video_user:
+                session['owner'] = 'member:' + g.video_user['id']
+            elif not g.shortcut_request:
+                guest_session = str(session.get('owner', '')).startswith('guest:')
+                starts_guest_flow = request.path in (base + '/api/session', base + '/api/inspect', base + '/api/music/search')
+                if g.expired_member_session and (is_extension_request() or not (guest_session or starts_guest_flow)):
+                    session.pop('owner', None)
+                else:
+                    if not session.get('guest_id'):
+                        session['guest_id'] = secrets.token_hex(16)
+                    session['owner'] = 'guest:' + session['guest_id']
+        public_auth = (
+            base + '/api/login',
+            base + '/api/register',
+            base + '/api/logout',
+            base + '/api/session',
+            base + '/api/auth/google',
+            base + '/api/auth/send-code',
+            base + '/api/auth/reset-password',
+            base + '/api/auth/2fa/verify',
+            base + '/api/auth/2fa/resend',
+            base + '/api/support',
+        )
+        if request.path.startswith(base + '/api/') and request.path not in public_auth:
+            if request.path.startswith(base + '/api/admin/'):
+                if g.shortcut_request or is_extension_request() or not (g.video_user and g.video_user.get('is_admin')):
+                    return jsonify(error='Sayfa veya kaynak bulunamadı.'), 404
+            if request.path.startswith(base + '/api/security/') or request.path == base + '/api/shortcut-key':
+                raw_origin = request.headers.get('Origin', '')
+                header_only_session = (
+                    not request.cookies.get(ctx.COOKIE)
+                    and bool(request.headers.get('X-Linkten-Session') or request.headers.get('X-Akis-Session'))
+                )
+                if g.shortcut_request or is_extension_request() or raw_origin.startswith('chrome-extension://') or header_only_session:
+                    return jsonify(error='Bu güvenlik işlemi yalnızca tarayıcı oturumuyla yapılabilir.'), 403
+            if not session.get('authenticated'):
+                if g.shortcut_request:
+                    if shortcut_token or authorization:
+                        return jsonify(error='Kestirme anahtarın geçersiz veya iptal edilmiş. Hesabına girip Ayarlar → Bağlantılar bölümünden yeni anahtar oluştur.', upgrade=True), 401
+                    return jsonify(error='Kestirme için bir API anahtarı gerekiyor. Ücretsiz kayıt olup ayarlardan anahtarını alabilirsin.', upgrade=True), 401
+                if not session.get('owner'):
+                    return jsonify(error='Oturumun sonlandı veya geçersiz. Tekrar giriş yap.'), 401
+                guest_allowed = (
+                    base + '/api/language',
+                    base + '/api/inspect',
+                    base + '/api/music/search',
+                    base + '/api/jobs',
+                    base + '/api/batch',
+                    base + '/api/queue/move',
+                    base + '/api/queue/cancel',
+                    base + '/api/queue/clear',
+                    base + '/api/queue/retry-failed',
+                    base + '/api/queue/archive',
+                )
+                is_job_item = (
+                    bool(re.match(r'^' + re.escape(base) + r'/api/jobs/[a-f0-9]{32}(?:/|$)', request.path))
+                    and not request.path.endswith('/share')
+                )
+                if not (request.path in guest_allowed or is_job_item):
+                    if g.expired_member_session:
+                        return jsonify(error='Oturumun sonlandı veya geçersiz. Tekrar giriş yap.'), 401
+                    return jsonify(error='Bu bölüm üyelere özel. Ücretsiz kayıt olup tüm özellikleri açabilirsin.', upgrade=True), 401
+
+    @flask_app.after_request
+    def headers(response):
+        user = getattr(g, 'video_user', None)
+        if (
+            user
+            and user['remember']
+            and ctx.COOKIE in request.cookies
+            and not getattr(g, 'auth_cookie_mutated', False)
+            and request.path not in (base + '/api/logout', base + '/api/login', base + '/api/sessions/revoke')
+        ):
+            # Browsers cap cookie lifetimes. Renew at most once per day instead of every poll.
+            now_ts = int(time.time())
+            if now_ts - int(session.get('_cookie_renewed') or 0) >= 86400:
+                session['_cookie_renewed'] = now_ts
+                response.set_cookie(
+                    ctx.COOKIE, request.cookies[ctx.COOKIE], max_age=ctx.COOKIE_DAYS * 86400,
+                    secure=True, httponly=True, samesite='Strict', path='/',
+                )
+        cacheable_og = request.path.startswith(base + '/static/og-') and response.status_code == 200
+        cacheable_static = request.path.startswith(base + '/static/') and request.args.get('v') and response.status_code == 200
+        cacheable_admin_static = request.path.startswith(base + '/admin/assets/') and request.args.get('v') and response.status_code == 200
+        cacheable_avatar = request.path == base + '/api/profile/avatar' and request.method == 'GET' and request.args.get('v') and response.status_code == 200
+        cacheable_public_avatar = bool(getattr(g, 'public_profile_avatar', False)) and request.method == 'GET' and request.args.get('v') and response.status_code == 200
+        response.headers['Cache-Control'] = (
+            'public, max-age=86400' if cacheable_og else
+            'public, max-age=3600' if cacheable_public_avatar else
+            'private, max-age=86400' if (cacheable_static or cacheable_admin_static or cacheable_avatar) else 'no-store'
+        )
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['X-Frame-Options'] = 'DENY'
+        p_path = request.path or ''
+        indexable_paths = {
+            '/', '/gizlilik', '/kullanim', '/kullanim-sartlari', '/destek',
+            f'{base}/' if base else '/',
+            f'{base}/gizlilik', f'{base}/kullanim', f'{base}/kullanim-sartlari', f'{base}/destek',
+        }
+        crawler_meta_paths = {'/robots.txt', '/sitemap.xml', f'{base}/robots.txt', f'{base}/sitemap.xml'}
+        if p_path in crawler_meta_paths and response.status_code == 200:
+            response.headers.pop('X-Robots-Tag', None)
+        elif (
+            response.status_code == 200
+            and request.args.get('shell') != '1'
+            and not request.args.get('auth')
+            and (p_path in indexable_paths or bool(getattr(g, 'indexable_public_page', False)))
+        ):
+            response.headers['X-Robots-Tag'] = 'index, follow'
+        else:
+            response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=(), clipboard-write=(self)'
+        avatar_data = ' data:' if getattr(g, 'inline_home_avatar', False) else ''
+        req_lang = i18n.get_request_lang()
+        is_attachment = str(response.headers.get('Content-Disposition') or '').lower().startswith('attachment')
+        if (
+            req_lang != i18n.DEFAULT_LANG
+            and not response.direct_passthrough
+            and response.is_json
+            and not is_attachment
+            and p_path.startswith(base + '/api/')
+            and not p_path.endswith(('/export', '/file'))
+        ):
+            data = response.get_json(silent=True)
+            if data is not None:
+                translated = i18n.translate_api_payload(data, req_lang)
+                if translated != data:
+                    response.set_data(json.dumps(translated, ensure_ascii=False))
+        if p_path in (base + '/admin', '/admin') or p_path.startswith((base + '/admin/', '/admin/', base + '/api/admin/', '/api/admin/')):
+            response.headers['Content-Security-Policy'] = (
+                "default-src 'self'; "
+                "script-src 'self'; "
+                "style-src 'self'; "
+                "img-src 'self'; "
+                "font-src 'self'; "
+                "connect-src 'self'; "
+                "object-src 'none'; "
+                "base-uri 'self'; "
+                "frame-ancestors 'none'; "
+                "form-action 'self'"
+            )
+            return response
+        response.headers['Content-Security-Policy'] = (
+            f"default-src 'self'; img-src 'self' https:{avatar_data}; media-src 'self' https:; "
+            "style-src 'self' 'unsafe-inline' https://accounts.google.com; "
+            "script-src 'self' https://accounts.google.com/gsi/client https://static.cloudflareinsights.com; "
+            "frame-src https://accounts.google.com/gsi/; "
+            "connect-src 'self' https://accounts.google.com/gsi/ https://cloudflareinsights.com; "
+            "object-src 'none'; frame-ancestors 'none'; "
+            "base-uri 'self'; form-action 'self'"
+        )
+        return response
+
+    def _lang_pref_for_request(user=None):
+        if isinstance(user, dict):
+            return i18n.normalize_lang_choice(
+                request.cookies.get(i18n.LANG_COOKIE)
+                or user.get('lang')
+                or (user.get('preferences') or {}).get('lang')
+            )
+        return i18n.normalize_lang_choice(request.cookies.get(i18n.LANG_COOKIE))
+
+    def _serve_html(filename, *, user=None, transform=None, post_transform=None):
+        raw_html = (ctx.ROOT / 'static' / filename).read_text(encoding='utf-8')
+        if transform:
+            raw_html = transform(raw_html)
+        if isinstance(user, dict):
+            g.video_user = user
+        lang = i18n.get_request_lang()
+        pref = _lang_pref_for_request(user)
+        rendered = i18n.translate_html_document(raw_html, lang, preference=pref)
+        if post_transform:
+            rendered = post_transform(rendered)
+        response = Response(rendered, mimetype='text/html')
+        response.vary.update(('Cookie', 'Accept', 'Accept-Language', 'Sec-Fetch-Mode'))
+        return response
+
+    @flask_app.post(base + '/api/language')
+    def set_language():
+        payload = request.get_json() or {}
+        raw_lang = str(payload.get('lang') if payload.get('lang') is not None else '').strip().lower()
+        allowed = ('auto',) + i18n.supported_codes()
+        if raw_lang not in allowed:
+            return jsonify(error='Geçerli bir dil seç.'), 400
+        user = getattr(g, 'video_user', None)
+        if user:
+            try:
+                ctx.accounts.update_preferences(user['id'], {'lang': raw_lang})
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+        effective = i18n.resolve_lang(
+            cookie_val=raw_lang if raw_lang != 'auto' else None,
+            user_pref=raw_lang,
+            accept_lang=request.headers.get('Accept-Language'),
+        )
+        g.lang = effective
+        resp = jsonify(ok=True, lang=effective, preference=raw_lang, lang_preference=raw_lang)
+        cookie_secure = bool(request.is_secure or request.headers.get('X-Forwarded-Proto') == 'https')
+        if raw_lang != 'auto':
+            resp.set_cookie(
+                i18n.LANG_COOKIE, raw_lang, max_age=ctx.COOKIE_DAYS * 86400,
+                secure=cookie_secure, httponly=False, samesite='Lax', path='/',
+            )
+        else:
+            resp.delete_cookie(i18n.LANG_COOKIE, path='/', secure=cookie_secure, samesite='Lax')
+        return resp
+
+    @flask_app.get(base + '/')
+    def index():
+        user = None
+        is_navigation = request.headers.get('Sec-Fetch-Mode') == 'navigate'
+        wants_html = any(mime == 'text/html' and weight > 0 for mime, weight in request.accept_mimetypes)
+        # The offline cache requests an explicit public shell. Older workers
+        # precached the root with Accept: */*, so they also receive the shell.
+        if request.method == 'GET' and request.args.get('shell') != '1' and (is_navigation or wants_html):
+            user = ctx.accounts.authenticate(request.cookies.get(ctx.COOKIE))
+        if user:
+            g.video_user = user
+            lang = i18n.get_request_lang()
+            payload = i18n.translate_api_payload(initial_home(ctx, user), lang)
+            account = payload['account']
+            g.inline_home_avatar = (account.get('avatar_url') or '').startswith('data:image/webp;base64,')
+            preferences = account.get('preferences') or {}
+            theme = preferences.get('theme') if preferences.get('configured') else None
+            attrs = ' data-home-initial'
+            if theme in ('light', 'dark', 'system'):
+                attrs += f' data-account-theme="{theme}"'
+            bootstrap = json.dumps(payload, separators=(',', ':')).replace('<', r'\u003c')
+
+            def _apply_home(html):
+                html = html.replace('class="home-page"', 'class="home-page"' + attrs, 1)
+                if account.get('is_vip'):
+                    html = re.sub(
+                        r'(<a class="brand)(" href="./"[^>]*>\s*<img src="static/linkten\.svg\?v=\d+" width="36" height="36" alt="">Linkten)',
+                        r'\1 is-plus\2<span class="brand-plus" aria-hidden="true">+</span>',
+                        html,
+                        count=1,
+                    )
+                return html.replace('<!-- akis-home-data -->', f'<script id="akisHomeData" type="application/json">{bootstrap}</script>', 1)
+
+            return _serve_html('index.html', user=user, post_transform=_apply_home)
+        return _serve_html('index.html')
+
+    def _member_page(filename):
+        """Serve an authenticated static page or redirect guests back to the main page."""
+        user = ctx.accounts.authenticate(request.cookies.get(ctx.COOKIE))
+        if not user:
+            target = (request.path or '').rstrip('/').rsplit('/', 1)[-1]
+            if target in ('gecmis', 'ayarlar', 'profil'):
+                return redirect(f'./?auth=1&next={target}')
+            return redirect('./?auth=1')
+        return _serve_html(filename, user=user)
+
+    @flask_app.get(base + '/gecmis')
+    def history_page():
+        return _member_page('history.html')
+
+    @flask_app.get(base + '/gecmis/')
+    def history_page_slash():
+        return redirect('../gecmis', code=301)
+
+    @flask_app.get(base + '/ayarlar')
+    def settings_page():
+        return _member_page('settings.html')
+
+    @flask_app.get(base + '/ayarlar/')
+    def settings_page_slash():
+        return redirect('../ayarlar', code=301)
+
+    @flask_app.get(base + '/profil')
+    def profile_page():
+        return _member_page('profile.html')
+
+    @flask_app.get(base + '/profil/')
+    def profile_page_slash():
+        return redirect('../profil', code=301)
+
+    @flask_app.get(base + '/@<username>')
+    def public_profile_page(username):
+        viewer = ctx.accounts.authenticate(request_cookie_token())
+        if viewer:
+            g.video_user = viewer
+        data = ctx.accounts.public_profile(username)
+        is_owner = bool(viewer and data and viewer['id'] == data['id'])
+        if not data or (not data['profile_public'] and not is_owner):
+            base_href = (base.rstrip('/') + '/') if base else '/'
+            resp = Response(
+                profile_view.render_not_found(base_href=base_href, lang=i18n.get_request_lang()),
+                status=404,
+                mimetype='text/html',
+            )
+            resp.vary.update(('Cookie', 'Accept-Language'))
+            return resp
+        if data['avatar_version'] and not avatar_media.avatar_exists(ctx.DATA, data['id']):
+            data['avatar_version'] = 0
+        if data['profile_public']:
+            g.indexable_public_page = True
+        resp = Response(
+            profile_view.render_public_profile(
+                data, is_owner=is_owner, is_public=data['profile_public'], lang=i18n.get_request_lang(),
+            ),
+            mimetype='text/html',
+        )
+        resp.vary.update(('Cookie', 'Accept-Language'))
+        return resp
+
+    @flask_app.get(base + '/@<username>/')
+    def public_profile_page_slash(username):
+        clean = username.strip().lower()
+        if not re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,28}[a-z0-9]', clean):
+            viewer = ctx.accounts.authenticate(request_cookie_token())
+            if viewer:
+                g.video_user = viewer
+            base_href = (base.rstrip('/') + '/') if base else '/'
+            resp = Response(
+                profile_view.render_not_found(base_href=base_href, lang=i18n.get_request_lang()),
+                status=404,
+                mimetype='text/html',
+            )
+            resp.vary.update(('Cookie', 'Accept-Language'))
+            return resp
+        return redirect(f'../@{clean}', code=301)
+
+    @flask_app.get(base + '/@<username>/avatar')
+    def public_profile_avatar(username):
+        data = ctx.accounts.public_avatar_info(username)
+        viewer = ctx.accounts.authenticate(request_cookie_token())
+        is_owner = bool(viewer and data and viewer['id'] == data['id'])
+        if not data or (not data['profile_public'] and not is_owner) or not data['avatar_version']:
+            return ('', 404)
+        try:
+            path = avatar_media.avatar_path(ctx.DATA, data['id'])
+            if not path.is_file():
+                return ('', 404)
+            raw = path.read_bytes()
+        except (ValueError, OSError):
+            return ('', 404)
+        if data['profile_public']:
+            g.public_profile_avatar = True
+        return Response(raw, mimetype='image/webp')
+
+    @flask_app.get('/robots.txt')
+    @flask_app.get(base + '/robots.txt')
+    def robots():
+        policy = (
+            "User-agent: *\n"
+            "Allow: /\n"
+            "Disallow: /api/\n"
+            "Disallow: /admin\n"
+            "Disallow: /s/\n"
+            "Disallow: /profil\n"
+            "Disallow: /ayarlar\n"
+            "Disallow: /gecmis\n"
+            "Disallow: /offline\n"
+            "Sitemap: https://linkten.app/sitemap.xml\n"
+        )
+        return Response(policy, mimetype='text/plain')
+
+    @flask_app.get('/sitemap.xml')
+    @flask_app.get(base + '/sitemap.xml')
+    def sitemap():
+        xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            '  <url>\n'
+            '    <loc>https://linkten.app/</loc>\n'
+            '    <changefreq>weekly</changefreq>\n'
+            '    <priority>1.0</priority>\n'
+            '  </url>\n'
+            '  <url>\n'
+            '    <loc>https://linkten.app/destek</loc>\n'
+            '    <changefreq>monthly</changefreq>\n'
+            '    <priority>0.7</priority>\n'
+            '  </url>\n'
+            '  <url>\n'
+            '    <loc>https://linkten.app/gizlilik</loc>\n'
+            '    <changefreq>monthly</changefreq>\n'
+            '    <priority>0.5</priority>\n'
+            '  </url>\n'
+            '  <url>\n'
+            '    <loc>https://linkten.app/kullanim-sartlari</loc>\n'
+            '    <changefreq>monthly</changefreq>\n'
+            '    <priority>0.5</priority>\n'
+            '  </url>\n'
+            '</urlset>\n'
+        )
+        return Response(xml, mimetype='application/xml')
+
+    @flask_app.get('/favicon.ico')
+    @flask_app.get(base + '/favicon.ico')
+    def favicon():
+        ico_path = ctx.ROOT / 'static' / 'favicon.ico'
+        if ico_path.is_file():
+            return send_file(ico_path, mimetype='image/x-icon')
+        return send_file(ctx.ROOT / 'static' / 'icon-192.png', mimetype='image/png')
+
+    @flask_app.get(base + '/offline')
+    def offline_page():
+        return _serve_html('offline.html')
+
+    @flask_app.get(base + '/sw.js')
+    def service_worker():
+        return send_file(ctx.ROOT / 'static' / 'sw.js', mimetype='application/javascript')
+
+    @flask_app.errorhandler(404)
+    def not_found_error(_error):
+        path = request.path or ''
+        api_prefixes = tuple(p for p in (f'{base}/api/', '/api/', f'{base}/internal/', '/internal/') if p)
+        if path.startswith(api_prefixes):
+            return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
+        base_href = (base.rstrip('/') + '/') if base else '/'
+        req_lang = i18n.get_request_lang()
+        return Response(
+            profile_view.render_not_found(
+                title=i18n.t('errors.not_found_title', req_lang, default='Sayfa bulunamadı · Linkten'),
+                heading=i18n.t('errors.not_found_heading', req_lang, default='Aradığın sayfa bulunamadı'),
+                description=i18n.t('errors.not_found_desc', req_lang, default='Bağlantı hatalı olabilir ya da sayfa taşınmış olabilir.'),
+                base_href=base_href,
+                lang=req_lang,
+            ),
+            status=404,
+            mimetype='text/html',
+        )
+
+    ctx.is_allowed_extension_origin = is_allowed_extension_origin
+    ctx.is_extension_request = is_extension_request
+    ctx.request_cookie_token = request_cookie_token

@@ -335,6 +335,8 @@ class TestTier1F3RealTimeSSEAndUI(unittest.TestCase):
             br.page.click('#inspectButton')
             br.page.wait_for_selector('#qualityOptions button', timeout=10000)
             br.page.locator('#qualityOptions button').first.click()
+            if br.page.locator('#quickDownloadButton').is_visible():
+                br.page.click('#quickDownloadButton')
             br.page.wait_for_selector('#completed:not([hidden])', timeout=12000)
             toast_loc = br.page.locator('[data-sonner-toaster], [data-sonner-toast], .sonner-toaster, .sonner-toast, .toast-region, #toastRegion, #sonnerToaster, [role="status"].toast')
             self.assertGreaterEqual(toast_loc.count(), 1, 'Sonner toast container must be present and triggered on completion/action')
@@ -570,6 +572,8 @@ class TestTier1F6SponsorBlock(unittest.TestCase):
             br.page.fill('#url', 'https://www.youtube.com/watch?v=SPONSORUI01')
             br.page.click('#inspectButton')
             br.page.wait_for_selector('#qualityOptions button', timeout=10000)
+            if br.page.locator('#downloadTuning:not([open])').count() > 0:
+                br.page.click('#downloadTuning > summary')
             sb = br.page.locator('#sponsorblockToggle, input[name="sponsorblock"], [name="sponsorblock"], [data-option="sponsorblock"]')
             self.assertGreaterEqual(sb.count(), 1, 'SponsorBlock toggle must be rendered for YouTube')
             self.assertTrue(sb.first.is_visible())
@@ -828,7 +832,7 @@ class TestTier1F9NewPlatforms(unittest.TestCase):
 
 
 class TestTier1F10PwaDesignAndAccessibility(unittest.TestCase):
-    """F10: PWA (share_target, /offline, sw.js, manifest), Asset Manifest & DESIGN.md."""
+    """F10: PWA (share_target, /offline, sw.js, manifest), Asset Manifest, Desktop Card & DESIGN.md."""
 
     @classmethod
     def setUpClass(cls):
@@ -877,7 +881,7 @@ class TestTier1F10PwaDesignAndAccessibility(unittest.TestCase):
             versions.add(m.group(1))
         self.assertEqual(len(versions), 1, f'Version drift detected for theme.js across pages: {versions}')
 
-    def test_f10_05_design_tokens_dark_light_theme(self):
+    def test_f10_05_design_tokens_dark_light_theme_and_desktop_card(self):
         with BrowserSession(self.server) as br:
             br.goto('/', wait_until='load')
             br.page.wait_for_selector('[data-theme-toggle]')
@@ -899,9 +903,15 @@ class TestTier1F10PwaDesignAndAccessibility(unittest.TestCase):
             }""")
             self.assertTrue(order_ok, '#login must start with H1 before any H2 in DOM order')
 
+            card_count = br.page.locator(
+                '[data-desktop-card], #desktopDownloadCard, #desktopCard, .desktop-download-card, .desktop-card, '
+                '[data-desktop-download]'
+            ).count()
+            self.assertEqual(card_count, 0, 'Removed Electron Desktop Download Card must not be rendered on home page')
+
 
 class TestTier1F11ClientEcosystemContracts(unittest.TestCase):
-    """F11: Client & Packaging Contracts (Chrome Extension ZIP, iOS Shortcut v16)."""
+    """F11: Client & Packaging Contracts (Chrome Extension ZIP, Electron, iOS Shortcut v16)."""
 
     def test_f11_01_chrome_extension_zip_matches_eklenti_directory(self):
         zip_path = WORKSPACE_ROOT / 'static' / 'linkten-chrome-extension.zip'

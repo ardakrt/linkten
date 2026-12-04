@@ -31,13 +31,13 @@
     "alarms",
     "downloads",
     "contextMenus",
-    "clipboardRead",
     "scripting"
   ],
   "host_permissions": [
     "https://linkten.app/*",
     "https://*.youtube.com/*",
     "https://youtu.be/*",
+    "https://open.spotify.com/*",
     "https://*.x.com/*",
     "https://*.twitter.com/*",
     "https://*.tiktok.com/*",

@@ -6,35 +6,239 @@ const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+const plain = (v) => JSON.parse(JSON.stringify(v));
 
-test('Group 1: Chrome extension uses video_auth on path=/, clears dual cookies, and zip matches eklenti/', async () => {
-  let msgHandler = null;
-  const cookieCalls = { get: [], set: [], remove: [] };
-  const storageStore = { sessionToken: 'tok-ext-123' };
-  const downloads = [];
+function createMockElement(id = '', tag = 'div') {
+  const listeners = {};
+  const classes = new Set();
+  const attrs = {};
+  const el = {
+    id,
+    tagName: tag.toUpperCase(),
+    hidden: false,
+    disabled: false,
+    checked: id === 'remember' || id === 'inPageToggle',
+    value: '',
+    textContent: '',
+    placeholder: '',
+    inputMode: '',
+    src: '',
+    type: '',
+    className: '',
+    dataset: {},
+    style: {},
+    children: [],
+    classList: {
+      add(c) {
+        classes.add(c);
+      },
+      remove(c) {
+        classes.delete(c);
+      },
+      toggle(c, force) {
+        if (force === undefined) {
+          if (classes.has(c)) classes.delete(c);
+          else classes.add(c);
+        } else if (force) {
+          classes.add(c);
+        } else {
+          classes.delete(c);
+        }
+      },
+      contains(c) {
+        return classes.has(c);
+      }
+    },
+    addEventListener(evt, fn) {
+      if (!listeners[evt]) listeners[evt] = [];
+      listeners[evt].push(fn);
+    },
+    async dispatch(evt, eventObj = {}) {
+      const e = { preventDefault() {}, target: el, ...eventObj };
+      for (const fn of listeners[evt] || []) {
+        await fn(e);
+      }
+    },
+    focus() {
+      el._focused = true;
+    },
+    remove() {},
+    append(...items) {
+      el.children.push(...items);
+    },
+    replaceChildren(...items) {
+      el.children = [...items];
+    },
+    getAttribute(k) {
+      return k === 'src' ? el.src : attrs[k];
+    },
+    setAttribute(k, v) {
+      attrs[k] = String(v);
+    },
+    querySelectorAll() {
+      return [];
+    }
+  };
+  return el;
+}
+
+function buildPopupHarness({ onFetch, onSendMessage, activeTabUrl = null } = {}) {
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) {
+      elements.set(id, createMockElement(id));
+    }
+    return elements.get(id);
+  };
+  // Pre-populate elements mirroring popup.html initial hidden states
+  for (const hiddenId of [
+    'loginSection',
+    'panelSection',
+    'extFooter',
+    'twoFactorForm',
+    'twoFactorResendBtn',
+    'detectedPlatform',
+    'result',
+    'busy',
+    'video',
+    'thumbnail',
+    'completed',
+    'retryButton',
+    'videoEntries',
+    'qualitySettings',
+    'message',
+    'recoveryCard',
+    'recoveryStreams',
+    'recoveryActions',
+    'cancelButton'
+  ]) {
+    getEl(hiddenId).hidden = true;
+  }
+  getEl('authHeading').textContent = 'Giriş yap';
+  getEl('authIntro').textContent = 'Devam etmek için Linkten hesabınla oturum aç.';
+
+  const openedTabs = [];
+  const storageLocal = { inPageButton: true };
 
   const sandbox = {
     URL,
+    URLSearchParams,
+    Intl,
     Set,
     Map,
     Math,
     String,
     Number,
+    Boolean,
     Array,
+    Object,
     Promise,
     JSON,
+    Error,
     console,
-    setTimeout,
-    clearTimeout,
-    fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    navigator: { clipboard: { readText: async () => '' } },
+    document: {
+      getElementById: (id) => getEl(id),
+      createElement: (tag) => createMockElement('', tag),
+      execCommand: () => false,
+      body: createMockElement('body', 'body')
+    },
+    fetch: async (url, opts = {}) => {
+      if (onFetch) return onFetch(url, opts);
+      return { ok: true, status: 200, json: async () => ({ authenticated: false }) };
+    },
     chrome: {
+      runtime: {
+        sendMessage(payload, cb) {
+          Promise.resolve(onSendMessage ? onSendMessage(payload) : {}).then((res) => cb?.(res || {}));
+        }
+      },
+      tabs: {
+        async query() {
+          return activeTabUrl ? [{ id: 42, url: activeTabUrl }] : [];
+        },
+        create(opts) {
+          openedTabs.push(opts);
+        }
+      },
       storage: {
         local: {
-          async get(keys) {
+          get(keys, cb) {
+            cb?.(storageLocal);
+          },
+          set(obj) {
+            Object.assign(storageLocal, obj);
+          }
+        }
+      }
+    }
+  };
+
+  const popupCode = fs.readFileSync(path.join(ROOT, 'eklenti', 'popup.js'), 'utf8');
+  vm.runInNewContext(popupCode, sandbox);
+  return { sandbox, getEl, openedTabs };
+}
+
+test('Group 1: Chrome extension uses video_auth on path=/, restricts privileged messages, persists MV3 jobs, and zip matches eklenti/', async () => {
+  let msgHandler = null;
+  let installedHandler = null;
+  const cookieCalls = { get: [], set: [], remove: [] };
+  const storageStore = { sessionToken: 'tok-ext-123' };
+  const sessionStore = {};
+  const downloads = [];
+  const alarmsCreated = [];
+  const alarmsCleared = [];
+  const menusCreated = [];
+  const fetchQueue = [];
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'eklenti', 'manifest.json'), 'utf8'));
+  assert.ok(!manifest.permissions.includes('clipboardRead'), 'manifest.json must not request unused clipboardRead');
+  assert.ok(manifest.host_permissions.includes('https://open.spotify.com/*'), 'manifest.json must include Spotify host permission');
+
+  const sandbox = {
+    URL,
+    URLSearchParams,
+    Set,
+    Map,
+    Math,
+    String,
+    Number,
+    Boolean,
+    Array,
+    Object,
+    Promise,
+    JSON,
+    Error,
+    console,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    fetch: async (url, opts) => {
+      if (fetchQueue.length > 0) {
+        return fetchQueue.shift()(url, opts);
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    chrome: {
+      alarms: {
+        async create(name, info) {
+          alarmsCreated.push({ name, info });
+        },
+        async clear(name) {
+          alarmsCleared.push(name);
+          return true;
+        },
+        onAlarm: { addListener: () => {} }
+      },
+      storage: {
+        local: {
+          async get(keys, cb) {
             const out = {};
             for (const k of keys) {
               if (k in storageStore) out[k] = storageStore[k];
             }
+            cb?.(out);
             return out;
           },
           async set(obj) {
@@ -42,6 +246,21 @@ test('Group 1: Chrome extension uses video_auth on path=/, clears dual cookies, 
           },
           async remove(keys) {
             for (const k of keys) delete storageStore[k];
+          }
+        },
+        session: {
+          async get(keys) {
+            const out = {};
+            for (const k of keys) {
+              if (k in sessionStore) out[k] = sessionStore[k];
+            }
+            return out;
+          },
+          async set(obj) {
+            Object.assign(sessionStore, obj);
+          },
+          async remove(keys) {
+            for (const k of keys) delete sessionStore[k];
           }
         }
       },
@@ -57,7 +276,7 @@ test('Group 1: Chrome extension uses video_auth on path=/, clears dual cookies, 
           cookieCalls.remove.push(opts);
         },
         async getAll() {
-          return [];
+          return [{ domain: '.x.com', name: 'auth_token', value: 'sec', path: '/', secure: true, expirationDate: 1900000000 }];
         }
       },
       downloads: {
@@ -67,9 +286,21 @@ test('Group 1: Chrome extension uses video_auth on path=/, clears dual cookies, 
         }
       },
       action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
-      contextMenus: { removeAll: (cb) => cb?.(), create: () => {}, onClicked: { addListener: () => {} } },
+      contextMenus: {
+        removeAll: async () => {},
+        create(props, cb) {
+          menusCreated.push(props);
+          cb?.();
+        },
+        onClicked: { addListener: () => {} }
+      },
       runtime: {
-        onInstalled: { addListener: () => {} },
+        id: 'test-ext-id',
+        onInstalled: {
+          addListener(fn) {
+            installedHandler = fn;
+          }
+        },
         onStartup: { addListener: () => {} },
         onMessage: {
           addListener(fn) {
@@ -89,10 +320,23 @@ test('Group 1: Chrome extension uses video_auth on path=/, clears dual cookies, 
   vm.runInNewContext(bgCode, sandbox);
   assert.equal(typeof msgHandler, 'function');
 
-  const sendMsg = (msg) =>
+  installedHandler?.();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(menusCreated.length >= 3);
+  for (const menu of menusCreated) {
+    assert.ok(menu.documentUrlPatterns.includes('https://open.spotify.com/*'));
+  }
+
+  const sendMsg = (msg, sender = { id: 'test-ext-id' }) =>
     new Promise((resolve) => {
-      msgHandler(msg, {}, resolve);
+      msgHandler(msg, sender, resolve);
     });
+
+  // Content script (sender.tab present) cannot call privileged token/download actions
+  const csRes = await sendMsg({ type: 'AKIS_GET_TOKEN' }, { id: 'test-ext-id', tab: { id: 7 } });
+  assert.equal(csRes.ok, false);
+  const extRes = await sendMsg({ type: 'AKIS_GET_TOKEN' }, { id: 'other-ext' });
+  assert.equal(extRes.ok, false);
 
   // AKIS_SET_TOKEN writes video_auth on path=/
   const setRes = await sendMsg({ type: 'AKIS_SET_TOKEN', token: 'new-token-xyz', remember: true });
@@ -117,23 +361,79 @@ test('Group 1: Chrome extension uses video_auth on path=/, clears dual cookies, 
     }
   );
 
+  // AKIS_SET_TOKEN with remember=false stores token in session storage, not local storage
+  const sessRes = await sendMsg({ type: 'AKIS_SET_TOKEN', token: 'temp-tok', remember: false });
+  assert.equal(sessRes.ok, true);
+  assert.equal(sessionStore.sessionToken, 'temp-tok');
+  assert.equal(storageStore.sessionToken, undefined);
+
   // AKIS_GET_TOKEN reads video_auth
   const getRes = await sendMsg({ type: 'AKIS_GET_TOKEN' });
   assert.equal(getRes.token, 'cookie-auth-val');
   assert.deepEqual(JSON.parse(JSON.stringify(cookieCalls.get[0])), { url: 'https://linkten.app/', name: 'video_auth' });
 
-  // AKIS_DOWNLOAD_FILE syncs video_auth on path=/ before downloading
+  // Invalid jobId is rejected
+  const badJobRes = await sendMsg({ type: 'AKIS_DOWNLOAD_FILE', jobId: '../admin' });
+  assert.equal(badJobRes.ok, false);
+
+  // AKIS_DOWNLOAD_FILE supports both file and archive kinds
   const dlRes = await sendMsg({ type: 'AKIS_DOWNLOAD_FILE', jobId: 'a'.repeat(32) });
   assert.equal(dlRes.ok, true);
-  assert.equal(cookieCalls.set.length, 2);
-  assert.equal(cookieCalls.set[1].name, 'video_auth');
-  assert.equal(cookieCalls.set[1].path, '/');
   assert.equal(downloads[0].url, `https://linkten.app/api/jobs/${'a'.repeat(32)}/file`);
+
+  const dlZipRes = await sendMsg({ type: 'AKIS_DOWNLOAD_FILE', jobId: 'b'.repeat(32), kind: 'archive' });
+  assert.equal(dlZipRes.ok, true);
+  assert.equal(downloads[1].url, `https://linkten.app/api/jobs/${'b'.repeat(32)}/archive`);
+
+  // MV3 persistence in startQuickDownload + cleanup on completion
+  fetchQueue.push(
+    async () => ({ ok: true, status: 200, json: async () => ({ authenticated: true }) }),
+    async () => ({ ok: true, status: 200, json: async () => ({ id: 'job_quick_01' }) }),
+    async () => ({ ok: true, status: 200, json: async () => ({ id: 'job_quick_01', status: 'downloading', progress: 40 }) })
+  );
+  const quickRes = await sendMsg(
+    { type: 'AKIS_QUICK_DOWNLOAD', url: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT', mode: 'audio' },
+    { id: 'test-ext-id', tab: { id: 9 } }
+  );
+  assert.equal(quickRes.ok, true);
+  assert.equal(quickRes.platform, 'Spotify');
+  assert.ok(sessionStore.akisTrackedJobs && sessionStore.akisTrackedJobs.job_quick_01);
+  assert.deepEqual(plain(alarmsCreated.at(-1)), {
+    name: 'akis-tracked-jobs',
+    info: { delayInMinutes: 0.5, periodInMinutes: 0.5 }
+  });
+
+  // MV3 persistence in AKIS_RETRY_WITH_COOKIES and untrack + alarm clear when finished
+  fetchQueue.push(
+    async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+    async () => ({ ok: true, status: 200, json: async () => ({ id: 'job_retry_01', status: 'complete', media_type: 'video' }) })
+  );
+  // First clear previous tracked job so completion empties trackedJobs
+  fetchQueue.unshift(
+    async () => ({ ok: true, status: 200, json: async () => ({ id: 'job_quick_01', status: 'cancelled' }) })
+  );
+  await sandbox.pollTrackedJob('job_quick_01');
+  assert.equal(sessionStore.akisTrackedJobs.job_quick_01, undefined);
+  assert.ok(alarmsCleared.includes('akis-tracked-jobs'));
+
+  const retryRes = await sendMsg({
+    type: 'AKIS_RETRY_WITH_COOKIES',
+    jobId: 'job_retry_01',
+    platform: 'X',
+    confirm: true,
+    autoDownload: true,
+    tabId: 9,
+    url: 'https://x.com/user/status/1234567890'
+  });
+  assert.equal(retryRes.ok, true);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(plain(sessionStore.akisTrackedJobs), {});
 
   // AKIS_CLEAR_TOKEN removes both video_auth and legacy video_member on / and /indir
   const clearRes = await sendMsg({ type: 'AKIS_CLEAR_TOKEN' });
   assert.equal(clearRes.ok, true);
   assert.equal(storageStore.sessionToken, undefined);
+  assert.equal(sessionStore.sessionToken, undefined);
   const removedPairs = cookieCalls.remove.map((r) => `${r.url}|${r.name}`).sort();
   assert.deepEqual(removedPairs, [
     'https://linkten.app/indir|video_auth',
@@ -162,5 +462,376 @@ test('Group 1: Chrome extension uses video_auth on path=/, clears dual cookies, 
   const parsedZip = JSON.parse(zipReport);
   assert.equal(parsedZip.names.length, 12);
   assert.deepEqual(parsedZip.diffs, []);
-  assert.ok(!parsedZip.names.some((n) => n.includes('.DS_Store') || n.includes('Thumbs.db') || n.includes('.git')));
+  assert.ok(!parsedZip.names.some((n) => n.includes('.DS_Store') || n.includes('Thumbs.db') || n.includes('.git') || n.includes('\\')));
+});
+
+test('Group 2: popup.js handles 2FA email/TOTP/recovery challenge, requires authenticated+session_token, and offers Google/Web handoff', async () => {
+  const apiCalls = [];
+  const bgMessages = [];
+  let loginHandler = async () => ({
+    ok: true,
+    authenticated: false,
+    requires_2fa: true,
+    step: 'email',
+    challenge_token: 'chal-email-1',
+    masked_email: 'ar***@linkten.app'
+  });
+  let verifyHandler = async () => ({
+    ok: true,
+    authenticated: false,
+    requires_2fa: true,
+    step: 'totp',
+    challenge_token: 'chal-totp-2',
+    masked_email: 'ar***@linkten.app',
+    message: 'Şimdi Authenticator kodunu gir.'
+  });
+
+  const { getEl, openedTabs } = buildPopupHarness({
+    async onFetch(url, opts) {
+      const endpoint = url.replace('https://linkten.app/api/', '');
+      const body = opts.body ? JSON.parse(opts.body) : undefined;
+      apiCalls.push({ endpoint, body });
+      if (endpoint === 'session') {
+        return { ok: true, status: 200, json: async () => ({ authenticated: false }) };
+      }
+      if (endpoint === 'login') {
+        const data = await loginHandler(body);
+        return { ok: true, status: 200, json: async () => data };
+      }
+      if (endpoint === 'auth/2fa/resend') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            step: 'email',
+            challenge_token: 'chal-email-resent',
+            masked_email: 'ar***@linkten.app',
+            message: 'Kod yeniden gönderildi.'
+          })
+        };
+      }
+      if (endpoint === 'auth/2fa/verify') {
+        const data = await verifyHandler(body);
+        return { ok: true, status: 200, json: async () => data };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    async onSendMessage(payload) {
+      bgMessages.push(payload);
+      return { ok: true, token: '' };
+    }
+  });
+
+  await new Promise((r) => setImmediate(r));
+  assert.equal(getEl('loginSection').hidden, false);
+  assert.equal(getEl('panelSection').hidden, true);
+
+  // Google/Web sign-in handoff opens https://linkten.app/
+  await getEl('googleWebLoginBtn').dispatch('click');
+  assert.deepEqual(plain(openedTabs), [{ url: 'https://linkten.app/' }]);
+
+  // Guard: response missing session_token or authenticated=false must NOT authenticate
+  loginHandler = async () => ({ ok: true, authenticated: false, session_token: 'should-not-save' });
+  getEl('email').value = 'user@linkten.app';
+  getEl('password').value = 'Secret123!';
+  await getEl('loginForm').dispatch('submit');
+  assert.equal(getEl('panelSection').hidden, true);
+  assert.ok(!bgMessages.some((m) => m.type === 'AKIS_SET_TOKEN'));
+
+  loginHandler = async () => ({ ok: true, authenticated: true });
+  getEl('password').value = 'Secret123!';
+  await getEl('loginForm').dispatch('submit');
+  assert.equal(getEl('panelSection').hidden, true);
+  assert.ok(!bgMessages.some((m) => m.type === 'AKIS_SET_TOKEN'));
+
+  // 2FA challenge flow: email OTP -> resend -> verify email -> chained TOTP recovery code -> authenticated
+  loginHandler = async () => ({
+    ok: true,
+    authenticated: false,
+    requires_2fa: true,
+    step: 'email',
+    challenge_token: 'chal-email-1',
+    masked_email: 'ar***@linkten.app'
+  });
+  getEl('password').value = 'Secret123!';
+  await getEl('loginForm').dispatch('submit');
+
+  // Must NOT call showAuth(true); must switch #authView to email 2FA step
+  assert.equal(getEl('panelSection').hidden, true);
+  assert.equal(getEl('loginForm').hidden, true);
+  assert.equal(getEl('twoFactorForm').hidden, false);
+  assert.equal(getEl('twoFactorResendBtn').hidden, false);
+  assert.match(getEl('authIntro').textContent, /ar\*\*\*@linkten\.app/);
+  assert.ok(!bgMessages.some((m) => m.type === 'AKIS_SET_TOKEN'));
+
+  // Geri button returns to credentials step cleanly, then re-enter 2FA
+  await getEl('twoFactorBackBtn').dispatch('click');
+  assert.equal(getEl('loginForm').hidden, false);
+  assert.equal(getEl('twoFactorForm').hidden, true);
+  getEl('password').value = 'Secret123!';
+  await getEl('loginForm').dispatch('submit');
+  assert.equal(getEl('twoFactorForm').hidden, false);
+
+  // Resend email code updates challenge_token
+  await getEl('twoFactorResendBtn').dispatch('click');
+  assert.deepEqual(plain(apiCalls.at(-1)), {
+    endpoint: 'auth/2fa/resend',
+    body: { challenge_token: 'chal-email-1' }
+  });
+
+  // Submit 6-digit email OTP -> transitions to TOTP step
+  getEl('twoFactorCode').value = '123456';
+  await getEl('twoFactorForm').dispatch('submit');
+  assert.deepEqual(plain(apiCalls.at(-1)), {
+    endpoint: 'auth/2fa/verify',
+    body: { challenge_token: 'chal-email-resent', code: '123456' }
+  });
+  assert.equal(getEl('panelSection').hidden, true);
+  assert.equal(getEl('twoFactorForm').hidden, false);
+  assert.equal(getEl('twoFactorResendBtn').hidden, true);
+  assert.equal(getEl('authView').dataset.step, 'totp');
+
+  // Submit recovery code (ABCD-EFGH) -> sends recovery_code & code, completes login when authenticated && session_token
+  verifyHandler = async () => ({
+    ok: true,
+    authenticated: true,
+    session_token: 'verified-2fa-session-tok'
+  });
+  getEl('twoFactorCode').value = 'ABCD-EFGH';
+  await getEl('twoFactorForm').dispatch('submit');
+  assert.deepEqual(plain(apiCalls.at(-1)), {
+    endpoint: 'auth/2fa/verify',
+    body: { challenge_token: 'chal-totp-2', code: 'ABCD-EFGH', recovery_code: 'ABCD-EFGH' }
+  });
+  assert.equal(getEl('panelSection').hidden, false);
+  assert.equal(getEl('loginSection').hidden, true);
+  assert.ok(bgMessages.some((m) => m.type === 'AKIS_SET_TOKEN' && m.token === 'verified-2fa-session-tok'));
+});
+
+test('Group 3: popup.js downloads photo galleries as kind=archive ZIP and videos as kind=file', async () => {
+  const bgMessages = [];
+  let nextJobPayload = {
+    id: 'job_photo_99',
+    status: 'complete',
+    media_type: 'image',
+    size: 2097152,
+    items: [{ index: 0 }, { index: 1 }, { index: 2 }]
+  };
+
+  const { getEl } = buildPopupHarness({
+    async onFetch(url) {
+      const endpoint = url.replace('https://linkten.app/api/', '');
+      if (endpoint === 'session') {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true }) };
+      }
+      if (endpoint === 'inspect') {
+        return { ok: true, status: 200, json: async () => ({ id: nextJobPayload.id }) };
+      }
+      if (endpoint.startsWith('jobs/')) {
+        return { ok: true, status: 200, json: async () => nextJobPayload };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    async onSendMessage(payload) {
+      bgMessages.push(payload);
+      return { ok: true, token: 'tok-active' };
+    }
+  });
+
+  await new Promise((r) => setImmediate(r));
+  getEl('url').value = 'https://www.tiktok.com/@creator/photo/7399887766554433221';
+  await getEl('linkForm').dispatch('submit');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(getEl('completed').hidden, false);
+  assert.match(getEl('size').textContent, /3 fotoğraf.*\(ZIP\)/);
+
+  await getEl('downloadFileBtn').dispatch('click');
+  const photoDl = bgMessages.find((m) => m.type === 'AKIS_DOWNLOAD_FILE' && m.jobId === 'job_photo_99');
+  assert.deepEqual(plain(photoDl), {
+    type: 'AKIS_DOWNLOAD_FILE',
+    jobId: 'job_photo_99',
+    kind: 'archive'
+  });
+
+  // Video job uses kind='file'
+  nextJobPayload = {
+    id: 'job_video_100',
+    status: 'complete',
+    media_type: 'video',
+    mode: 'video',
+    size: 5242880
+  };
+  getEl('url').value = 'https://youtu.be/dQw4w9WgXcQ';
+  await getEl('linkForm').dispatch('submit');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  await getEl('downloadFileBtn').dispatch('click');
+  const videoDl = bgMessages.find((m) => m.type === 'AKIS_DOWNLOAD_FILE' && m.jobId === 'job_video_100');
+  assert.deepEqual(plain(videoDl), {
+    type: 'AKIS_DOWNLOAD_FILE',
+    jobId: 'job_video_100',
+    kind: 'file'
+  });
+});
+
+test('Group 4: 14-platform URL normalization parity across popup.js, background.js, content.js + Light Mode CSS & throttled observer', async () => {
+  const { sandbox: popupSandbox } = buildPopupHarness();
+
+  const bgSandbox = {
+    URL,
+    URLSearchParams,
+    Set,
+    Map,
+    Math,
+    String,
+    Number,
+    Boolean,
+    Array,
+    Object,
+    Promise,
+    JSON,
+    console,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+    chrome: {
+      storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+      cookies: { get: async () => null, set: async () => {}, remove: async () => {} },
+      downloads: { download: async () => 1 },
+      action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+      contextMenus: { removeAll: async () => {}, create: (_, cb) => cb?.(), onClicked: { addListener: () => {} } },
+      runtime: { id: 'ext', onInstalled: { addListener: () => {} }, onStartup: { addListener: () => {} }, onMessage: { addListener: () => {} } },
+      tabs: { onUpdated: { addListener: () => {} }, onActivated: { addListener: () => {} }, sendMessage: async () => {} }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'eklenti', 'background.js'), 'utf8'), bgSandbox);
+
+  const cases = [
+    ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=15', 'YouTube', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
+    ['https://www.youtube.com/shorts/dQw4w9WgXcQ', 'YouTube', 'https://www.youtube.com/shorts/dQw4w9WgXcQ'],
+    ['https://www.youtube.com/playlist?list=PL1234567890ABCDEF', 'YouTube', 'https://www.youtube.com/playlist?list=PL1234567890ABCDEF'],
+    ['https://music.youtube.com/watch?v=dQw4w9WgXcQ', 'YouTube', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
+    ['https://open.spotify.com/intl-tr/track/4cOdK2wGLETKBW3PvgPWqT', 'Spotify', 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT'],
+    ['https://open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3', 'Spotify', 'https://open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3'],
+    ['https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M', 'Spotify', 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M'],
+    ['https://x.com/nasa/status/1800000000000000000', 'X', 'https://x.com/nasa/status/1800000000000000000'],
+    ['https://www.instagram.com/reel/C8abcDEF_12/?igsh=xyz', 'Instagram', 'https://www.instagram.com/reel/C8abcDEF_12/'],
+    ['https://www.tiktok.com/@user.name/video/7300000000000000001', 'TikTok', 'https://www.tiktok.com/@user.name/video/7300000000000000001'],
+    ['https://www.tiktok.com/@user.name/photo/7300000000000000002', 'TikTok', 'https://www.tiktok.com/@user.name/photo/7300000000000000002'],
+    ['https://www.facebook.com/groups/devs/posts/10159999999999999/', 'Facebook', 'https://www.facebook.com/groups/devs/posts/10159999999999999'],
+    ['https://www.reddit.com/r/videos/comments/1abcde/cool_clip/', 'Reddit', 'https://www.reddit.com/r/videos/comments/1abcde/cool_clip/'],
+    ['https://soundcloud.com/artist-name/track-title', 'SoundCloud', 'https://soundcloud.com/artist-name/track-title'],
+    ['https://www.twitch.tv/streamer/clip/FunnyClipSlug-1234', 'Twitch', 'https://www.twitch.tv/streamer/clip/FunnyClipSlug-1234'],
+    ['https://tr.pinterest.com/pin/123456789012345678/', 'Pinterest', 'https://tr.pinterest.com/pin/123456789012345678/'],
+    ['https://www.threads.net/@creator/post/C9xyz123', 'Threads', 'https://www.threads.net/@creator/post/C9xyz123'],
+    ['https://bsky.app/profile/alice.bsky.social/post/3kxyz123abc', 'Bluesky', 'https://bsky.app/profile/alice.bsky.social/post/3kxyz123abc'],
+    ['https://vimeo.com/123456789', 'Vimeo', 'https://vimeo.com/123456789']
+  ];
+
+  for (const [input, expectedPlatform, expectedUrl] of cases) {
+    const pRes = popupSandbox.normalizeVideoUrl(input);
+    const bRes = bgSandbox.normalizeVideoUrl(input);
+    assert.ok(pRes, `popup.js failed to normalize ${input}`);
+    assert.equal(pRes.platform, expectedPlatform, `popup.js platform mismatch for ${input}`);
+    assert.equal(pRes.url, expectedUrl, `popup.js url mismatch for ${input}`);
+    assert.deepEqual(JSON.parse(JSON.stringify(pRes)), JSON.parse(JSON.stringify(bRes)), `parity mismatch for ${input}`);
+  }
+
+  // Verify popup.css Light Mode contrast overrides replace .card with .surface.glass
+  const css = fs.readFileSync(path.join(ROOT, 'eklenti', 'popup.css'), 'utf8');
+  const lightBlock = css.slice(css.indexOf('@media (prefers-color-scheme: light)'));
+  assert.ok(!lightBlock.includes('.card,'), 'popup.css light mode must not reference nonexistent .card');
+  for (const requiredSelector of [
+    '.surface.glass',
+    'button, .button',
+    '.quiet',
+    '.auth-form input',
+    '.input-row',
+    '.user-pill',
+    '#message',
+    '.quality-option',
+    '.quality-option[aria-pressed="true"]',
+    '.video-entry-tab',
+    '.recovery-card'
+  ]) {
+    assert.ok(lightBlock.includes(requiredSelector), `popup.css light mode missing ${requiredSelector}`);
+  }
+
+  // Verify content.js Navigation API hook and 250ms MutationObserver throttle fallback
+  const contentCode = fs.readFileSync(path.join(ROOT, 'eklenti', 'content.js'), 'utf8');
+  let scheduledTimers = [];
+  let mutationCb = null;
+  const loc = { href: 'https://www.tiktok.com/@u/photo/7399887766554433221' };
+  const dockEl = createMockElement('dock');
+  dockEl.hidden = true;
+  const shadowChildren = {
+    actionGroup: createMockElement('actionGroup'),
+    statusLabel: createMockElement('statusLabel'),
+    btnMp4: createMockElement('btnMp4'),
+    btnMp3: createMockElement('btnMp3'),
+    btnDismiss: createMockElement('btnDismiss')
+  };
+  const contentSandbox = {
+    URL,
+    URLSearchParams,
+    location: loc,
+    setTimeout(fn, ms) {
+      scheduledTimers.push({ fn, ms });
+      return scheduledTimers.length;
+    },
+    clearTimeout() {},
+    MutationObserver: class {
+      constructor(cb) {
+        mutationCb = cb;
+      }
+      observe() {}
+    },
+    document: {
+      documentElement: {
+        contains: () => true,
+        appendChild: () => {}
+      },
+      createElement(tag) {
+        if (tag === 'div') {
+          const d = createMockElement('', 'div');
+          d.attachShadow = () => ({
+            append() {},
+            getElementById: (id) => shadowChildren[id] || createMockElement(id),
+            querySelector: () => dockEl
+          });
+          return d;
+        }
+        return createMockElement('', tag);
+      }
+    },
+    chrome: {
+      storage: {
+        local: { get: (_, cb) => cb({ inPageButton: true }) },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        sendMessage: () => {},
+        onMessage: { addListener: () => {} }
+      }
+    },
+    window: {
+      addEventListener: () => {}
+    }
+  };
+  contentSandbox.window.window = contentSandbox.window;
+  vm.runInNewContext(contentCode, contentSandbox);
+
+  // TikTok /photo/ URL detected by content.js and unhid the quick-download dock
+  assert.equal(dockEl.hidden, false);
+  assert.equal(typeof mutationCb, 'function');
+
+  // 100 rapid DOM mutations schedule only ONE 250ms timer
+  scheduledTimers = [];
+  for (let i = 0; i < 100; i++) mutationCb();
+  assert.equal(scheduledTimers.length, 1);
+  assert.equal(scheduledTimers[0].ms, 250);
 });

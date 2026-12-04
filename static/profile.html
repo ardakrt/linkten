@@ -5,73 +5,79 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#08090b">
-  <title>Profilim · Linkten</title>
-  <link rel="manifest" href="static/manifest.webmanifest?v=36">
-  <link rel="apple-touch-icon" href="static/icon-192.png?v=34">
+  <title data-i18n="profile.my_profile_linkten">Profilim · Linkten</title>
+  <link rel="manifest" href="static/manifest.webmanifest?v=3835974">
+  <link rel="apple-touch-icon" href="static/icon-192.png?v=2428916">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1">
-  <script src="static/theme.js?v=37"></script>
-  <link rel="stylesheet" href="static/style.css?v=111">
-  <script src="static/common.js?v=12" defer></script>
-  <script src="static/download-options.js?v=51" defer></script>
-  <script src="static/profile.js?v=7" defer></script>
+  <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
+  <script src="static/i18n.js?v=2626874"></script>
+  <script src="static/theme.js?v=7419219"></script>
+  <link rel="stylesheet" href="static/style.css?v=5280011">
+  <link rel="stylesheet" href="static/mobile.css?v=1491146">
+  <link rel="stylesheet" href="static/product-flow.css?v=7932308">
+  <script src="static/common.js?v=9961583" defer></script>
+  <script src="static/profile.js?v=6509063" defer></script>
 </head>
 <body class="authenticated profile-page">
   <div class="ambient" aria-hidden="true">
     <div class="ambient-halo"></div>
     <div class="ambient-arc"></div>
   </div>
-  <a class="skip-link" href="#main">İçeriğe geç</a>
+  <a class="skip-link" href="#main" data-i18n="common.skip_to_content">İçeriğe geç</a>
   <header>
-    <a class="brand" href="./" aria-label="Linkten ana sayfa">
-      <img src="static/linkten.svg?v=1" width="36" height="36" alt="">Linkten
+    <a class="brand" href="./" aria-label="Linkten ana sayfa" data-i18n-aria-label="common.linkten_home">
+      <img src="static/linkten.svg?v=1442673" width="36" height="36" alt="">Linkten
     </a>
     <div class="header-right">
-      <button class="quiet theme-toggle" type="button" data-theme-toggle aria-label="Açık temaya geç" title="Açık temaya geç">
-        <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
-        <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      <button class="quiet theme-toggle" type="button" data-theme-toggle aria-label="Açık temaya geç" title="Açık temaya geç" data-i18n-title="common.switch_to_light_theme" data-i18n-aria-label="common.switch_to_light_theme">
+        <svg class="icon-sun" viewbox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" /></svg>
+        <svg class="icon-moon" viewbox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>
       </button>
       <div class="account-controls">
-        <button id="accountMenuToggle" class="quiet account-toggle account-trigger" type="button" aria-expanded="false" aria-controls="accountNav" aria-label="Hesap menüsü" title="Hesap menüsü">
+        <button id="accountMenuToggle" class="quiet account-toggle account-trigger" type="button" aria-expanded="false" aria-controls="accountNav" aria-label="Hesap menüsü" title="Hesap menüsü" data-i18n-title="common.account_menu" data-i18n-aria-label="common.account_menu">
           <span class="account-trigger-avatar" data-avatar-slot="nav">L</span>
-          <span class="account-trigger-name" data-account-name>Hesabın</span>
-          <svg class="account-chevron" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+          <span class="account-trigger-name" data-account-name data-i18n="common.your_account">Hesabın</span>
+          <svg class="account-chevron" viewbox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
         </button>
-        <div id="accountNav" class="account-dropdown glass" role="region" aria-label="Hesap menüsü" hidden>
+        <div id="accountNav" class="account-dropdown glass" role="region" aria-label="Hesap menüsü" hidden data-i18n-aria-label="common.account_menu">
           <div class="account-dropdown-head">
             <span class="account-dropdown-avatar" data-avatar-slot="menu">L</span>
             <div class="account-dropdown-copy">
               <div class="account-name-row">
-                <strong data-account-name>Hesabın</strong>
-                <span class="vip-badge vip-badge-compact" data-vip-badge title="Linkten+ Üyesi" hidden>Linkten+</span>
+                <strong data-account-name data-i18n="common.your_account">Hesabın</strong>
+                <span class="vip-badge vip-badge-compact" data-vip-badge title="Linkten+ Üyesi" hidden data-i18n-title="common.linkten_plus_member">Linkten+</span>
               </div>
               <span class="hint" data-account-email></span>
             </div>
           </div>
-          <nav class="account-dropdown-nav" aria-label="Hesap">
+          <nav class="account-dropdown-nav" aria-label="Hesap" data-i18n-aria-label="common.account">
             <a id="profileNavButton" class="account-dropdown-item" href="profil">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
-              <span>Profil</span>
+              <svg viewbox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></svg>
+              <span data-i18n="common.profile">Profil</span>
             </a>
             <a id="sessionsButton" class="account-dropdown-item" href="ayarlar#tercihler">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/></svg>
-              <span>Ayarlar</span>
+              <svg viewbox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4" /></svg>
+              <span data-i18n="common.settings">Ayarlar</span>
             </a>
             <a id="subscriptionNavButton" class="account-dropdown-item account-dropdown-sub" href="ayarlar#abonelik" data-sub-nav>
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z"/></svg>
-              <span data-sub-label>Linkten+’a geç</span>
-              <span class="dropdown-sub-tag" data-sub-tag>Ücretsiz</span>
+              <svg viewbox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z" /></svg>
+              <span data-sub-label data-i18n="common.upgrade_to_linkten_plus">Linkten+’a geç</span>
+              <span class="dropdown-sub-tag" data-sub-tag data-i18n="common.free">Ücretsiz</span>
             </a>
             <a id="historyButton" class="account-dropdown-item" href="gecmis">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>
-              <span>İndirme geçmişi</span>
+              <svg viewbox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2" /></svg>
+              <span data-i18n="common.download_history">İndirme geçmişi</span>
+            </a>
+            <a id="adminNavButton" class="account-dropdown-item account-dropdown-admin" href="admin" hidden>
+              <svg viewbox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V7l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg>
+              <span data-i18n="common.management">Yönetim</span>
             </a>
           </nav>
           <div class="account-dropdown-foot">
             <button id="logout" class="account-dropdown-item account-dropdown-logout" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9"/></svg>
-              <span>Çıkış yap</span>
+              <svg viewbox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9" /></svg>
+              <span data-i18n="common.sign_out">Çıkış yap</span>
             </button>
           </div>
         </div>
@@ -82,8 +88,8 @@
   <main id="main">
     <section id="profileView" aria-labelledby="ownerDisplayName">
       <div class="profile-topbar-row">
-        <p id="profilePageNotice" class="hint settings-loading-note" role="status">Profil yükleniyor…</p>
-        <a id="profileBackHome" class="quiet" href="./">Videoya dön <span aria-hidden="true">→</span></a>
+        <p id="profilePageNotice" class="hint settings-loading-note" role="status" data-i18n="common.loading_profile">Profil yükleniyor…</p>
+        <a id="profileBackHome" class="quiet" href="./"><span data-i18n="common.back_to_video">Videoya dön</span> <span aria-hidden="true">→</span></a>
       </div>
 
       <div id="profileContent" class="profile-content" aria-busy="true">
@@ -92,9 +98,9 @@
             <div class="social-cover-ambient" aria-hidden="true">
               <img id="ownerCoverAmbientImg" alt="" decoding="async" hidden>
             </div>
-            <span id="ownerVisibilityBadge" class="profile-visibility-pill" data-public="false">Gizli</span>
+            <span id="ownerVisibilityBadge" class="profile-visibility-pill" data-public="false" data-i18n="common.private">Gizli</span>
             <span id="ownerCoverWatermark" class="social-cover-watermark" aria-hidden="true">
-              <svg class="plus-mark" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z"/></svg>
+              <svg class="plus-mark" viewbox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z" /></svg>
               <span id="ownerWatermarkText">linkten</span>
             </span>
           </div>
@@ -103,23 +109,23 @@
             <div class="social-hero-top">
               <span id="ownerAvatarSlot" class="avatar-frame social-avatar" data-avatar-slot="xl">L</span>
               <div class="social-hero-actions">
-                <a class="button" href="ayarlar#hesap">Profili ve gizliliği düzenle</a>
-                <a id="ownerPublicLink" class="quiet" href="#" hidden>Sayfayı önizle</a>
-                <button id="ownerCopyPublicUrl" class="quiet" type="button" hidden>Bağlantıyı paylaş</button>
-                <a id="ownerSetUsernameCta" class="quiet" href="ayarlar#hesap" hidden>Kullanıcı adı belirle</a>
+                <a class="button" href="ayarlar#hesap" data-i18n="profile.edit_profile_privacy">Profili ve gizliliği düzenle</a>
+                <a id="ownerPublicLink" class="quiet" href="#" hidden data-i18n="profile.preview_page">Sayfayı önizle</a>
+                <button id="ownerCopyPublicUrl" class="quiet" type="button" hidden data-i18n="profile.share_link">Bağlantıyı paylaş</button>
+                <a id="ownerSetUsernameCta" class="quiet" href="ayarlar#hesap" hidden data-i18n="profile.set_username">Kullanıcı adı belirle</a>
               </div>
             </div>
 
             <div class="social-identity">
               <div class="social-name-row">
-                <h1 id="ownerDisplayName">Hesabın</h1>
+                <h1 id="ownerDisplayName" data-i18n="common.your_account">Hesabın</h1>
               </div>
               <div class="social-handle-row">
                 <span id="ownerHandle" class="social-handle" hidden></span>
                 <span id="ownerJoinedLine" class="hint"></span>
               </div>
               <p id="ownerBio" class="social-bio" hidden></p>
-              <p id="ownerBioPlaceholder" class="hint social-bio-placeholder" hidden>Henüz kısa bir hakkımda notu eklemedin.</p>
+              <p id="ownerBioPlaceholder" class="hint social-bio-placeholder" hidden data-i18n="profile.you_haven_t_added_a">Henüz kısa bir hakkımda notu eklemedin.</p>
               <div class="social-meta-strip">
                 <span id="ownerEmailLine" class="hint"></span>
                 <span aria-hidden="true">·</span>
@@ -129,50 +135,50 @@
           </div>
         </section>
 
-        <section class="social-stats-grid" aria-label="Medya istatistikleri">
+        <section class="social-stats-grid" aria-label="Medya istatistikleri" data-i18n-aria-label="profile.media_statistics">
           <article class="glass social-stat-tile">
-            <span class="social-stat-label">Toplam İndirme</span>
+            <span class="social-stat-label" data-i18n="profile.total_downloads">Toplam İndirme</span>
             <strong id="statTotalDownloads" class="social-stat-value">—</strong>
-            <span id="statMomentum" class="hint">Son 7 / 30 gün</span>
+            <span id="statMomentum" class="hint" data-i18n="profile.last_7_30_days">Son 7 / 30 gün</span>
           </article>
           <article class="glass social-stat-tile">
-            <span class="social-stat-label">Toplam Arşiv</span>
+            <span class="social-stat-label" data-i18n="profile.total_archive">Toplam Arşiv</span>
             <strong id="statTotalSize" class="social-stat-value">—</strong>
-            <span id="statAvgSize" class="hint">Ortalama boyut</span>
+            <span id="statAvgSize" class="hint" data-i18n="profile.average_size">Ortalama boyut</span>
           </article>
           <article class="glass social-stat-tile">
-            <span class="social-stat-label">Favori Platform</span>
+            <span class="social-stat-label" data-i18n="profile.top_platform">Favori Platform</span>
             <strong id="statTopPlatform" class="social-stat-value">—</strong>
-            <span id="statTopPlatformSub" class="hint">Kaynak payı</span>
+            <span id="statTopPlatformSub" class="hint" data-i18n="profile.source_share">Kaynak payı</span>
           </article>
           <article class="glass social-stat-tile">
-            <span class="social-stat-label">Aktivite Ritmi</span>
+            <span class="social-stat-label" data-i18n="profile.activity_rhythm">Aktivite Ritmi</span>
             <strong id="statStreak" class="social-stat-value">—</strong>
-            <span id="statActiveDays" class="hint">Son 30 gün</span>
+            <span id="statActiveDays" class="hint" data-i18n="common.last_30_days">Son 30 gün</span>
           </article>
         </section>
 
-        <section class="profile-analytics-grid" aria-label="Detaylı analiz">
+        <section class="profile-analytics-grid" aria-label="Detaylı analiz" data-i18n-aria-label="profile.detailed_analytics">
           <article class="glass profile-analytics-card">
             <div class="profile-analytics-head">
               <div>
-                <h2>Son 14 gün aktivitesi</h2>
-                <p id="activitySubtitle" class="hint">Günlük indirme dağılımı</p>
+                <h2 data-i18n="profile.last_14_days_activity">Son 14 gün aktivitesi</h2>
+                <p id="activitySubtitle" class="hint" data-i18n="profile.daily_download_breakdown">Günlük indirme dağılımı</p>
               </div>
-              <span id="activityPeakPill" class="profile-owner-only-pill">Zirve: 0</span>
+              <span id="activityPeakPill" class="profile-owner-only-pill" data-i18n="profile.peak_0">Zirve: 0</span>
             </div>
-            <div id="ownerDailyChart" class="activity-chart" role="img" aria-label="Son 14 günlük indirme grafiği"></div>
+            <div id="ownerDailyChart" class="activity-chart" role="img" aria-label="Son 14 günlük indirme grafiği" data-i18n-aria-label="profile.14_day_download_chart"></div>
             <div class="activity-chart-foot">
               <span id="activityStartLabel" class="hint"></span>
-              <span id="activityEndLabel" class="hint">Bugün</span>
+              <span id="activityEndLabel" class="hint" data-i18n="common.today">Bugün</span>
             </div>
           </article>
 
           <article class="glass profile-analytics-card">
             <div class="profile-analytics-head">
               <div>
-                <h2>Platform ve medya dengesi</h2>
-                <p id="formatMixSubtitle" class="hint">Video, ses ve görsel oranları</p>
+                <h2 data-i18n="profile.platform_media_balance">Platform ve medya dengesi</h2>
+                <p id="formatMixSubtitle" class="hint" data-i18n="profile.video_audio_photo_ratios">Video, ses ve görsel oranları</p>
               </div>
               <span id="topQualityPill" class="profile-owner-only-pill" hidden></span>
             </div>
@@ -184,19 +190,19 @@
         <section class="glass profile-recent-card" aria-labelledby="ownerRecentHeading">
           <div class="profile-recent-head">
             <div class="profile-recent-title-group">
-              <h2 id="ownerRecentHeading">Son kaydedilenler</h2>
-              <span class="profile-owner-only-pill">Yalnızca sana görünür</span>
+              <h2 id="ownerRecentHeading" data-i18n="profile.recently_saved">Son kaydedilenler</h2>
+              <span class="profile-owner-only-pill" data-i18n="profile.owner_only">Yalnızca sana görünür</span>
             </div>
-            <a class="quiet" href="gecmis">Tüm geçmişi aç <span aria-hidden="true">→</span></a>
+            <a class="quiet" href="gecmis"><span data-i18n="profile.open_full_history">Tüm geçmişi aç</span> <span aria-hidden="true">→</span></a>
           </div>
           <div id="ownerRecentGrid" class="profile-recent-grid"></div>
           <div id="ownerRecentEmpty" class="profile-recent-empty" hidden>
-            <p class="hint">Henüz indirme geçmişinde kayıt bulunmuyor.</p>
-            <a class="quiet" href="./">İlk videonu indir</a>
+            <p class="hint" data-i18n="profile.no_records_in_your_download">Henüz indirme geçmişinde kayıt bulunmuyor.</p>
+            <a class="quiet" href="./" data-i18n="profile.download_your_first_video">İlk videonu indir</a>
           </div>
           <div class="profile-account-foot">
             <span id="statAccountSecurity" class="hint"></span>
-            <a class="quiet-inline-link" href="ayarlar#guvenlik">Oturum ve güvenlik ayarları →</a>
+            <a class="quiet-inline-link" href="ayarlar#guvenlik" data-i18n="profile.session_security_settings">Oturum ve güvenlik ayarları →</a>
           </div>
         </section>
       </div>
@@ -205,19 +211,31 @@
     <p id="announce" class="sr-only" role="status" aria-live="polite"></p>
   </main>
 
-  <div id="offlineNotice" class="offline-notice" role="status" hidden>İnternet bağlantısı yok. İndirme işlemleri bağlantı geri geldiğinde kullanılabilir.</div>
+  <div id="offlineNotice" class="offline-notice" role="status" hidden data-i18n="common.no_internet_connection_downloads_wil">İnternet bağlantısı yok. İndirme işlemleri bağlantı geri geldiğinde kullanılabilir.</div>
 
   <footer>
     <span class="footer-brand">Linkten</span>
-    <nav class="footer-links" aria-label="Alt bağlantılar">
-      <a href="./">Ana sayfa</a>
-      <a href="ayarlar#tercihler">Ayarlar</a>
-      <a href="gizlilik">Gizlilik</a>
-      <a href="kullanim-sartlari">Kullanım Şartları</a>
-    </nav>
+    <div class="footer-center">
+      <nav class="footer-links" aria-label="Alt bağlantılar" data-i18n-aria-label="profile.footer_links">
+        <a href="./" data-i18n="profile.home">Ana sayfa</a>
+        <a href="ayarlar#tercihler" data-i18n="common.settings">Ayarlar</a>
+        <a href="gizlilik" data-i18n="common.privacy">Gizlilik</a>
+        <a href="kullanim-sartlari" data-i18n="common.terms_of_service">Kullanım Şartları</a>
+        <a href="destek" data-i18n="common.support">Destek</a>
+      </nav>
+      <div class="footer-lang">
+        <svg class="footer-lang-icon" viewbox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
+        <select class="footer-lang-select" data-lang-select aria-label="Dil" data-i18n-aria-label="settings.lang_label">
+          <option value="auto" data-i18n="settings.lang_auto">Otomatik</option>
+          <option value="tr">Türkçe</option>
+          <option value="en">English</option>
+        </select>
+        <svg class="footer-lang-chevron" viewbox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+      </div>
+    </div>
     <div class="install-area">
-      <button id="installApp" type="button" class="quiet" hidden>Ana ekrana ekle</button>
-      <p id="installHelp" hidden></p>
+      <button id="installApp" type="button" class="quiet" hidden data-i18n="common.add_to_home_screen">Ana ekrana ekle</button>
+      <p id="installHelp" class="hint" hidden data-i18n="common.iphone_tap_share_add_to">iPhone: Safari’de Paylaş → Ana Ekrana Ekle. Android veya bilgisayar: tarayıcı menüsünden Uygulamayı yükle / Ana ekrana ekle.</p>
     </div>
   </footer>
 </body>

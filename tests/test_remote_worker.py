@@ -9,12 +9,17 @@ import threading
 import unittest
 
 os.environ.setdefault('SESSION_SECRET', 'test-secret-remote-worker-0123456789')
+if not os.environ.get('DATA_DIR'):
+    import atexit, shutil
+    _test_data_dir = tempfile.mkdtemp(prefix='linkten-test-')
+    os.environ['DATA_DIR'] = _test_data_dir
+    atexit.register(shutil.rmtree, _test_data_dir, ignore_errors=True)
 os.environ['AKIS_SKIP_WORKERS'] = '1'
 
-import accounts as accounts_mod
-import app as video_app
-from remote_client import RemoteWorkerClient
-import remote_worker
+import linkten.accounts as accounts_mod
+import linkten.app as video_app
+from linkten.remote_client import RemoteWorkerClient
+import linkten.remote_worker as remote_worker
 
 
 class _MockOciServer:
@@ -112,7 +117,10 @@ class RemoteWorkerIntegrationTests(unittest.TestCase):
         video_app.oci_downloads = self.fake_oci
         video_app.REMOTE_WORKER_FALLBACK = True
 
+        self.prev_worker_data_dir = os.environ.get('AKIS_WORKER_DATA_DIR')
+        self.prev_allow_loopback = os.environ.get('AKIS_ALLOW_LOOPBACK_WRITE_URL')
         os.environ['AKIS_WORKER_DATA_DIR'] = str(self.worker_data)
+        os.environ['AKIS_ALLOW_LOOPBACK_WRITE_URL'] = '1'
         self.rw_ctx = remote_worker.RemoteWorkerContext()
 
         # Patch inspect & download runners inside worker context with fast deterministic stubs.
@@ -186,6 +194,14 @@ class RemoteWorkerIntegrationTests(unittest.TestCase):
         video_app.oci_downloads = self.prev_oci
         video_app.remote_worker = self.prev_rw
         video_app.REMOTE_WORKER_FALLBACK = self.prev_fb
+        if self.prev_worker_data_dir is None:
+            os.environ.pop('AKIS_WORKER_DATA_DIR', None)
+        else:
+            os.environ['AKIS_WORKER_DATA_DIR'] = self.prev_worker_data_dir
+        if self.prev_allow_loopback is None:
+            os.environ.pop('AKIS_ALLOW_LOOPBACK_WRITE_URL', None)
+        else:
+            os.environ['AKIS_ALLOW_LOOPBACK_WRITE_URL'] = self.prev_allow_loopback
         self.tmp.cleanup()
 
     def test_auth_required_on_worker(self):
@@ -269,7 +285,7 @@ class RemoteWorkerIntegrationTests(unittest.TestCase):
             job.update(status='ready', title='Local Fallback OK')
 
         # Trigger fallback path by confirming process() calls local _process_inspect
-        import media_pipeline
+        import linkten.media_pipeline as media_pipeline
         self.assertTrue(video_app.REMOTE_WORKER_FALLBACK)
         # Verify RemoteWorkerClient raises RemoteWorkerUnavailable on dead port
         with self.assertRaises(video_app.RemoteWorkerUnavailable):

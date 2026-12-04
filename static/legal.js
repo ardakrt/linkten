@@ -108,3 +108,192 @@
   if (items.some((item) => item.id === initialHash)) holdClickTarget(initialHash);
   else updateActive();
 })();
+
+(() => {
+  const copyBtn = document.querySelector('[data-copy-email]');
+  if (copyBtn) {
+    let resetTimer = 0;
+    const textEl = copyBtn.querySelector('[data-copy-text]');
+    const resolveEmail = () => {
+      const u = copyBtn.getAttribute('data-copy-user');
+      const d = copyBtn.getAttribute('data-copy-domain');
+      if (u && d) return `${u}@${d}`;
+      return copyBtn.getAttribute('data-copy-email') || '';
+    };
+    const showCopied = () => {
+      const copiedLbl = copyBtn.getAttribute('data-copied-label') || 'Copied';
+      const defaultLbl = copyBtn.getAttribute('data-copy-label') || 'Copy';
+      copyBtn.classList.add('is-copied');
+      if (textEl) textEl.textContent = copiedLbl;
+      if (resetTimer) window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        copyBtn.classList.remove('is-copied');
+        if (textEl) textEl.textContent = defaultLbl;
+      }, 2200);
+    };
+    copyBtn.addEventListener('click', async () => {
+      const email = resolveEmail();
+      if (!email) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(email);
+          showCopied();
+          return;
+        }
+      } catch {}
+      const ta = document.createElement('textarea');
+      ta.value = email;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        if (document.execCommand('copy')) showCopied();
+      } catch {}
+      ta.remove();
+    });
+  }
+
+  const form = document.getElementById('supportContactForm');
+  if (!form) return;
+  const emailInput = document.getElementById('supportEmail');
+  const topicInput = document.getElementById('supportTopic');
+  const topicControl = document.getElementById('supportTopicControl');
+  const topicTrigger = document.getElementById('supportTopicTrigger');
+  const topicText = document.getElementById('supportTopicText');
+  const topicMenu = document.getElementById('supportTopicMenu');
+  if (topicControl && topicTrigger && topicMenu && topicInput) {
+    const topicOptions = Array.from(topicMenu.querySelectorAll('[role="option"][data-topic-value]'));
+    const closeTopicMenu = (restoreFocus = false) => {
+      if (!topicControl.classList.contains('is-open')) return;
+      topicControl.classList.remove('is-open');
+      topicTrigger.setAttribute('aria-expanded', 'false');
+      topicMenu.hidden = true;
+      if (restoreFocus) topicTrigger.focus();
+    };
+    const openTopicMenu = (focusIdx = -1) => {
+      topicControl.classList.add('is-open');
+      topicTrigger.setAttribute('aria-expanded', 'true');
+      topicMenu.hidden = false;
+      const target = focusIdx >= 0
+        ? topicOptions[focusIdx]
+        : (topicOptions.find((o) => o.classList.contains('is-selected')) || topicOptions[0]);
+      if (target) target.focus();
+    };
+    const selectTopicOption = (opt, restoreFocus = true) => {
+      if (!opt) return;
+      const val = opt.getAttribute('data-topic-value') || 'other';
+      const label = opt.querySelector('.filter-option-text')?.textContent || opt.textContent || '';
+      topicInput.value = val;
+      if (topicText) topicText.textContent = label.trim();
+      for (const item of topicOptions) {
+        const selected = item === opt;
+        item.classList.toggle('is-selected', selected);
+        item.setAttribute('aria-selected', selected ? 'true' : 'false');
+      }
+      closeTopicMenu(restoreFocus);
+    };
+    topicTrigger.addEventListener('click', () => {
+      if (topicControl.classList.contains('is-open')) closeTopicMenu();
+      else openTopicMenu();
+    });
+    topicTrigger.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        openTopicMenu(ev.key === 'ArrowUp' ? topicOptions.length - 1 : -1);
+      }
+    });
+    for (const [idx, opt] of topicOptions.entries()) {
+      opt.addEventListener('click', () => selectTopicOption(opt, true));
+      opt.addEventListener('keydown', (ev) => {
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          topicOptions[(idx + 1) % topicOptions.length]?.focus();
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          topicOptions[(idx - 1 + topicOptions.length) % topicOptions.length]?.focus();
+        } else if (ev.key === 'Home') {
+          ev.preventDefault();
+          topicOptions[0]?.focus();
+        } else if (ev.key === 'End') {
+          ev.preventDefault();
+          topicOptions[topicOptions.length - 1]?.focus();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          closeTopicMenu(true);
+        } else if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          selectTopicOption(opt, true);
+        }
+      });
+    }
+    document.addEventListener('click', (ev) => {
+      if (!topicControl.contains(ev.target)) closeTopicMenu(false);
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && topicControl.classList.contains('is-open')) closeTopicMenu(true);
+    });
+  }
+  const msgInput = document.getElementById('supportMessage');
+  const webInput = document.getElementById('supportWebsite');
+  const submitBtn = document.getElementById('supportSubmitBtn');
+  const statusEl = document.getElementById('supportFormStatus');
+
+  function setStatus(kind, text) {
+    if (!statusEl) return;
+    statusEl.hidden = !text;
+    statusEl.textContent = text || '';
+    statusEl.classList.toggle('is-error', kind === 'error');
+    statusEl.classList.toggle('is-ok', kind === 'ok');
+  }
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const email = (emailInput?.value || '').trim();
+    const msg = (msgInput?.value || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setStatus('error', form.dataset.errEmail || 'Invalid email');
+      emailInput?.focus();
+      return;
+    }
+    if (msg.length < 10) {
+      setStatus('error', form.dataset.errMsg || 'Message too short');
+      msgInput?.focus();
+      return;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = form.dataset.sending || 'Sending...';
+    }
+    setStatus('', '');
+
+    try {
+      const res = await fetch('api/support', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          topic: topicInput?.value || 'other',
+          message: msg,
+          website: webInput?.value || '',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setStatus('error', data.error || form.dataset.errGeneric || 'Error');
+        return;
+      }
+      setStatus('ok', data.message || form.dataset.sent || 'Sent');
+      if (msgInput) msgInput.value = '';
+    } catch {
+      setStatus('error', form.dataset.errGeneric || 'Error');
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = form.dataset.submitLabel || 'Send';
+      }
+    }
+  });
+})();

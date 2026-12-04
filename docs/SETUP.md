@@ -64,7 +64,7 @@ python - <<'PY'
 import os
 import sqlite3
 from pathlib import Path
-from accounts import Accounts
+from linkten.accounts import Accounts
 
 path = Path(os.environ['DATA_DIR']) / 'members.sqlite3'
 # Buraya panelde kayıt olduğun e-posta adresini yaz.

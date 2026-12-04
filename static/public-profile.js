@@ -9,7 +9,7 @@
   const copyBtn = document.getElementById('publicShareBtn');
   if (!copyBtn) return;
   let timer = null;
-  const originalLabel = copyBtn.dataset.label || 'Bağlantıyı paylaş';
+  const originalLabel = copyBtn.dataset.label || (window.__t ? window.__t('js.share_link', 'Bağlantıyı paylaş'):'Bağlantıyı paylaş');
   copyBtn.addEventListener('click', async () => {
     const shareUrl = location.href;
     if (typeof navigator.share === 'function') {
@@ -22,9 +22,9 @@
     }
     try {
       await navigator.clipboard.writeText(shareUrl);
-      copyBtn.textContent = 'Bağlantı kopyalandı';
+      copyBtn.textContent = (window.__t ? window.__t('js.link_copied', 'Bağlantı kopyalandı'):'Bağlantı kopyalandı');
     } catch {
-      copyBtn.textContent = 'Kopyalanamadı';
+      copyBtn.textContent = (window.__t ? window.__t('js.copy_failed', 'Kopyalanamadı'):'Kopyalanamadı');
     }
     clearTimeout(timer);
     timer = setTimeout(() => {

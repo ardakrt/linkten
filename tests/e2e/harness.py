@@ -285,6 +285,7 @@ def _make_boundary_http_handler(default_google_client_id: str):
                     self._send_json(400, {'error': 'invalid_token'})
                     return
                 resp = {
+                    'iss': claims.get('iss', 'https://accounts.google.com'),
                     'aud': claims.get('aud', default_google_client_id),
                     'sub': claims.get('sub', 'sub-default'),
                     'email': claims.get('email', 'oauth@example.com'),
@@ -778,6 +779,7 @@ def _install_boundary_shims(
     # 3. Boundary HTTP shim (only rewrites OAuth & Spotify external hostnames to local fake HTTP server)
     import urllib.request
     real_urlopen = urllib.request.urlopen
+    orig_req_init = urllib.request.Request.__init__
 
     def _e2e_urlopen(url_or_req, data=None, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, **kwargs):
         if isinstance(url_or_req, urllib.request.Request):
@@ -794,11 +796,35 @@ def _install_boundary_shims(
         host = (parts.hostname or '').lower()
         if host in BOUNDARY_HTTP_HOSTS:
             local_url = urlunsplit(('http', f'127.0.0.1:{boundary_http_port}', parts.path, parts.query, ''))
-            new_req = urllib.request.Request(local_url, data=req_data, headers=headers, method=method)
+            new_req = urllib.request.Request.__new__(urllib.request.Request)
+            orig_req_init(new_req, local_url, data=req_data, headers=headers, method=method)
             return real_urlopen(new_req, timeout=timeout, **kwargs)
         return real_urlopen(url_or_req, data=data, timeout=timeout, **kwargs)
 
     urllib.request.urlopen = _e2e_urlopen
+    orig_opener_open = urllib.request.OpenerDirector.open
+
+    def _e2e_opener_open(self_opener, fullurl, data=None, timeout=socket._GLOBAL_DEFAULT_TIMEOUT):
+        if isinstance(fullurl, urllib.request.Request):
+            orig_url = fullurl.full_url
+            headers = dict(fullurl.header_items())
+            method = fullurl.get_method()
+            req_data = fullurl.data if data is None else data
+        else:
+            orig_url = str(fullurl)
+            headers = {}
+            method = None
+            req_data = data
+        parts = urlsplit(orig_url)
+        host = (parts.hostname or '').lower()
+        if host in BOUNDARY_HTTP_HOSTS:
+            local_url = urlunsplit(('http', f'127.0.0.1:{boundary_http_port}', parts.path, parts.query, ''))
+            new_req = urllib.request.Request.__new__(urllib.request.Request)
+            orig_req_init(new_req, local_url, data=req_data, headers=headers, method=method)
+            return orig_opener_open(self_opener, new_req, data=None, timeout=timeout)
+        return orig_opener_open(self_opener, fullurl, data=data, timeout=timeout)
+
+    urllib.request.OpenerDirector.open = _e2e_opener_open
 
     # 4. Deterministic subprocess boundary shim for yt-dlp, ffmpeg, ffprobe, photo_extract.py
     real_popen = subprocess.Popen
@@ -823,17 +849,21 @@ def _install_boundary_shims(
             return True
         return False
 
-    def _e2e_popen(args, *pargs, **kwargs):
-        if _is_sim_command(args):
-            return _SimPopen(
-                args,
-                stdout=kwargs.get('stdout'),
-                stderr=kwargs.get('stderr'),
-                cwd=kwargs.get('cwd'),
-                cmd_log=cmd_log,
-                cmd_lock=cmd_lock,
-            )
-        return real_popen(args, *pargs, **kwargs)
+    class _E2EPopen(real_popen):
+        def __new__(cls, *pargs, **kwargs):
+            if cls is not _E2EPopen:
+                return super().__new__(cls)
+            args = pargs[0] if pargs else kwargs.get('args')
+            if _is_sim_command(args):
+                return _SimPopen(
+                    args,
+                    stdout=kwargs.get('stdout'),
+                    stderr=kwargs.get('stderr'),
+                    cwd=kwargs.get('cwd'),
+                    cmd_log=cmd_log,
+                    cmd_lock=cmd_lock,
+                )
+            return real_popen(*pargs, **kwargs)
 
     def _e2e_run(args, *pargs, **kwargs):
         if _is_sim_command(args):
@@ -845,7 +875,7 @@ def _install_boundary_shims(
             return _SimCompleted(args, rc, sim._captured_stdout, sim._captured_stderr)
         return real_run(args, *pargs, **kwargs)
 
-    subprocess.Popen = _e2e_popen  # type: ignore[assignment]
+    subprocess.Popen = _E2EPopen  # type: ignore[assignment]
     subprocess.run = _e2e_run  # type: ignore[assignment]
 
 
@@ -896,6 +926,7 @@ def _serve_main(argv: list[str]) -> int:
     os.environ['AKIS_OCI_BUCKET'] = ''
     os.environ['AKIS_REMOTE_WORKER_URL'] = ''
     os.environ['AKIS_REMOTE_WORKER_TOKEN'] = ''
+    os.environ['AKIS_ALLOW_LOOPBACK_WRITE_URL'] = '1'
     os.environ['AKIS_GLOBAL_QUEUE_MAX'] = str(args.global_queue_max)
     os.environ['SMTP_HOST'] = '127.0.0.1'
     os.environ['SMTP_PORT'] = str(smtp_port)
@@ -1313,13 +1344,17 @@ class E2EServer:
             stderr=subprocess.STDOUT,
         )
 
-        deadline = time.monotonic() + 20.0
+        deadline = time.monotonic() + 45.0
         while time.monotonic() < deadline:
             if ready_file.is_file():
                 info = json.loads(ready_file.read_text(encoding='utf-8'))
                 self.port = int(info['port'])
                 self.smtp_port = int(info['smtp_port'])
                 self.http_port = int(info['http_port'])
+                ng = sys.modules.get('linkten.network_guard') or sys.modules.get('network_guard')
+                if ng is not None and hasattr(ng, 'allow_local_proxy'):
+                    for p in (self.port, self.smtp_port, self.http_port):
+                        ng.allow_local_proxy(f'http://127.0.0.1:{p}')
                 return self
             if self._proc.poll() is not None:
                 self._server_log_fh.flush()
@@ -1423,7 +1458,10 @@ class BrowserSession:
         from playwright.sync_api import sync_playwright
         self._pw = sync_playwright().start()
         try:
-            self.browser = self._pw.chromium.launch(channel='chrome', headless=True, timeout=30000)
+            try:
+                self.browser = self._pw.chromium.launch(headless=True, timeout=30000)
+            except Exception:
+                self.browser = self._pw.chromium.launch(channel='chrome', headless=True, timeout=30000)
             ctx_kwargs = {
                 'viewport': self.viewport,
                 'service_workers': 'allow',

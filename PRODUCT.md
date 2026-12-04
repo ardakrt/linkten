@@ -3,7 +3,7 @@
 <!-- impeccable:product-schema 1 -->
 
 ## Platform
-web, pwa, chrome-extension, ios-shortcut
+web, pwa, chrome-extension, electron, ios-shortcut
 
 ## Stack
 Python, yt-dlp, FFmpeg ve sade monokrom cam HTML/CSS/JavaScript.

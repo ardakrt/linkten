@@ -10,6 +10,7 @@ bu adları kullanıyor.
 
 | Dosya | Hedef |
 |---|---|
+| `install.sh` | Tek seferlik kurulum (venv + bağımlılıklar + varlık derleme) |
 | `video-downloader.service` | `/etc/systemd/system/video-downloader.service` |
 | `video-downloader.conf` | nginx: IP üzerinden `/indir/` yönlendirmesi |
 | `video-domain.conf` | nginx: alan adı site yapılandırması (TLS, gzip, byte sayacı) |
@@ -18,8 +19,11 @@ bu adları kullanıyor.
 | `akis-traffic.service` + `.timer` | 30 saniyelik indirme bayt sayacı |
 | `akis-oci-downloads.service` | OCI Object Storage indirme çalışanı |
 
-Uygulama kurulumu ve ortam değişkenleri için `docs/SETUP.md`. Bu dizin yalnızca
-sunucu tarafındaki servis/nginx yapılandırmasını taşır.
+Kurulumdan sonra varlıklar mutlaka derlenmelidir (bkz. kök `README.md`):
+
+```bash
+python3 scripts/optimize_static.py
+```
 
 ## JellyPanel köprüsü (`dashboard/`)
 
@@ -47,8 +51,7 @@ ssh oracle-sunucu "sudo diff -u /etc/nginx/conf.d/video-domain.conf -" < deploy/
 
 `deploy/` altında bir dönem her dağıtım için üretilen tek kullanımlık betikler
 (`install-*.py`, `verify-*.py`, `probe-*.py`, `*.tar`, `*.patch`) birikmişti.
-Bunlar sürüm kontrolüne hiç girmemesi gereken geçici dosyalardı; çalışma
-kopyasından çıkarılıp arşivlendi:
+Bunlar tarihsel kayıt olarak repodan çıkarıldı:
 
 ```
 C:\Users\ardak\OneDrive\Belgeler\ChatGPT\linkten-deploy-arsiv\2026-12-03\

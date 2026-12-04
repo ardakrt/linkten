@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 
 let sessionToken = '';
 let currentJobId = null;
+let currentJobMediaType = null;
 let inspectedJob = null;
 let outputMode = 'video';
 let pollTimer = null;
@@ -12,6 +13,7 @@ let activeTabId = null;
 let selectedVideoIndex = 1;
 let activeEntry = null;
 let lastFailedJob = null;
+let pendingTwoFactor = null;
 const stage1AttemptedJobs = new Set();
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
 
@@ -27,52 +29,119 @@ function normalizeVideoUrl(raw) {
       const m = path.match(/^\/([A-Za-z0-9_-]{11})$/);
       return m ? { url: `https://youtu.be/${m[1]}`, platform: 'YouTube' } : null;
     }
+
     if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) {
       const v = u.searchParams.get('v') || '';
       if (path === '/watch' && /^[A-Za-z0-9_-]{11}$/.test(v)) {
         return { url: `https://www.youtube.com/watch?v=${v}`, platform: 'YouTube' };
       }
       const sm = path.match(/^\/(shorts|embed)\/([A-Za-z0-9_-]{11})$/);
-      return sm ? { url: `https://www.youtube.com/${sm[1]}/${sm[2]}`, platform: 'YouTube' } : null;
+      if (sm) {
+        return { url: `https://www.youtube.com/${sm[1]}/${sm[2]}`, platform: 'YouTube' };
+      }
+      const list = u.searchParams.get('list') || '';
+      if (path === '/playlist' && /^(?!WL$|LL$)[A-Za-z0-9_-]{10,120}$/.test(list)) {
+        return { url: `https://www.youtube.com/playlist?list=${list}`, platform: 'YouTube' };
+      }
+      return null;
     }
+
+    if (['open.spotify.com', 'play.spotify.com'].includes(host)) {
+      const sp = path.match(/^(?:\/intl-[a-z]{2}(?:-[a-z]{2})?)?\/(track|playlist|album)\/([A-Za-z0-9]{10,32})$/i);
+      return sp ? { url: `https://open.spotify.com/${sp[1].toLowerCase()}/${sp[2]}`, platform: 'Spotify' } : null;
+    }
+
     if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
       const xm = path.match(/^\/((?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/video\/\d+)?)/);
       return xm ? { url: `https://x.com/${xm[1]}`, platform: 'X' } : null;
     }
+
     if (['instagram.com', 'www.instagram.com'].includes(host)) {
       const im = path.match(/^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
       return im ? { url: `https://www.instagram.com/${im[1]}/${im[2]}/`, platform: 'Instagram' } : null;
     }
+
+    if (['fb.watch', 'www.fb.watch'].includes(host)) {
+      const fbw = path.match(/^\/([A-Za-z0-9._-]+)$/);
+      return fbw ? { url: `https://${host}/${fbw[1]}`, platform: 'Facebook' } : null;
+    }
+
+    if (['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'mbasic.facebook.com'].includes(host)) {
+      if (['/watch', '/watch/live', '/video.php', '/video/video.php'].includes(path)) {
+        const vid = u.searchParams.get('v') || u.searchParams.get('video_id') || '';
+        if (/^[A-Za-z0-9._-]+$/.test(vid)) {
+          const param = u.searchParams.get('v') ? 'v' : 'video_id';
+          return { url: `https://www.facebook.com${path}?${param}=${encodeURIComponent(vid)}`, platform: 'Facebook' };
+        }
+        return null;
+      }
+      if (path === '/video/embed') {
+        const vid = u.searchParams.get('video_id') || '';
+        return /^[A-Za-z0-9._-]+$/.test(vid)
+          ? { url: `https://www.facebook.com/video/embed?video_id=${encodeURIComponent(vid)}`, platform: 'Facebook' }
+          : null;
+      }
+      if (['/permalink.php', '/story.php'].includes(path)) {
+        const story = u.searchParams.get('story_fbid') || u.searchParams.get('v') || '';
+        if (/^[A-Za-z0-9._-]+$/.test(story)) {
+          const p = new URLSearchParams();
+          if (u.searchParams.get('story_fbid')) p.set('story_fbid', story);
+          else p.set('v', story);
+          if (u.searchParams.get('id')) p.set('id', u.searchParams.get('id'));
+          return { url: `https://www.facebook.com${path}?${p.toString()}`, platform: 'Facebook' };
+        }
+        return null;
+      }
+      const fm = path.match(/^\/((?:reel|reels)\/[A-Za-z0-9._-]+|share\/(?:[rvp]\/)?[A-Za-z0-9._-]+|[^/]+\/videos\/(?:[^/]+\/)?[A-Za-z0-9._-]+|[^/]+\/posts\/[A-Za-z0-9._-]+|groups\/[^/]+\/(?:permalink|posts)\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)?|events\/[A-Za-z0-9._-]+(?:\/posts\/[A-Za-z0-9._-]+)?)$/);
+      return fm ? { url: `https://www.facebook.com/${fm[1]}`, platform: 'Facebook' } : null;
+    }
+
     if (['tiktok.com', 'www.tiktok.com', 'm.tiktok.com'].includes(host)) {
-      const tm = path.match(/^(\/@[\w.-]+\/video\/\d+|\/t\/[A-Za-z0-9_-]+)/);
+      const tm = path.match(/^(\/@[\w.-]+\/(?:video|photo)\/\d+|\/t\/[A-Za-z0-9_-]+)$/);
       return tm ? { url: `https://www.tiktok.com${tm[1]}`, platform: 'TikTok' } : null;
     }
+
     if (['vm.tiktok.com', 'vt.tiktok.com'].includes(host)) {
       const vm = path.match(/^\/([A-Za-z0-9_-]+)$/);
       return vm ? { url: `https://${host}/${vm[1]}`, platform: 'TikTok' } : null;
     }
-    if (['facebook.com', 'www.facebook.com', 'm.facebook.com', 'mbasic.facebook.com', 'web.facebook.com'].includes(host)) {
-      if (path === '/watch' || path === '/watch/') {
-        const v = (u.searchParams.get('v') || '').trim();
-        if (/^\d+$/.test(v)) return { url: `https://www.facebook.com/watch/?v=${v}`, platform: 'Facebook' };
-      }
-      if (path === '/permalink.php') {
-        const storyId = (u.searchParams.get('story_fbid') || '').trim();
-        const fbId = (u.searchParams.get('id') || '').trim();
-        if (storyId && fbId) {
-          return {
-            url: `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(storyId)}&id=${encodeURIComponent(fbId)}`,
-            platform: 'Facebook'
-          };
-        }
-      }
-      const fm = path.match(/^\/(?:share\/(?:[rvp]\/)?[A-Za-z0-9_.-]+|reel\/\d+|reels\/\d+|[^/]+\/(?:videos|posts)\/(?:[^/]+\/)?\d+|video\.php)/);
-      return fm ? { url: `https://www.facebook.com${path}${u.search}`, platform: 'Facebook' } : null;
+
+    if (host === 'v.redd.it' && /^\/[A-Za-z0-9]+$/.test(path)) {
+      return { url: raw.trim(), platform: 'Reddit' };
     }
-    if (host === 'fb.watch' || host === 'www.fb.watch') {
-      const fwm = path.match(/^\/([A-Za-z0-9_-]+)/);
-      return fwm ? { url: `https://fb.watch/${fwm[1]}/`, platform: 'Facebook' } : null;
+    if (['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'np.reddit.com'].includes(host)
+      && /^\/(?:r\/[^/]+\/(?:comments|s)|user\/[^/]+\/comments|comments)\/[A-Za-z0-9]+(?:\/[^/]+)*$/.test(path)) {
+      return { url: raw.trim(), platform: 'Reddit' };
     }
+    if ((host === 'on.soundcloud.com' && /^\/[A-Za-z0-9_-]+$/.test(path))
+      || (['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(host)
+        && /^\/[A-Za-z0-9_.-]+\/(?:sets\/)?[A-Za-z0-9_.-]+$/.test(path))) {
+      return { url: raw.trim(), platform: 'SoundCloud' };
+    }
+    if ((host === 'clips.twitch.tv' && /^\/[A-Za-z0-9_-]+$/.test(path))
+      || (['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(host)
+        && /^\/(?:[A-Za-z0-9_]+\/clip\/[A-Za-z0-9_-]+|videos\/\d+)$/.test(path))) {
+      return { url: raw.trim(), platform: 'Twitch' };
+    }
+    if ((host === 'pin.it' && /^\/[A-Za-z0-9_-]+$/.test(path))
+      || ((host === 'pinterest.com' || /^[a-z0-9-]+\.pinterest\.com$/.test(host))
+        && /^\/pin\/[A-Za-z0-9_-]+$/.test(path))) {
+      return { url: raw.trim(), platform: 'Pinterest' };
+    }
+    if (['threads.net', 'www.threads.net', 'threads.com', 'www.threads.com'].includes(host)
+      && /^\/(?:@[^/]+\/post\/[A-Za-z0-9_-]+(?:\/media)?|t\/[A-Za-z0-9_-]+)$/.test(path)) {
+      return { url: raw.trim(), platform: 'Threads' };
+    }
+    if (['bsky.app', 'www.bsky.app'].includes(host)
+      && /^\/profile\/[^/]+\/post\/[A-Za-z0-9_-]+$/.test(path)) {
+      return { url: raw.trim(), platform: 'Bluesky' };
+    }
+    if ((host === 'player.vimeo.com' && /^\/video\/\d+$/.test(path))
+      || (['vimeo.com', 'www.vimeo.com'].includes(host)
+        && /^\/(?:\d+(?:\/[A-Za-z0-9]+)?|channels\/[^/]+\/\d+)$/.test(path))) {
+      return { url: raw.trim(), platform: 'Vimeo' };
+    }
+
     return null;
   } catch {
     return null;
@@ -108,7 +177,7 @@ async function api(path, body) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401 && path !== 'login') {
+    if (response.status === 401 && path !== 'login' && !path.startsWith('auth/2fa/')) {
       showAuth(false);
     }
     const err = new Error(data.error || 'İşlem tamamlanamadı. Tekrar dene.');
@@ -383,7 +452,7 @@ async function startInspect(urlOverride) {
   const raw = (urlOverride || $('url').value || '').trim();
   const normalized = normalizeVideoUrl(raw);
   if (!normalized) {
-    showMessage('Geçerli bir YouTube, X, Instagram, TikTok veya Facebook video bağlantısı gir.');
+    showMessage('Desteklenen bir video veya medya bağlantısı gir.');
     return;
   }
   $('url').value = normalized.url;
@@ -392,6 +461,7 @@ async function startInspect(urlOverride) {
   hideRecoveryCard();
   clearTimeout(pollTimer);
   const token = ++generation;
+  currentJobMediaType = null;
   inspectedJob = null;
   activeEntry = null;
   selectedVideoIndex = 1;
@@ -413,6 +483,7 @@ async function startInspect(urlOverride) {
     const res = await api('inspect', { url: normalized.url });
     if (token !== generation) return;
     currentJobId = res.id;
+    if (res.media_type) currentJobMediaType = res.media_type;
     $('cancelButton').disabled = false;
     pollJob(token);
   } catch (err) {
@@ -462,6 +533,7 @@ async function pollJob(token) {
   try {
     const job = await api(`jobs/${currentJobId}`);
     if (token !== generation) return;
+    if (job.media_type) currentJobMediaType = job.media_type;
     $('retryButton').hidden = !['error', 'cancelled'].includes(job.status);
     $('transferDetails').textContent = transferDetails(job);
 
@@ -583,6 +655,93 @@ async function detectActiveTab() {
   }
 }
 
+function resetAuthView() {
+  pendingTwoFactor = null;
+  if ($('authView')?.dataset) delete $('authView').dataset.step;
+  if ($('authHeading')) $('authHeading').textContent = 'Giriş yap';
+  if ($('authIntro')) $('authIntro').textContent = 'Devam etmek için Linkten hesabınla oturum aç.';
+  if ($('loginForm')) $('loginForm').hidden = false;
+  if ($('twoFactorForm')) $('twoFactorForm').hidden = true;
+  if ($('twoFactorCode')) $('twoFactorCode').value = '';
+  if ($('twoFactorResendBtn')) $('twoFactorResendBtn').hidden = true;
+}
+
+function enterTwoFactorStep(res, remember) {
+  const step = res.step === 'email' || res.step === 'both' || (res.need_email && res.step !== 'totp')
+    ? (res.step || 'email')
+    : 'totp';
+  pendingTwoFactor = {
+    challengeToken: res.challenge_token || '',
+    step,
+    maskedEmail: res.masked_email || '',
+    remember: Boolean(remember)
+  };
+  if ($('authView')?.dataset) $('authView').dataset.step = step;
+  if ($('loginForm')) $('loginForm').hidden = true;
+  if ($('twoFactorForm')) $('twoFactorForm').hidden = false;
+  const isEmailStep = step === 'email' || step === 'both';
+  if ($('authHeading')) {
+    $('authHeading').textContent = isEmailStep ? 'E-posta doğrulaması' : 'İki aşamalı doğrulama';
+  }
+  if ($('authIntro')) {
+    const fallbackPrompt = isEmailStep
+      ? `${pendingTwoFactor.maskedEmail || 'E-posta'} adresine gönderilen 6 haneli doğrulama kodunu gir.`
+      : 'Authenticator uygulamasındaki 6 haneli kodu veya kurtarma kodunu (ABCD-EFGH) gir.';
+    $('authIntro').textContent = res.message || fallbackPrompt;
+  }
+  if ($('twoFactorCode')) {
+    $('twoFactorCode').value = '';
+    $('twoFactorCode').inputMode = step === 'email' ? 'numeric' : 'text';
+    $('twoFactorCode').placeholder = step === 'email'
+      ? '6 haneli e-posta kodu'
+      : '6 haneli kod veya ABCD-EFGH';
+    $('twoFactorCode').focus?.();
+  }
+  if ($('twoFactorResendBtn')) {
+    $('twoFactorResendBtn').hidden = !isEmailStep;
+    $('twoFactorResendBtn').disabled = false;
+  }
+}
+
+function isRecoveryCodeInput(rawCode, step) {
+  if (step === 'email') return false;
+  const cleaned = String(rawCode || '').trim();
+  if (/^\d{6}$/.test(cleaned)) return false;
+  return /^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(cleaned) || /^[A-Za-z0-9]{8}$/.test(cleaned);
+}
+
+async function finalizeAuthResult(res, remember) {
+  if (res && res.requires_2fa) {
+    if (!res.challenge_token) {
+      throw new Error('Doğrulama oturumu başlatılamadı. Tekrar giriş yap.');
+    }
+    enterTwoFactorStep(res, remember);
+    return false;
+  }
+  let authenticated = Boolean(res?.authenticated);
+  const token = typeof res?.session_token === 'string' ? res.session_token.trim() : '';
+  if (!authenticated && res?.authenticated === undefined && token) {
+    const probeResp = await fetch(API_BASE + 'session', {
+      method: 'GET',
+      headers: {
+        'X-Linkten-Client': 'chrome-extension',
+        'X-Linkten-Session': token
+      },
+      credentials: 'include'
+    }).catch(() => null);
+    const probeData = probeResp && probeResp.ok ? await probeResp.json().catch(() => ({})) : {};
+    authenticated = Boolean(probeData.authenticated);
+  }
+  if (!Boolean(authenticated && token)) {
+    throw new Error(res?.error || 'Oturum doğrulanamadı. Lütfen tekrar giriş yap.');
+  }
+  sessionToken = token;
+  await sendBg({ type: 'AKIS_SET_TOKEN', token, remember });
+  resetAuthView();
+  showAuth(true);
+  return true;
+}
+
 function showAuth(authenticated) {
   $('loginSection').hidden = authenticated;
   $('panelSection').hidden = !authenticated;
@@ -590,11 +749,16 @@ function showAuth(authenticated) {
   if (authenticated) {
     detectActiveTab();
   } else {
-    $('email').focus();
+    resetAuthView();
+    $('email')?.focus?.();
   }
 }
 
 $('openWebBtn').addEventListener('click', () => {
+  chrome.tabs.create({ url: BASE_URL + '/' });
+});
+
+$('googleWebLoginBtn')?.addEventListener('click', () => {
   chrome.tabs.create({ url: BASE_URL + '/' });
 });
 
@@ -610,16 +774,62 @@ $('loginForm').addEventListener('submit', async (e) => {
       remember
     });
     $('password').value = '';
-    if (res.session_token) {
-      sessionToken = res.session_token;
-      await sendBg({ type: 'AKIS_SET_TOKEN', token: res.session_token, remember });
-    }
-    showAuth(true);
+    await finalizeAuthResult(res, remember);
   } catch (err) {
     showMessage(err.message);
   } finally {
     $('loginButton').disabled = false;
   }
+});
+
+$('twoFactorForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!pendingTwoFactor?.challengeToken) {
+    resetAuthView();
+    return;
+  }
+  const code = ($('twoFactorCode')?.value || '').trim();
+  if (!code) {
+    showMessage('Doğrulama kodunu gir.');
+    $('twoFactorCode')?.focus?.();
+    return;
+  }
+  showMessage('');
+  if ($('twoFactorVerifyBtn')) $('twoFactorVerifyBtn').disabled = true;
+  try {
+    const payload = isRecoveryCodeInput(code, pendingTwoFactor.step)
+      ? { challenge_token: pendingTwoFactor.challengeToken, code, recovery_code: code }
+      : { challenge_token: pendingTwoFactor.challengeToken, code };
+    const res = await api('auth/2fa/verify', payload);
+    await finalizeAuthResult(res, pendingTwoFactor.remember);
+  } catch (err) {
+    showMessage(err.message);
+  } finally {
+    if ($('twoFactorVerifyBtn')) $('twoFactorVerifyBtn').disabled = false;
+  }
+});
+
+$('twoFactorResendBtn')?.addEventListener('click', async () => {
+  if (!pendingTwoFactor?.challengeToken) return;
+  const btn = $('twoFactorResendBtn');
+  btn.disabled = true;
+  showMessage('');
+  try {
+    const res = await api('auth/2fa/resend', { challenge_token: pendingTwoFactor.challengeToken });
+    if (res.challenge_token) pendingTwoFactor.challengeToken = res.challenge_token;
+    if (res.masked_email) pendingTwoFactor.maskedEmail = res.masked_email;
+    showMessage(res.message || 'Doğrulama kodu yeniden gönderildi.');
+  } catch (err) {
+    showMessage(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('twoFactorBackBtn')?.addEventListener('click', () => {
+  showMessage('');
+  resetAuthView();
+  $('password')?.focus?.();
 });
 
 $('logoutButton').addEventListener('click', async () => {
@@ -666,7 +876,8 @@ $('formatControls').addEventListener('change', (e) => {
 
 $('downloadFileBtn').addEventListener('click', () => {
   if (!currentJobId) return;
-  sendBg({ type: 'AKIS_DOWNLOAD_FILE', jobId: currentJobId });
+  const kind = (currentJobMediaType === 'image' || inspectedJob?.media_type === 'image') ? 'archive' : 'file';
+  sendBg({ type: 'AKIS_DOWNLOAD_FILE', jobId: currentJobId, kind });
 });
 
 $('cancelButton').addEventListener('click', async () => {

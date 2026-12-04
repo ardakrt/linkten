@@ -111,7 +111,9 @@ class TestTier2F2PipelineAndQueueBoundaries(unittest.TestCase):
         self.assertIn(resp.status, (400, 403), f'Injected URL outside collection must be rejected, got {resp.status}: {resp.text}')
 
     def test_f2_b02_remote_worker_oci_ssrf_and_artifact_name_guards(self):
-        rw_path = WORKSPACE_ROOT / 'remote_worker.py'
+        rw_path = WORKSPACE_ROOT / 'linkten' / 'remote_worker.py'
+        if not rw_path.is_file():
+            rw_path = WORKSPACE_ROOT / 'remote_worker.py'
         self.assertTrue(rw_path.is_file())
         src = rw_path.read_text(encoding='utf-8')
         self.assertRegex(src, r'SAFE_ARTIFACT_RE|objectstorage\..*oraclecloud\.com', 'remote_worker.py must validate OCI write_url domain and safe artifact names')
@@ -211,6 +213,8 @@ class TestTier2F3SSEAndMotionBoundaries(unittest.TestCase):
             br.page.click('#inspectButton')
             br.page.wait_for_selector('#qualityOptions button', timeout=10000)
             br.page.locator('#qualityOptions button').first.click()
+            if br.page.locator('#quickDownloadButton').is_visible():
+                br.page.click('#quickDownloadButton')
             br.page.wait_for_selector('#completed:not([hidden])', timeout=15000)
             self.assertLessEqual(poll_count, 3, f'Too many polling requests ({poll_count}) when SSE should drive updates')
 
@@ -559,7 +563,9 @@ class TestTier2F9PlatformAndSSRFBoundaries(unittest.TestCase):
         self.assertEqual(r2.status, 400)
 
     def test_f9_b05_threads_media_module_exists_and_uses_ssrf_guard(self):
-        tm_path = WORKSPACE_ROOT / 'threads_media.py'
+        tm_path = WORKSPACE_ROOT / 'linkten' / 'threads_media.py'
+        if not tm_path.is_file():
+            tm_path = WORKSPACE_ROOT / 'threads_media.py'
         self.assertTrue(tm_path.is_file(), 'threads_media.py must exist for Threads SSRF-safe extraction (M6)')
         src = tm_path.read_text(encoding='utf-8')
         self.assertRegex(src, r'validate_destination|is_global', 'threads_media.py must enforce SSRF destination validation')
@@ -619,7 +625,7 @@ class TestTier2F10PwaAndDesignBoundaries(unittest.TestCase):
 
 
 class TestTier2F11ClientBoundaries(unittest.TestCase):
-    """F11 Boundaries: Extension origin/cookie/stream guards, iOS Shortcut."""
+    """F11 Boundaries: Extension origin/cookie/stream guards, Electron IPC/origin/SHA, iOS Shortcut."""
 
     def test_f11_b01_extension_cookie_name_and_origin_contract(self):
         bg = (WORKSPACE_ROOT / 'eklenti' / 'background.js').read_text(encoding='utf-8')

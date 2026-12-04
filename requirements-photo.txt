@@ -1,2 +1,2 @@
-﻿gallery_dl==1.32.16
+gallery_dl==1.32.16
 requests==2.34.2

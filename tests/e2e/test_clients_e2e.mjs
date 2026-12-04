@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import Module, { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -141,6 +143,140 @@ function loadExtensionHarness({ fetchImpl } = {}) {
   };
 }
 
+function loadElectronWithMocks() {
+  const ipcHandlers = new Map();
+  const ipcListeners = new Map();
+  const exposedApis = new Map();
+  const openedExternalUrls = [];
+  const winLoadedUrls = [];
+  const winEvents = new Map();
+  const webContentsEvents = new Map();
+  let windowOpenHandler = null;
+  let browserWindowOpts = null;
+  let readyPromise = null;
+
+  const mockElectron = {
+    app: {
+      isPackaged: false,
+      getVersion: () => '1.1.0',
+      getPath: (name) => path.join(os.tmpdir(), 'linkten-e2e-' + name),
+      requestSingleInstanceLock: () => true,
+      setAppUserModelId() {},
+      quit() {},
+      on() {},
+      whenReady: () => {
+        readyPromise = Promise.resolve();
+        return readyPromise;
+      }
+    },
+    BrowserWindow: class MockBrowserWindow {
+      constructor(opts) {
+        browserWindowOpts = opts;
+        this.webContents = {
+          setWindowOpenHandler(fn) { windowOpenHandler = fn; },
+          on(ev, fn) { webContentsEvents.set(ev, fn); },
+          insertCSS: async () => {},
+          send() {},
+          getURL: () => 'https://linkten.app/'
+        };
+      }
+      isDestroyed() { return false; }
+      isMinimized() { return false; }
+      isFocused() { return true; }
+      isVisible() { return true; }
+      restore() {}
+      show() {}
+      hide() {}
+      focus() {}
+      setProgressBar() {}
+      setTitleBarOverlay() {}
+      loadURL(u) { winLoadedUrls.push(u); }
+      loadFile(p) { winLoadedUrls.push('file://' + p); }
+      on(ev, fn) { winEvents.set(ev, fn); }
+      once(ev, fn) { winEvents.set(ev, fn); }
+    },
+    ipcMain: {
+      handle(ch, fn) { ipcHandlers.set(ch, fn); },
+      on(ch, fn) { ipcListeners.set(ch, fn); }
+    },
+    ipcRenderer: {
+      invoke: (ch, ...args) => ipcHandlers.get(ch)?.({ senderFrame: { url: 'https://linkten.app/' } }, ...args),
+      on() {},
+      send() {},
+      removeListener() {}
+    },
+    contextBridge: {
+      exposeInMainWorld(name, api) { exposedApis.set(name, api); }
+    },
+    shell: {
+      openExternal: async (u) => { openedExternalUrls.push(u); },
+      openPath: async () => '',
+      showItemInFolder() {}
+    },
+    clipboard: { readText: () => '' },
+    Tray: class { setToolTip() {} setContextMenu() {} on() {} },
+    Menu: { buildFromTemplate: (t) => t },
+    Notification: class { static isSupported() { return false; } on() {} show() {} },
+    globalShortcut: { register() {}, unregisterAll() {} },
+    nativeImage: { createFromPath: () => ({}) },
+    session: {
+      defaultSession: {
+        setPermissionCheckHandler() {},
+        setPermissionRequestHandler() {},
+        on() {}
+      }
+    }
+  };
+
+  const mockUpdater = {
+    autoUpdater: {
+      setFeedURL() {},
+      on() {},
+      checkForUpdates: async () => {},
+      quitAndInstall() {}
+    }
+  };
+
+  const origLoad = Module._load;
+  const mainPath = require.resolve(path.join(ROOT, 'electron', 'main.js'));
+  const preloadPath = require.resolve(path.join(ROOT, 'electron', 'preload.js'));
+  delete require.cache[mainPath];
+  delete require.cache[preloadPath];
+
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron') return mockElectron;
+    if (request === 'electron-updater') return mockUpdater;
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    require(mainPath);
+    // Provide minimal DOM globals for preload execution
+    globalThis.window = { addEventListener() {} };
+    globalThis.document = { documentElement: { dataset: {}, contains: () => false }, getElementById: () => null };
+    globalThis.MutationObserver = class { observe() {} };
+    require(preloadPath);
+  } finally {
+    Module._load = origLoad;
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.MutationObserver;
+  }
+
+  return {
+    ipcHandlers,
+    ipcListeners,
+    exposedApis,
+    openedExternalUrls,
+    winLoadedUrls,
+    winEvents,
+    webContentsEvents,
+    getWindowOpenHandler: () => windowOpenHandler,
+    getBrowserWindowOpts: () => browserWindowOpts,
+    waitReady: () => readyPromise
+  };
+}
+
 const CANONICAL_SAMPLES = [
   ['https://www.youtube.com/watch?v=jNQXAC9IVRw', 'YouTube'],
   ['https://youtu.be/jNQXAC9IVRw', 'YouTube'],
@@ -247,7 +383,6 @@ test('F11-ext-boundary: rejects http:// direct streams and requires confirm === 
   const resCookies = await h.sendMessage({ type: 'AKIS_RETRY_WITH_COOKIES', jobId: 'j1', platform: 'X', confirm: false });
   assert.equal(resCookies.ok, false);
 });
-
 
 // =========================================================================
 // Centralized static/platforms.js Parity Contract (F9 / M6)

@@ -10,11 +10,16 @@ from unittest.mock import patch
 import zipfile
 
 os.environ.setdefault('SESSION_SECRET', 'test-spotify-secret-key-32bytes!')
+if not os.environ.get('DATA_DIR'):
+    import atexit
+    _test_data_dir = tempfile.mkdtemp(prefix='linkten-test-')
+    os.environ['DATA_DIR'] = _test_data_dir
+    atexit.register(shutil.rmtree, _test_data_dir, ignore_errors=True)
 os.environ.setdefault('AKIS_SKIP_WORKERS', '1')
 
-import app as main_app
-import spotify_media
-from url_rules import video_key
+import linkten.app as main_app
+import linkten.spotify_media as spotify_media
+from linkten.url_rules import video_key
 
 
 SAMPLE_TRACK_ENTITY = {
@@ -242,7 +247,7 @@ class SpotifyMediaTests(unittest.TestCase):
             pack = client.get('/indir/api/queue/archive?name=Gece+Listesi')
             self.assertEqual(pack.status_code, 200)
             self.assertEqual(pack.mimetype, 'application/zip')
-            self.assertIn('Gece Listesi.zip', pack.headers.get('Content-Disposition', ''))
+            self.assertIn('Gece Listesi [linkten.app].zip', pack.headers.get('Content-Disposition', ''))
             with zipfile.ZipFile(io.BytesIO(pack.data), 'r') as zf:
                 names = sorted(zf.namelist())
                 self.assertEqual(names, ['Wegh - Murabba (2).mp3', 'Wegh - Murabba.mp3'])

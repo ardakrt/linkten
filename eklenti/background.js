@@ -33,6 +33,29 @@ async function saveTrackedJobs() {
   }
 }
 
+async function armTrackedJobsAlarm() {
+  try {
+    await chrome.alarms?.create?.('akis-tracked-jobs', { delayInMinutes: 0.5, periodInMinutes: 0.5 });
+  } catch {
+    // Ignore alarms unavailability in unit mocks
+  }
+}
+
+async function clearTrackedJobsAlarmIfIdle() {
+  if (trackedJobs.size > 0) return;
+  try {
+    await chrome.alarms?.clear?.('akis-tracked-jobs');
+  } catch {
+    // Ignore alarms unavailability in unit mocks
+  }
+}
+
+async function untrackJob(jobId) {
+  trackedJobs.delete(jobId);
+  await saveTrackedJobs();
+  await clearTrackedJobsAlarmIfIdle();
+}
+
 async function restoreTrackedJobs() {
   try {
     const res = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session)
@@ -47,6 +70,7 @@ async function restoreTrackedJobs() {
         }
       }
     }
+    await clearTrackedJobsAlarmIfIdle();
   } catch {
     // Ignore
   }
@@ -91,8 +115,8 @@ function normalizeVideoUrl(raw) {
     }
 
     if (['open.spotify.com', 'play.spotify.com'].includes(host)) {
-      const sp = path.match(/^(?:\/intl-[a-z]{2}(?:-[a-z]{2})?)?\/(track|playlist|album)\/([A-Za-z0-9]{10,32})$/);
-      return sp ? { url: `https://open.spotify.com/${sp[1]}/${sp[2]}`, platform: 'Spotify' } : null;
+      const sp = path.match(/^(?:\/intl-[a-z]{2}(?:-[a-z]{2})?)?\/(track|playlist|album)\/([A-Za-z0-9]{10,32})$/i);
+      return sp ? { url: `https://open.spotify.com/${sp[1].toLowerCase()}/${sp[2]}`, platform: 'Spotify' } : null;
     }
 
     if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
@@ -180,7 +204,7 @@ function normalizeVideoUrl(raw) {
       return { url: raw.trim(), platform: 'Twitch' };
     }
     if ((host === 'pin.it' && /^\/[A-Za-z0-9_-]+$/.test(path))
-      || (['pinterest.com', 'www.pinterest.com', 'tr.pinterest.com'].includes(host)
+      || ((host === 'pinterest.com' || /^[a-z0-9-]+\.pinterest\.com$/.test(host))
         && /^\/pin\/[A-Za-z0-9_-]+$/.test(path))) {
       return { url: raw.trim(), platform: 'Pinterest' };
     }
@@ -204,23 +228,48 @@ function normalizeVideoUrl(raw) {
   }
 }
 
+const SAFE_JOB_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
+
+function isExtensionPopupSender(sender) {
+  return Boolean(sender && sender.id === chrome.runtime.id && !sender.tab);
+}
+
+function assertValidJobId(jobId) {
+  const value = String(jobId || '').trim();
+  if (!SAFE_JOB_ID_RE.test(value)) {
+    throw new Error('Geçersiz iş kimliği.');
+  }
+  return value;
+}
+
 async function getSessionToken() {
+  try { await chrome.storage.local.remove(['sessionToken']); } catch {}
   try {
     const cookie = await chrome.cookies.get({ url: BASE_URL + '/', name: COOKIE_NAME });
     if (cookie && cookie.value) {
-      await chrome.storage.local.set({ sessionToken: cookie.value });
+      if (chrome.storage.session) {
+        try { await chrome.storage.session.set({ sessionToken: cookie.value }); } catch {}
+      }
       return cookie.value;
     }
   } catch {
-    // Fallback to local storage if cookies API is unavailable
+    // Fallback to ephemeral session storage if cookies API is unavailable
   }
-  const stored = await chrome.storage.local.get(['sessionToken']);
-  return stored.sessionToken || '';
+  try {
+    if (chrome.storage.session) {
+      const sess = await chrome.storage.session.get(['sessionToken']);
+      if (sess && sess.sessionToken) return sess.sessionToken;
+    }
+  } catch {}
+  return '';
 }
 
 async function syncBrowserCookie(token, remember = true) {
   if (!token) return;
-  await chrome.storage.local.set({ sessionToken: token });
+  try { await chrome.storage.local.remove(['sessionToken']); } catch {}
+  if (chrome.storage.session) {
+    try { await chrome.storage.session.set({ sessionToken: token }); } catch {}
+  }
   try {
     const details = {
       url: BASE_URL + '/',
@@ -242,6 +291,7 @@ async function syncBrowserCookie(token, remember = true) {
 
 async function clearSessionToken() {
   await chrome.storage.local.remove(['sessionToken']);
+  try { await chrome.storage.session?.remove?.(['sessionToken']); } catch {}
   const removals = [];
   for (const url of [BASE_URL + '/', BASE_URL + '/indir']) {
     for (const name of [COOKIE_NAME, LEGACY_COOKIE_NAME]) {
@@ -428,8 +478,7 @@ async function pollTrackedJob(jobId) {
   try {
     const job = await apiRequest(`jobs/${jobId}`);
     if (job.status === 'complete') {
-      trackedJobs.delete(jobId);
-      saveTrackedJobs();
+      await untrackJob(jobId);
       await setGlobalBadge('✓', '#1f2421');
       notifyTab(entry.tabId, { type: 'AKIS_JOB_UPDATE', jobId, status: 'complete', title: job.title });
       if (entry.autoDownload) {
@@ -458,7 +507,7 @@ async function pollTrackedJob(jobId) {
           });
           if (cap.streams && cap.streams.length > 0) {
             await downloadDirectStream(cap.streams[0].url, cap.title || job.title || 'linkten-video');
-            trackedJobs.delete(jobId);
+            await untrackJob(jobId);
             await setGlobalBadge('✓', '#1f2421');
             notifyTab(entry.tabId, {
               type: 'AKIS_JOB_UPDATE',
@@ -476,7 +525,7 @@ async function pollTrackedJob(jobId) {
           // Fall through cleanly to blocked status prompt
         }
       }
-      trackedJobs.delete(jobId);
+      await untrackJob(jobId);
       await setGlobalBadge('!', '#382024');
       const errMsg = RECOVERABLE_CODES.has(job.error_code)
         ? `${job.error || 'Platform engelledi.'} Çerezle denemek için Linkten eklentisini aç.`
@@ -505,7 +554,7 @@ async function pollTrackedJob(jobId) {
     });
     setTimeout(() => pollTrackedJob(jobId), 800);
   } catch (err) {
-    trackedJobs.delete(jobId);
+    await untrackJob(jobId);
     await setGlobalBadge('!', '#382024');
     notifyTab(entry.tabId, { type: 'AKIS_JOB_UPDATE', jobId, status: 'error', error: err.message });
     setTimeout(() => {
@@ -517,7 +566,7 @@ async function pollTrackedJob(jobId) {
 async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', tabId = null }) {
   const normalized = normalizeVideoUrl(rawUrl);
   if (!normalized) {
-    throw new Error('Bu sayfada desteklenen bir YouTube, X, TikTok, Instagram veya Facebook videosu bulunamadı.');
+    throw new Error('Bu sayfada desteklenen bir medya bağlantısı bulunamadı.');
   }
   const session = await apiRequest('session');
   if (!session.authenticated) {
@@ -538,6 +587,8 @@ async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', ta
     platform: normalized.platform,
     triedStage1: false
   });
+  await saveTrackedJobs();
+  await armTrackedJobsAlarm();
   await setGlobalBadge('…', '#262830');
   pollTrackedJob(result.id);
   return { id: result.id, platform: normalized.platform, url: normalized.url };
@@ -564,6 +615,7 @@ async function setupContextMenus() {
     const patterns = [
       'https://*.youtube.com/*',
       'https://youtu.be/*',
+      'https://open.spotify.com/*',
       'https://*.x.com/*',
       'https://*.twitter.com/*',
       'https://*.tiktok.com/*',
@@ -653,6 +705,24 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     if (!msg || typeof msg !== 'object') return;
+    if (!sender || sender.id !== chrome.runtime.id) {
+      sendResponse({ ok: false, error: 'Yetkisiz istek kaynağı.' });
+      return;
+    }
+    if (msg.type === 'AKIS_QUICK_DOWNLOAD') {
+      const data = await startQuickDownload({
+        rawUrl: msg.url,
+        mode: msg.mode || 'video',
+        quality: msg.quality || (msg.mode === 'audio' ? 320 : 'best'),
+        tabId: sender.tab ? sender.tab.id : msg.tabId || null
+      });
+      sendResponse({ ok: true, ...data });
+      return;
+    }
+    if (!isExtensionPopupSender(sender)) {
+      sendResponse({ ok: false, error: 'Bu işlem yalnızca eklenti penceresinden yapılabilir.' });
+      return;
+    }
     if (msg.type === 'AKIS_GET_TOKEN') {
       const token = await getSessionToken();
       sendResponse({ token });
@@ -669,28 +739,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
     if (msg.type === 'AKIS_TRACK_JOB') {
-      trackedJobs.set(msg.jobId, {
-        tabId: msg.tabId || (sender.tab ? sender.tab.id : null),
+      const jobId = assertValidJobId(msg.jobId);
+      trackedJobs.set(jobId, {
+        tabId: msg.tabId || null,
         autoDownload: msg.autoDownload !== false
       });
-      saveTrackedJobs();
-      try { chrome.alarms?.create?.('akis-tracked-jobs', { delayInMinutes: 0.5 }); } catch {}
-      pollTrackedJob(msg.jobId);
+      await saveTrackedJobs();
+      await armTrackedJobsAlarm();
+      pollTrackedJob(jobId);
       sendResponse({ ok: true });
       return;
     }
-    if (msg.type === 'AKIS_QUICK_DOWNLOAD') {
-      const data = await startQuickDownload({
-        rawUrl: msg.url,
-        mode: msg.mode || 'video',
-        quality: msg.quality || (msg.mode === 'audio' ? 320 : 'best'),
-        tabId: sender.tab ? sender.tab.id : msg.tabId || null
-      });
-      sendResponse({ ok: true, ...data });
-      return;
-    }
     if (msg.type === 'AKIS_DOWNLOAD_FILE') {
-      await triggerFileDownload(msg.jobId, msg.kind === 'archive' ? 'archive' : 'file');
+      const jobId = assertValidJobId(msg.jobId);
+      await triggerFileDownload(jobId, msg.kind === 'archive' ? 'archive' : 'file');
       sendResponse({ ok: true });
       return;
     }
@@ -712,19 +774,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (msg.confirm !== true) {
         throw new Error('Çerez paylaşımı için onay gerekiyor.');
       }
+      const jobId = assertValidJobId(msg.jobId);
       const ephemeralCookies = await collectNetscapeCookies(msg.platform);
-      await apiRequest(`jobs/${msg.jobId}/retry`, {
+      await apiRequest(`jobs/${jobId}/retry`, {
         ephemeral_cookies: ephemeralCookies,
         ephemeral_confirm: true
       });
       if (msg.autoDownload) {
-        trackedJobs.set(msg.jobId, {
+        trackedJobs.set(jobId, {
           tabId: msg.tabId || null,
           autoDownload: true,
           url: msg.url || '',
           platform: msg.platform || ''
         });
-        pollTrackedJob(msg.jobId);
+        await saveTrackedJobs();
+        await armTrackedJobsAlarm();
+        pollTrackedJob(jobId);
       }
       sendResponse({ ok: true });
       return;

@@ -3,7 +3,13 @@
   const KiB = 1024;
   const MiB = 1024 * 1024;
   const GiB = 1024 * 1024 * 1024;
-  const byteFormatter = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
+  function formatDecimal(value) {
+    if (window.LinktenI18n?.formatNumber) {
+      return window.LinktenI18n.formatNumber(value, { maximumFractionDigits: 1 });
+    }
+    const loc = window.LinktenI18n?.getLocale?.() || 'tr-TR';
+    return new Intl.NumberFormat(loc, { maximumFractionDigits: 1 }).format(value);
+  }
 
   async function parseJsonSafe(response) {
     let text = '';
@@ -19,12 +25,13 @@
       } catch {}
     }
     const status = response?.status;
-    if (status === 413) return { error: 'İstek boyutu çok büyük.' };
-    if (status === 429) return { error: 'Çok fazla istek gönderildi. Biraz bekleyip tekrar dene.' };
+    const lt = (k, txt, p) => (window.__t ? window.__t(k, txt, p) : txt);
+    if (status === 413) return { error: lt('js.request_size_is_too_large', 'İstek boyutu çok büyük.') };
+    if (status === 429) return { error: lt('js.too_many_requests_sent_please_wait', 'Çok fazla istek gönderildi. Biraz bekleyip tekrar dene.') };
     if (status === 502 || status === 503 || status === 504) {
-      return { error: 'Sunucu şu an yanıt veremiyor. Birkaç saniye sonra tekrar dene.' };
+      return { error: lt('js.the_server_cannot_respond_right_now', 'Sunucu şu an yanıt veremiyor. Birkaç saniye sonra tekrar dene.') };
     }
-    return { error: 'Sunucudan beklenmeyen bir yanıt alındı. Sayfayı yenileyip tekrar dene.' };
+    return { error: lt('js.received_an_unexpected_response_from_the', 'Sunucudan beklenmeyen bir yanıt alındı. Sayfayı yenileyip tekrar dene.') };
   }
 
   function formatBytes(bytes, opts = {}) {
@@ -44,7 +51,7 @@
       scaled = value / GiB;
       unit = 'GB';
     }
-    return `${opts.approx ? '≈ ' : ''}${byteFormatter.format(scaled)} ${unit}`;
+    return `${opts.approx ? '≈ ' : ''}${formatDecimal(scaled)} ${unit}`;
   }
 
   function syncAccountNav(toggle, nav) {
@@ -67,11 +74,42 @@
   function bindAccountMenu({ toggleId = 'accountMenuToggle', navId = 'accountNav' } = {}) {
     const toggle = document.getElementById(toggleId);
     const nav = document.getElementById(navId);
+    const mobile = window.matchMedia('(max-width: 620px)');
+    const home = nav?.parentElement;
+    let sheet;
+    let dismiss;
+
+    function openSheet() {
+      if (!sheet) {
+        sheet = document.createElement('dialog');
+        sheet.className = 'account-sheet';
+        sheet.setAttribute('aria-label', nav.getAttribute('aria-label') || toggle.getAttribute('aria-label'));
+        dismiss = document.createElement('button');
+        dismiss.type = 'button';
+        dismiss.className = 'quiet account-sheet-close';
+        dismiss.setAttribute('aria-label', document.documentElement.lang.startsWith('tr') ? 'Kapat' : 'Close');
+        dismiss.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+        dismiss.addEventListener('click', () => close(true));
+        sheet.addEventListener('cancel', (event) => { event.preventDefault(); close(true); });
+        sheet.addEventListener('click', (event) => { if (event.target === sheet) close(true); });
+        document.body.append(sheet);
+      }
+      nav.querySelector('.account-dropdown-head')?.append(dismiss);
+      sheet.append(nav);
+      sheet.showModal();
+      dismiss.focus();
+    }
+
     function close(restoreFocus = false) {
       if (!toggle || !nav) return;
       toggle.setAttribute('aria-expanded', 'false');
       nav.classList.remove('is-open');
       nav.hidden = true;
+      if (sheet?.open) {
+        sheet.close();
+        dismiss.remove();
+        home.append(nav);
+      }
       if (restoreFocus) toggle.focus();
     }
     function open() {
@@ -80,11 +118,14 @@
       toggle.setAttribute('aria-expanded', 'true');
       nav.hidden = false;
       nav.classList.add('is-open');
+      if (mobile.matches && typeof HTMLDialogElement !== 'undefined' &&
+          typeof HTMLDialogElement.prototype.showModal === 'function' && !sheet?.open) openSheet();
     }
     if (!toggle || !nav) return { close, open };
     nav.hidden = true;
     syncAccountNav(toggle, nav);
     window.addEventListener('hashchange', () => syncAccountNav(toggle, nav));
+    mobile.addEventListener('change', () => { if (toggle.getAttribute('aria-expanded') === 'true') close(true); });
     toggle.addEventListener('click', () => {
       if (toggle.getAttribute('aria-expanded') === 'true') close();
       else open();
@@ -117,7 +158,7 @@
       }
     });
     document.addEventListener('click', (event) => {
-      if (!event.target.closest('.account-controls')) close();
+      if (!sheet?.contains(event.target) && !event.target.closest('.account-controls')) close();
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
@@ -133,9 +174,10 @@
     const installHelp = document.getElementById(helpId);
     const offlineNotice = document.getElementById(offlineId);
     let installPrompt = null;
+    const standaloneMode = window.matchMedia('(display-mode: standalone)');
 
     function syncInstallUI() {
-      const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      const installed = standaloneMode.matches || navigator.standalone === true;
       if (installButton) installButton.hidden = installed;
       if (installed && installHelp) installHelp.hidden = true;
     }
@@ -174,6 +216,8 @@
     }
     window.addEventListener('online', syncOffline);
     window.addEventListener('offline', syncOffline);
+    standaloneMode.addEventListener('change', syncInstallUI);
+    window.addEventListener('pageshow', syncInstallUI);
     syncInstallUI();
     syncOffline();
 
@@ -203,18 +247,19 @@
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'quiet password-toggle';
-      toggle.textContent = 'Göster';
+      const lt = (k, txt, p) => (window.__t ? window.__t(k, txt, p) : txt);
+      toggle.textContent = lt('js.show', 'Göster');
       toggle.disabled = Boolean(initiallyDisabled);
       if (input.id) toggle.setAttribute('aria-controls', input.id);
       toggle.setAttribute('aria-pressed', 'false');
       const safeId = input.id && window.CSS?.escape ? window.CSS.escape(input.id) : input.id;
       const label = safeId ? document.querySelector(`label[for="${safeId}"]`) : null;
-      const labelText = label?.textContent?.trim() || 'Şifre';
-      toggle.setAttribute('aria-label', `${labelText} görünürlüğü`);
+      const labelText = label?.textContent?.trim() || lt('js.password', 'Şifre');
+      toggle.setAttribute('aria-label', lt('js.label_visibility', '{label} görünürlüğü', { label: labelText }).replace('{label}', labelText));
       toggle.addEventListener('click', () => {
         const visible = input.type === 'password';
         input.type = visible ? 'text' : 'password';
-        toggle.textContent = visible ? 'Gizle' : 'Göster';
+        toggle.textContent = visible ? lt('js.hide', 'Gizle') : lt('js.show', 'Göster');
         toggle.setAttribute('aria-pressed', String(visible));
       });
       wrapper.append(toggle);
@@ -224,11 +269,12 @@
   function resetPasswordToggles(root = document) {
     const scope = typeof root === 'string' ? document.querySelector(root) : root;
     if (!scope) return;
+    const lt = (k, txt, p) => (window.__t ? window.__t(k, txt, p) : txt);
     for (const toggle of scope.querySelectorAll('.password-toggle')) {
       const id = toggle.getAttribute('aria-controls');
       const input = (id ? document.getElementById(id) : null) || toggle.closest('.password-field')?.querySelector('input');
       if (input) input.type = 'password';
-      toggle.textContent = 'Göster';
+      toggle.textContent = lt('js.show', 'Göster');
       toggle.setAttribute('aria-pressed', 'false');
     }
   }
@@ -386,11 +432,15 @@
     img.src = avatarUrl;
   }
 
+  let lastRenderedAccount = undefined;
+
   function renderAccountMeta(account) {
+    lastRenderedAccount = account;
+    const lt = (k, txt, p) => (window.__t ? window.__t(k, txt, p) : txt);
     const name = account?.display_name ? String(account.display_name).trim() : '';
     const email = account?.email ? String(account.email).trim() : '';
     for (const el of document.querySelectorAll('[data-account-name]')) {
-      el.textContent = name || 'Hesabın';
+      el.textContent = name || lt('js.your_account', 'Hesabın');
     }
     for (const el of document.querySelectorAll('[data-account-email]')) {
       el.textContent = email;
@@ -403,7 +453,7 @@
     for (const link of document.querySelectorAll('[data-sub-nav]')) {
       link.classList.toggle('is-plus-member', isVip);
       const label = link.querySelector('[data-sub-label]');
-      if (label) label.textContent = isVip ? 'Abonelik' : 'Linkten+’a geç';
+      if (label) label.textContent = isVip ? lt('js.subscription', 'Abonelik') : lt('js.upgrade_to_linkten_plus', 'Linkten+’a geç');
       const tag = link.querySelector('[data-sub-tag]');
       if (tag) tag.hidden = isVip;
     }
@@ -418,26 +468,48 @@
           brand.append(plus);
         }
         plus.hidden = false;
-        brand.setAttribute('aria-label', 'Linkten+ ana sayfa');
+        brand.setAttribute('aria-label', lt('js.linkten_plus_home', 'Linkten+ ana sayfa'));
       } else {
         if (plus) plus.hidden = true;
-        brand.setAttribute('aria-label', 'Linkten ana sayfa');
+        brand.setAttribute('aria-label', lt('js.linkten_home', 'Linkten ana sayfa'));
       }
       brand.classList.toggle('is-plus', isVip);
     }
     const toggle = document.getElementById('accountMenuToggle');
     if (toggle) {
-      const label = name ? `${name} · Hesap menüsü` : 'Hesap menüsü';
+      const menuLbl = lt('js.account_menu', 'Hesap menüsü');
+      const label = name ? `${name} · ${menuLbl}` : menuLbl;
       toggle.setAttribute('aria-label', label);
       toggle.setAttribute('title', label);
     }
+    const adminBtn = document.getElementById('adminNavButton');
+    if (adminBtn) adminBtn.hidden = !Boolean(account?.is_admin);
   }
 
+  window.addEventListener('linkten:lang-change', (event) => {
+    if (lastRenderedAccount && lastRenderedAccount.preferences && event?.detail?.preference) {
+      lastRenderedAccount.preferences.lang = event.detail.preference;
+    }
+    if (lastRenderedAccount && event?.detail?.lang) {
+      lastRenderedAccount.lang = event.detail.lang;
+    }
+    if (lastRenderedAccount !== undefined) renderAccountMeta(lastRenderedAccount);
+  });
+
   function renderAvatars(avatarUrl, label = '') {
-    const initial = (String(label || '').trim() || 'L').slice(0, 1).toLocaleUpperCase('tr-TR');
+    const loc = window.LinktenI18n?.getLocale?.() || 'tr-TR';
+    const initial = (String(label || '').trim() || 'L').slice(0, 1).toLocaleUpperCase(loc);
     for (const slot of document.querySelectorAll('[data-avatar-slot]')) {
       renderAvatarSlot(slot, avatarUrl, initial);
     }
+  }
+
+  function formatFileExpiry(timestamp) {
+    if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= Date.now()/1000) return '';
+    const date = new Intl.DateTimeFormat(window.LinktenI18n?.getLocale?.() || 'tr-TR', {
+      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+    }).format(new Date(timestamp * 1000));
+    return window.__t?.('js.file_available_until', 'Son indirme zamanı: {date}', {date}) || `Son indirme zamanı: ${date}`;
   }
 
   function hydrateAccount(account) {
@@ -448,6 +520,7 @@
     if (!prefs || typeof prefs !== 'object') return;
     if (prefs.configured) {
       if (window.AkisTheme?.hydrate && prefs.theme) window.AkisTheme.hydrate(prefs.theme);
+      if (window.LinktenI18n?.hydrate && prefs.lang) window.LinktenI18n.hydrate(account.lang || null, prefs.lang);
       if (window.AkisPreferences?.hydrate) window.AkisPreferences.hydrate(prefs);
       return;
     }
@@ -473,13 +546,13 @@
     savePreferences({ theme })
       .then(() => {
         if (notice) {
-          notice.textContent = 'Tema tercihin hesabına kaydedildi.';
+          notice.textContent = window.LinktenI18n ? window.LinktenI18n.t('settings.theme_saved_account', 'Tema tercihin hesabına kaydedildi.') : 'Tema tercihin hesabına kaydedildi.';
           notice.dataset.state = 'saved';
         }
       })
       .catch((error) => {
         if (notice) {
-          notice.textContent = error?.message || 'Tema bu tarayıcıda uygulandı ancak hesaba kaydedilemedi.';
+          notice.textContent = error?.message || (window.LinktenI18n ? window.LinktenI18n.t('settings.theme_save_error', 'Tema bu tarayıcıda uygulandı ancak hesaba kaydedilemedi.') : 'Tema bu tarayıcıda uygulandı ancak hesaba kaydedilemedi.');
           notice.dataset.state = 'error';
         }
       });
@@ -552,6 +625,7 @@
     renderAvatars,
     renderAccountMeta,
     hydrateAccount,
+    formatFileExpiry,
     toast,
   };
 })();

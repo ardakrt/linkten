@@ -7,9 +7,13 @@
     if (!trimmed || trimmed.length > 2048) return null;
     try {
       const u = new URL(trimmed);
-      if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) {
+      if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password) {
         return null;
       }
+      if (u.port && !((u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80'))) {
+        return null;
+      }
+      const httpsUrl = u.protocol === 'http:' ? 'https://' + trimmed.slice(7) : trimmed;
       const host = u.hostname.toLowerCase();
       const path = u.pathname.replace(/\/+$/, '');
 
@@ -35,14 +39,22 @@
         return null;
       }
 
-      if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
-        const xm = path.match(/^\/((?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/video\/\d+)?)$/);
+      if (['x.com', 'www.x.com', 'mobile.x.com', 'm.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
+        const xm = path.match(/^\/((?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/(?:video|photo)\/\d+)?)$/);
         return xm ? { url: 'https://x.com/' + xm[1], platform: 'X' } : null;
       }
 
       if (['instagram.com', 'www.instagram.com'].includes(host)) {
         const im = path.match(/^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)$/);
-        return im ? { url: 'https://www.instagram.com/' + im[1] + '/' + im[2] + '/', platform: 'Instagram' } : null;
+        if (im) {
+          return { url: 'https://www.instagram.com/' + im[1] + '/' + im[2] + '/', platform: 'Instagram' };
+        }
+        const ism = path.match(/^\/share\/(?:(p|reel|reels|tv)\/)?([A-Za-z0-9_-]+)$/);
+        if (ism) {
+          const sharePath = ism[1] ? 'share/' + ism[1] + '/' + ism[2] + '/' : 'share/' + ism[2] + '/';
+          return { url: 'https://www.instagram.com/' + sharePath, platform: 'Instagram' };
+        }
+        return null;
       }
 
       if (['open.spotify.com', 'play.spotify.com'].includes(host)) {
@@ -96,53 +108,53 @@
       }
 
       if (host === 'v.redd.it') {
-        return /^\/[A-Za-z0-9]+$/.test(path) ? { url: trimmed, platform: 'Reddit' } : null;
+        return /^\/[A-Za-z0-9]+$/.test(path) ? { url: httpsUrl, platform: 'Reddit' } : null;
       }
       if (['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'np.reddit.com'].includes(host)) {
         return /^\/(?:r\/[^/]+\/(?:comments|s)|user\/[^/]+\/comments|comments)\/[A-Za-z0-9]+(?:\/[^/]+)*$/.test(path)
-          ? { url: trimmed, platform: 'Reddit' }
+          ? { url: httpsUrl, platform: 'Reddit' }
           : null;
       }
 
       if (host === 'on.soundcloud.com') {
-        return /^\/[A-Za-z0-9_-]+$/.test(path) ? { url: trimmed, platform: 'SoundCloud' } : null;
+        return /^\/[A-Za-z0-9_-]+$/.test(path) ? { url: httpsUrl, platform: 'SoundCloud' } : null;
       }
       if (['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(host)) {
-        return /^\/[A-Za-z0-9_.-]+\/(?:sets\/)?[A-Za-z0-9_.-]+$/.test(path) ? { url: trimmed, platform: 'SoundCloud' } : null;
+        return /^\/[A-Za-z0-9_.-]+\/(?:sets\/)?[A-Za-z0-9_.-]+$/.test(path) ? { url: httpsUrl, platform: 'SoundCloud' } : null;
       }
 
       if (host === 'clips.twitch.tv') {
-        return /^\/[A-Za-z0-9_-]+$/.test(path) ? { url: trimmed, platform: 'Twitch' } : null;
+        return /^\/[A-Za-z0-9_-]+$/.test(path) ? { url: httpsUrl, platform: 'Twitch' } : null;
       }
       if (['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(host)) {
         return /^\/(?:[A-Za-z0-9_]+\/clip\/[A-Za-z0-9_-]+|videos\/\d+)$/.test(path)
-          ? { url: trimmed, platform: 'Twitch' }
+          ? { url: httpsUrl, platform: 'Twitch' }
           : null;
       }
 
       if (host === 'pin.it') {
-        return /^\/[A-Za-z0-9_-]+$/.test(path) ? { url: trimmed, platform: 'Pinterest' } : null;
+        return /^\/[A-Za-z0-9_-]+$/.test(path) ? { url: httpsUrl, platform: 'Pinterest' } : null;
       }
-      if (['pinterest.com', 'www.pinterest.com', 'tr.pinterest.com'].includes(host)) {
-        return /^\/pin\/[A-Za-z0-9_-]+$/.test(path) ? { url: trimmed, platform: 'Pinterest' } : null;
+      if (/^(?:(?:www|[a-z]{2})\.)?pinterest\.(?:com|co\.uk|de|fr|es|ca|jp|it|pt|com\.au|com\.mx)$/.test(host)) {
+        return /^\/pin\/[A-Za-z0-9_-]+$/.test(path) ? { url: httpsUrl, platform: 'Pinterest' } : null;
       }
 
       if (['threads.net', 'www.threads.net', 'threads.com', 'www.threads.com'].includes(host)) {
         return /^\/(?:@[^/]+\/post\/[A-Za-z0-9_-]+(?:\/media)?|t\/[A-Za-z0-9_-]+)$/.test(path)
-          ? { url: trimmed, platform: 'Threads' }
+          ? { url: httpsUrl, platform: 'Threads' }
           : null;
       }
 
       if (['bsky.app', 'www.bsky.app'].includes(host)) {
-        return /^\/profile\/[^/]+\/post\/[A-Za-z0-9_-]+$/.test(path) ? { url: trimmed, platform: 'Bluesky' } : null;
+        return /^\/profile\/[^/]+\/post\/[A-Za-z0-9_-]+$/.test(path) ? { url: httpsUrl, platform: 'Bluesky' } : null;
       }
 
       if (host === 'player.vimeo.com') {
-        return /^\/video\/\d+$/.test(path) ? { url: trimmed, platform: 'Vimeo' } : null;
+        return /^\/video\/\d+$/.test(path) ? { url: httpsUrl, platform: 'Vimeo' } : null;
       }
       if (['vimeo.com', 'www.vimeo.com'].includes(host)) {
         return /^\/(?:\d+(?:\/[A-Za-z0-9]+)?|channels\/[^/]+\/\d+)$/.test(path)
-          ? { url: trimmed, platform: 'Vimeo' }
+          ? { url: httpsUrl, platform: 'Vimeo' }
           : null;
       }
 

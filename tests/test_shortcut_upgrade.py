@@ -20,10 +20,10 @@ os.environ.setdefault('DATA_DIR', sandbox.name)
 os.environ.setdefault('NGINX_ACCEL', '0')
 os.environ.setdefault('AKIS_SKIP_WORKERS', '1')
 
-from accounts import Accounts
-from instagram_photos import prepare_images
-from ios_media import instant_qualities, native_format, prepare_photos
-from shortcut_details import quality_options, resolve_quality
+from linkten.accounts import Accounts
+from linkten.instagram_photos import prepare_images
+from linkten.ios_media import instant_qualities, native_format, prepare_photos
+from linkten.shortcut_details import quality_options, resolve_quality
 
 app = importlib.import_module('app')
 
@@ -35,6 +35,7 @@ class ShortcutUpgradeTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.store = Accounts(self.root / 'members.sqlite3')
         self.uid = self.store.create('upgrade@example.invalid', 'test-password-123', True)
+        self.store.trust_ip(self.uid, '127.0.0.1')
         self.browser_tok = self.store.login('upgrade@example.invalid', 'test-password-123', True)
         self.sc_token = self.store.rotate_shortcut(self.uid)
         self.sc_headers = {'Authorization': 'Bearer ' + self.sc_token}
@@ -44,7 +45,7 @@ class ShortcutUpgradeTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.client = app.app.test_client()
-        self.base = 'https://linkten.app'
+        self.base = 'https://video.ardakaratas.com.tr'
 
     def test_tiktok_and_instagram_native_h264_with_missing_dynamic_range(self):
         # TikTok: bytevc1 (h265) selected by default, play_addr_h264 available at same 1080x1920, dynamic_range=None.
@@ -178,6 +179,82 @@ class ShortcutUpgradeTests(unittest.TestCase):
         self.assertEqual(self.jobs[jid]['status'], 'complete')
         self.assertEqual(self.jobs[jid]['quality'], 1280)
 
+    def test_fast_mode_picks_highest_native_quality_without_transcoding(self):
+        from linkten.ios_media import fast_native_quality
+        self.client.post('/indir/api/login', base_url=self.base,
+                         json={'email': 'upgrade@example.invalid', 'password': 'test-password-123'})
+        upd = self.client.post('/indir/api/shortcut-key', base_url=self.base,
+                               json={'action': 'mode', 'quality_mode': 'fast'})
+        self.assertEqual(upd.status_code, 200)
+        self.assertEqual(upd.json['quality_mode'], 'fast')
+
+        # 1080p VP9 + 720p progressive H.264 -> fast mode selects 1280 (720p native H.264)
+        efg = base64.urlsafe_b64encode(
+            json.dumps({'vencode_tag': 'xpv_progressive.INSTAGRAM.CLIPS.C3.720.dash_baseline_1_v1'}).encode()
+        ).decode().rstrip('=')
+        ig_info = {
+            'requested_formats': [
+                {'format_id': 'v1080', 'width': 1080, 'height': 1920, 'vcodec': 'vp09', 'acodec': 'none', 'dynamic_range': 'SDR'},
+                {'format_id': 'a', 'vcodec': 'none', 'acodec': 'mp4a.40.5', 'ext': 'm4a'},
+            ],
+            'formats': [
+                {'format_id': '1', 'ext': 'mp4', 'vcodec': None, 'acodec': None, 'url': f'https://cdn.example/v.mp4?efg={efg}'},
+                {'format_id': 'v720', 'width': 720, 'height': 1280, 'vcodec': 'vp09', 'acodec': 'none', 'dynamic_range': 'SDR'},
+                {'format_id': 'v1080', 'width': 1080, 'height': 1920, 'vcodec': 'vp09', 'acodec': 'none', 'dynamic_range': 'SDR'},
+                {'format_id': 'a', 'vcodec': 'none', 'acodec': 'mp4a.40.5', 'ext': 'm4a'},
+            ],
+        }
+        self.assertEqual(fast_native_quality(ig_info, [1920, 1280], {'1080p': 1920, '720p': 1280}), 1280)
+
+        # Native H.264 or SDR HEVC at best keeps 'best'
+        tt_hevc = {
+            'requested_formats': [
+                {'format_id': 'bytevc1_720p', 'width': 720, 'height': 1280, 'vcodec': 'h265', 'acodec': 'aac', 'dynamic_range': 'SDR'},
+            ],
+            'formats': [
+                {'format_id': 'bytevc1_720p', 'width': 720, 'height': 1280, 'vcodec': 'h265', 'acodec': 'aac', 'dynamic_range': 'SDR'},
+            ],
+        }
+        self.assertEqual(fast_native_quality(tt_hevc, [1280], {'720p': 1280}), 'best')
+
+        # 4K VP9 YouTube with 1080p H.264 -> fast mode selects 1080
+        yt_4k = {
+            'requested_formats': [
+                {'format_id': '313', 'width': 3840, 'height': 2160, 'fps': 30, 'vcodec': 'vp9', 'acodec': 'none', 'dynamic_range': 'SDR'},
+                {'format_id': '251', 'vcodec': 'none', 'acodec': 'opus', 'ext': 'webm'},
+            ],
+            'formats': [
+                {'format_id': '140', 'vcodec': 'none', 'acodec': 'mp4a.40.2', 'ext': 'm4a'},
+                {'format_id': '137', 'width': 1920, 'height': 1080, 'fps': 30, 'vcodec': 'avc1.640028', 'acodec': 'none', 'ext': 'mp4', 'dynamic_range': 'SDR'},
+                {'format_id': '313', 'width': 3840, 'height': 2160, 'fps': 30, 'vcodec': 'vp9', 'acodec': 'none', 'ext': 'webm', 'dynamic_range': 'SDR'},
+            ],
+        }
+        self.assertEqual(fast_native_quality(yt_4k, [2160, 1080], {'2160p': 2160, '1080p': 1080}), 1080)
+
+        # End-to-end inspect with quality_mode='fast'
+        url = 'https://www.instagram.com/reel/De4T-y6NYFH/'
+        jid = 'f' * 32
+        self.jobs[jid] = dict(
+            id=jid, owner='member:' + self.uid, url=url, platform='Instagram',
+            status='queued', auto_prepare=False, requested_quality=None,
+            ios_compatible=True, select_quality=True, _shortcut_auto_mode='fast',
+            timings={}, _started=time.monotonic(),
+        )
+        fake_meta = json.dumps({
+            'title': 'Reel', 'duration': 10,
+            'requested_formats': ig_info['requested_formats'],
+            'formats': ig_info['formats'],
+        })
+        def fake_run(args, d, *_):
+            if '--dump-single-json' in args:
+                return fake_meta
+            (d / 'video.mp4').write_bytes(b'mp4data')
+            return ''
+        with patch.object(app, 'run_process', side_effect=fake_run),              patch.object(app, 'prepare_photos', side_effect=lambda f, t, r, platform=None, probed_out=None: (probed_out.update(duration=10.0) if isinstance(probed_out, dict) else None) or False),              patch.object(app.subprocess, 'run', side_effect=AssertionError('Redundant ffprobe skipped')):
+            app.process(jid, 'inspect')
+        self.assertEqual(self.jobs[jid]['status'], 'complete')
+        self.assertEqual(self.jobs[jid]['quality'], 1280)
+
     def test_multi_video_and_mixed_instagram_carousel_in_shortcut(self):
         jid = '3' * 32
         url = 'https://www.instagram.com/p/MixedPost123/'
@@ -252,7 +329,7 @@ class ShortcutUpgradeTests(unittest.TestCase):
             target.write_bytes(b'jpeg-bytes')
 
         with tempfile.TemporaryDirectory() as tmp:
-            with patch('instagram_photos.subprocess.run') as probe:
+            with patch('linkten.instagram_photos.subprocess.run') as probe:
                 probe.return_value.stdout = json.dumps({'streams': [{'codec_name': 'mjpeg', 'width': 800, 'height': 800}]})
                 items = prepare_images(entries, Path(tmp), ['yt-dlp', '--', 'https://www.instagram.com/p/x/'], '/tools', concurrent_run)
         self.assertEqual(len(items), 4)
@@ -273,10 +350,7 @@ class ShortcutUpgradeTests(unittest.TestCase):
             poll = self.client.get(f'/indir/api/shortcut/jobs/{jid}', base_url=self.base, headers=self.sc_headers)
             elapsed = time.monotonic() - t0
 
-        # İki yerel HTTP turu; amaç inspect'ın bitmesini beklemediğini göstermek.
-        # 50 ms eşiği yüklü CI runner'larında oynaktı (Windows'ta 50.3 ms ölçüldü);
-        # gerçek bir bloklama saniyeler sürer, bu yüzden toleransı geniş tutuyoruz.
-        self.assertLess(elapsed, 1.0)
+        self.assertLess(elapsed, 0.05)
         self.assertEqual(poll.json['status'], 'ready')
         self.assertEqual(poll.json['menu_choices'], ['En yüksek kalite', 'En yüksek kalite - filigranlı', '1080p', '720p', '540p'])
         self.assertTrue(all('MB' not in c and 'boyut' not in c for c in poll.json['menu_choices']))
@@ -402,7 +476,7 @@ class ShortcutUpgradeTests(unittest.TestCase):
             [str(ff), '-v', 'error', '-i', str(clip), '-vf', 'crop=200:100:520:1180',
              '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
         )
-        # With watermark=True, burns Akış badge cleanly in 1 pass
+        # With watermark=True, burns Linkten badge cleanly in 1 pass
         self.assertTrue(prepare_photos(
             clip, ff_dir, lambda cmd: subprocess.run(cmd, check=True, capture_output=True), watermark=True,
         ))

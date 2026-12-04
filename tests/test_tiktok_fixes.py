@@ -1,8 +1,8 @@
 import unittest
 from pathlib import Path
 
-from download_errors import classify_download_error
-from media import estimate_sizes, output_options, summarize_video_formats, tiktok_video_format
+from linkten.download_errors import classify_download_error
+from linkten.media import estimate_sizes, output_options, summarize_video_formats, tiktok_video_format
 
 
 class TikTokFixesTests(unittest.TestCase):

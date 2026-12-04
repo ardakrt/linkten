@@ -1,65 +1,71 @@
-<p align="center"><strong>Türkçe</strong> · <a href="README.en.md" lang="en">English</a></p>
-
-<p align="center">
-  <a href="docs/images/linkten-desktop.jpg"><img src="docs/images/linkten-cover.jpg" alt="Linkten’in masaüstü ana ekranı ve Dynamic Island’lı iPhone’da açık desteklenen platformlar listesi" width="100%"></a>
-</p>
-
 # Linkten
 
-Bağlantıları **video, ses, fotoğraf veya çalma listesi** olarak hazırlayan ve kendi sunucunda çalıştırabileceğin bir medya indirme uygulaması. İçeriği bağlantıyla açabilir veya şarkıyı adıyla arayabilirsin.
+Flask ve `yt-dlp` tabanlı, çok dilli kişisel video, ses ve fotoğraf indirme uygulaması. 14 desteklenen platformdan bağlantıları tek bir web arayüzü, PWA, iOS Kestirmeler ve Chromium tarayıcı eklentisi üzerinden hazırlayıp indirir.
 
-[Linkten’i aç](https://linkten.app/) · [Kendi sunucunda kur](docs/SETUP.md)
+## Özellikler
 
-## Bağlantıdan dosyaya
+- **14 Platform Desteği**: YouTube, YouTube Music, Spotify, X (Twitter), Instagram, TikTok, Facebook, Reddit, SoundCloud, Twitch, Pinterest, Threads, Bluesky ve Vimeo.
+- **Video, Ses ve Fotoğraf Seçenekleri**: Çözünürlük bazlı MP4 video, MP3 / M4A / Opus / FLAC ses formatları, fotoğraf albümleri (JPG / ZIP), altyazı (SRT / VTT) ve SponsorBlock desteği.
+- **Toplu İşlem Kuyruğu ve Canlı Takip**: Birden fazla bağlantıyı sıraya ekleme, SSE ile canlı ilerleme takibi, toplu ZIP arşivi ve işlem iptali.
+- **İndirme Geçmişi ve Profil**: Hesaba özel geçmiş listesi, platform/tarih/tür filtreleme, tek tıkla yeniden hazırlama ve isteğe bağlı herkese açık profil sayfası.
+- **Çok Dilli Arayüz**: Türkçe, İngilizce, Almanca, İspanyolca, Fransızca ve Portekizce (`static/locales/`).
+- **Mobil, PWA ve iOS Kestirmeler**: Çevrimdışı destekli PWA kabuğu (`static/sw.js`, `static/manifest.webmanifest`) ve iOS Kestirmeler (`static/ios/LINKTEN-v16.shortcut`).
+- **Tarayıcı Eklentisi**: `eklenti/` dizinindeki Chromium (Chrome, Brave, Edge) eklentisi (`static/linkten-chrome-extension.zip`) ile aktif sekmeden veya sayfa içi hızlı butonla tek tıkla indirme.
 
-1. **Bağlantıyı yapıştır** ve **Seçenekleri gör** düğmesine bas. Şarkı aramak için **Şarkı bul** sekmesini kullan.
-2. **Biçimi ve kaliteyi seç.** Kaynağa göre MP4, ses, fotoğraf galerisi veya liste seçenekleri açılır. Uygun içeriklerde kırpma ve altyazı da seçilebilir.
-3. **Dosyayı indir.** Hazırlama durumunu kuyruktan izle. Önceki kayıtlarını geçmişten bulabilir veya yeniden hazırlayabilirsin.
+## Gereksinimler
 
-YouTube, YouTube Music, Spotify, X, TikTok ve Instagram desteklenen kaynaklardan bazılarıdır. Tam listeyi ve güncel seçenekleri uygulamada görebilirsin. Bulunabilen biçim ve kaliteler kaynağa, içeriğe ve sunucunun platforma erişimine bağlıdır.
+- Python 3.11+
+- FFmpeg (`ffmpeg` ve `ffprobe`)
+- `yt-dlp`
+- Node.js 18+ (isteğe bağlı — istemci/eklenti testleri için)
 
-## Telefonda kullanım
+## Kurulum
 
-<p>
-  <a href="docs/images/linkten-mobile.jpg"><img src="docs/images/linkten-mobile.jpg" alt="Linkten mobil ana ekranı ve iki sütunlu platform listesi" width="260"></a>
-  <a href="docs/images/linkten-settings.jpg"><img src="docs/images/linkten-settings.jpg" alt="Mobil ayarlar ekranında bölüm seçici ve favori indirme kalitesi" width="260"></a>
-</p>
-
-Telefonda bağlantı formu, şarkı arama, kuyruk, profil, ayarlar ve geçmiş dokunmaya uygun bir yerleşim kullanır. Favori biçim ve kalite, tema ve hesap tercihlerini ayarlardan yönetebilirsin.
-
-<sub>Ana ekran görüntüleri canlı siteden, ayarlar görüntüsü örnek hesapla alındı.</sub>
-
-## İstemciler
-
-- **Web ve PWA.** Tarayıcıdan kullan veya Linkten’i ana ekranına ekle. [Web uygulaması](https://linkten.app/)
-- **Tarayıcı eklentisi.** Açık sekmedeki bağlantıyı Linkten’e gönder. [Chromium eklentisi](eklenti/)
-- **iPhone kestirmesi.** iOS paylaşım menüsünden bağlantıyı gönder ve indirme seçeneklerini aç. [Kurulum](ios-shortcut/KURULUM.md)
-
-## Kendi sunucunda çalıştır
-
-Linkten’in web uygulaması **Flask ve SQLite** kullanır. Medya bilgisi ve dosya hazırlama **yt-dlp ve FFmpeg** ile sunucuda çalışır. Kurulum için Python 3.11+, FFmpeg ve Deno gerekir.
-
-GitHub erişimin varsa kaynak kodunu klonla ve bağımlılıkları kur.
+Bağımlılıkları sanal ortam içine yükleyin:
 
 ```bash
-gh repo clone ardakrt/linkten
-cd linkten
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt -r requirements-extractor.txt
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 ```
-
-Ardından ortam değişkenlerini ayarla ve paneli yerelde başlat. Rehberde HTTPS, ilk hesap, fotoğraf çıkarma ve üretim dağıtımı da yer alır. [Kurulum rehberi](docs/SETUP.md)
 
 ## Geliştirme
 
-- [Web arayüzü ve PWA](static/)
-- [Python ve tarayıcı testleri](tests/)
-- [Dağıtım ve servis tanımları](deploy/)
-- [Operasyon rehberi](ops/README.md)
+Uygulama mantığı `linkten/` paketinde yer alır; yerel geliştirme sunucusunu başlatmak için:
 
 ```bash
-python -m unittest discover -s tests -v
+python app.py
 ```
 
-Linkten’i kendi içeriklerin veya indirme iznin olan içerikler için kullan.
+Varsayılan olarak uygulama `http://127.0.0.1:8188/indir/` adresinde çalışır.
+
+Statik varlıkların `?v=<hash>` sürümlerini, `.client.json` dil paketlerini ve ön-sıkıştırılmış `.gz` dosyalarını senkronize etmek için:
+
+```bash
+python scripts/optimize_static.py
+```
+
+## Testler
+
+Çalışma dizinindeki `data/` klasörünü kirletmeden izole birim ve iş akışı testlerini çalıştırmak için:
+
+```bash
+# Linux / macOS
+PYTHONDONTWRITEBYTECODE=1 DATA_DIR=$(mktemp -d) python -B -m unittest discover -s tests -v
+
+# Windows (PowerShell)
+$env:PYTHONDONTWRITEBYTECODE = "1"
+$env:DATA_DIR = Join-Path $env:TEMP ("linkten-test-" + [guid]::NewGuid().ToString("N"))
+python -B -m unittest discover -s tests -v
+```
+
+İstemci ve Chrome eklentisi Node testleri:
+
+```bash
+node tests/test_queue_layout.cjs
+node tests/test_m1_clients.cjs
+```
+
+## Yerel Veri
+
+Çalışma zamanı verileri (SQLite veritabanları, geçici medya dosyaları, yerel `.env` yapılandırmaları ve oturum çerezleri) Git sürüm kontrolüne dahil edilmez.

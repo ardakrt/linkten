@@ -49,14 +49,32 @@ if [ ! -d "$STAGE/var" ] && [ ! -d "$STAGE/etc" ]; then
   echo "Beklenen yedek dizinleri bulunamadı: $STAGE" >&2
   exit 1
 fi
-echo "Servis durduruluyor ve WAL/SHM artıkları temizleniyor..."
-systemctl stop video-downloader || true
+echo "İlgili servisler ve zamanlayıcılar durduruluyor, WAL/SHM artıkları temizleniyor..."
+systemctl stop video-downloader akis-oci-downloads.service akis-traffic.timer akis-traffic.service akis-healthcheck.timer akis-worker-sync.timer akis-worker-sync.path akis-worker-tunnel.service akis-telegram.service linkten-download-probe.timer 2>/dev/null || true
 echo "Dosyalar $STAGE içinden / üzerine kopyalanıyor..."
 cp -a "$STAGE/." /
-rm -f /manifest.json /var/lib/video-downloader/*.sqlite3-wal /var/lib/video-downloader/*.sqlite3-shm
+rm -rf /manifest.json /aws-worker /var/lib/video-downloader/*.sqlite3-wal /var/lib/video-downloader/*.sqlite3-shm
+if id videodl >/dev/null 2>&1; then
+  chown -R videodl:videodl /var/lib/video-downloader 2>/dev/null || true
+  chmod 700 /var/lib/video-downloader 2>/dev/null || true
+  if command -v setfacl >/dev/null 2>&1 && id nginx >/dev/null 2>&1; then
+    setfacl -m u:nginx:--x /var/lib/video-downloader
+  fi
+fi
+chmod 600 /etc/video-downloader.env /etc/video-downloader-members.key /etc/akis-oci-downloads.env 2>/dev/null || true
 if command -v sqlite3 >/dev/null 2>&1; then
   for db in /var/lib/video-downloader/*.sqlite3; do
-    [ -f "$db" ] && sqlite3 "$db" "PRAGMA integrity_check;" >/dev/null
+    if [ -f "$db" ]; then
+      chk=$(sqlite3 "$db" "PRAGMA integrity_check;" | head -n 1)
+      if [ "$chk" != "ok" ]; then
+        echo "SQLite bütünlük hatası ($db): $chk" >&2
+        exit 1
+      fi
+    fi
   done
 fi
-echo "Geri yükleme tamam. Sahiplik/izinleri kontrol ettikten sonra video-downloader servisini başlatın."
+systemctl daemon-reload || true
+if command -v nginx >/dev/null 2>&1; then
+  nginx -t
+fi
+echo "Geri yükleme tamam. Sahiplik/izinleri kontrol ettikten sonra video-downloader ve timer servislerini başlatın."

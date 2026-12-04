@@ -8,7 +8,7 @@
 
 A self-hostable media downloader for **video, audio, photos, and playlists**. Open a link to see its download options, or search for a song by name.
 
-[Open Linkten](https://linkten.app/) · [Self-hosting guide](docs/SETUP.md)
+[Open Linkten](https://linkten.app/) · [Self-hosting guide](docs/SETUP.md) · [Desktop releases](https://github.com/ardakrt/linkten/releases)
 
 ## From link to file
 
@@ -34,6 +34,7 @@ The link form, music search, queue, profile, settings, and history adapt to touc
 - **Web and PWA.** Use Linkten in your browser or add it to your home screen. [Web app](https://linkten.app/)
 - **Browser extension.** Send the current tab’s link to Linkten. [Chromium extension](eklenti/)
 - **iPhone shortcut.** Open download options from the iOS share sheet. [Setup guide](ios-shortcut/KURULUM.md)
+- **Desktop.** Send links from the system tray or clipboard and save files locally with the Electron client. [Desktop client](electron/README.md)
 
 ## Self-hosting
 

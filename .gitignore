@@ -1,18 +1,31 @@
-.env
-__pycache__/
 .venv/
+runtime-security/
+yt-runtime/
+photo-runtime/
+bin/
 data/
-*.log
-.impeccable/
-.private/
+.backups/
 artifacts/
-ios-shortcut/publish-template.py
-ios-shortcut/workflow.plist
-ios-shortcut/import-test/
-node_modules/
+__pycache__/
+*.py[cod]
+*.sqlite3*
+.env
+*.log
+*.tar.gz
+
+# Üretilen sıkıştırılmış varlıklar (scripts/optimize_static.py).
+# Kaynak dosyalardan deterministik olarak üretilir; deploy öncesi yeniden çalıştırılır.
+*.gz
 
 # deploy/ altında biriken tek seferlik dağıtım paketleri (bkz. deploy/README.md).
 deploy/*.tar
 deploy/*.patch
 
-
+# Yerel operatör / özel çalışma dosyaları
+.private/
+.impeccable/
+node_modules/
+ios-shortcut/publish-template.py
+ios-shortcut/workflow.plist
+ios-shortcut/import-test/
+electron/

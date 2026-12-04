@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Encrypted, deduplicated Akış backup to Google Drive using restic."""
+"""Encrypted, deduplicated Linkten backup to Google Drive using restic."""
 import datetime as dt
 import fcntl
 import json
@@ -125,10 +125,14 @@ def stage():
 
     integrity = {}
     copy_file(Path('/etc/video-downloader.env'), STAGE / 'etc/video-downloader.env')
+    if Path('/etc/akis-oci-downloads.env').exists():
+        copy_file(Path('/etc/akis-oci-downloads.env'), STAGE / 'etc/akis-oci-downloads.env')
     if Path('/etc/video-downloader-members.key').exists():
         copy_file(Path('/etc/video-downloader-members.key'), STAGE / 'etc/video-downloader-members.key')
+    if Path('/etc/linkten/download-probe.json').exists():
+        copy_file(Path('/etc/linkten/download-probe.json'), STAGE / 'etc/linkten/download-probe.json')
 
-    for name in ('members.sqlite3', 'jobs.sqlite3'):
+    for name in ('members.sqlite3', 'jobs.sqlite3', 'spotify_cache.sqlite3'):
         source = DATA / name
         if source.exists():
             integrity[name] = copy_sqlite(source, STAGE / 'var/lib/video-downloader' / name)
@@ -140,36 +144,43 @@ def stage():
         copy_tree(avatars, STAGE / 'var/lib/video-downloader/avatars')
 
     ignore = shutil.ignore_patterns(
-        '.venv', 'bin', 'yt-runtime', 'photo-runtime', 'data', '__pycache__', '*.pyc',
-        '.git', 'node_modules', '.pytest_cache', 'artifacts', '.env', 'tests',
+        '.venv', 'runtime-security', 'bin', 'yt-runtime', 'photo-runtime', 'data',
+        '__pycache__', '*.pyc', '.git', 'node_modules', '.pytest_cache',
+        'artifacts', '.backups', '.env', 'tests',
     )
     copy_tree(APP, STAGE / 'opt/video-downloader', ignore=ignore)
     if Path('/opt/akis-ops').exists():
-        copy_tree(Path('/opt/akis-ops'), STAGE / 'opt/akis-ops')
-    for wrapper in ('akis-members', 'akis-restore'):
+        copy_tree(Path('/opt/akis-ops'), STAGE / 'opt/akis-ops', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    for wrapper in ('akis-members', 'akis-restore', 'akis-worker-tunnel'):
         source = Path('/usr/local/bin') / wrapper
         if source.exists():
             copy_file(source, STAGE / 'usr/local/bin' / wrapper)
+    if Path('/etc/akis-egress.nft').exists():
+        copy_file(Path('/etc/akis-egress.nft'), STAGE / 'etc/akis-egress.nft')
 
     units = Path('/etc/systemd/system')
     unit_dir = STAGE / 'etc/systemd/system'
-    for pattern in ('video-downloader.service', 'akis-*.service', 'akis-*.timer'):
+    for pattern in ('video-downloader.service', 'akis-*.service', 'akis-*.timer', 'akis-*.path', 'linkten-*.service', 'linkten-*.timer'):
         for item in units.glob(pattern):
             if item.is_file() and not item.is_symlink():
                 copy_file(item, unit_dir / item.name)
-    dropins = units / 'video-downloader.service.d'
-    if dropins.exists():
-        for item in dropins.glob('*.conf'):
-            if item.is_file() and not item.is_symlink():
-                copy_file(item, unit_dir / 'video-downloader.service.d' / item.name)
+    for dropin_name in ('video-downloader.service.d', 'akis-oci-downloads.service.d', 'akis-traffic.timer.d'):
+        dropins = units / dropin_name
+        if dropins.exists():
+            for item in dropins.glob('*.conf'):
+                if item.is_file() and not item.is_symlink():
+                    copy_file(item, unit_dir / dropin_name / item.name)
 
     nginx = Path('/etc/nginx')
     if (nginx / 'nginx.conf').exists():
         copy_file(nginx / 'nginx.conf', STAGE / 'etc/nginx/nginx.conf')
-    for name in ('video-domain.conf', 'video-downloader.conf', 'cloudflare-ips.conf'):
+    for name in ('00-linkten-limits.conf', '00-security-tokens.conf', 'video-domain.conf', 'video-downloader.conf', 'cloudflare-ips.conf'):
         source = nginx / 'conf.d' / name
         if source.exists():
             copy_file(source, STAGE / 'etc/nginx/conf.d' / name)
+    snippet = nginx / 'snippets' / 'linkten-api-locations.conf'
+    if snippet.exists():
+        copy_file(snippet, STAGE / 'etc/nginx/snippets/linkten-api-locations.conf')
 
     if Path('/etc/letsencrypt').exists():
         copy_tree(Path('/etc/letsencrypt'), STAGE / 'etc/letsencrypt')
@@ -178,10 +189,63 @@ def stage():
     if rclone_config.exists():
         copy_file(rclone_config, STAGE / 'root/.config/rclone/rclone.conf')
 
-    for pattern in ('akis*', 'video-downloader*'):
+    for pattern in ('akis*', 'video-downloader*', 'linkten*'):
         for item in Path('/etc/logrotate.d').glob(pattern):
             if item.is_file():
                 copy_file(item, STAGE / 'etc/logrotate.d' / item.name)
+
+    aws_backup = {'ok': False}
+    aws_key = Path('/home/opc/.ssh/akis-aws-worker-ed25519')
+    aws_kh = Path('/home/opc/.ssh/known_hosts_akis_aws_worker')
+    if aws_key.is_file() and aws_kh.is_file():
+        aws_stage = STAGE / 'aws-worker'
+        aws_stage.mkdir(mode=0o700, exist_ok=True)
+        remote_py = (
+            'import io,json,os,sqlite3,sys,tarfile; buf=io.BytesIO(); '
+            'tf=tarfile.open(fileobj=buf, mode="w:gz"); '
+            'candidates=('
+            '"/etc/akis-worker.env","/etc/akis-egress.nft",'
+            '"/etc/systemd/system/akis-worker.service",'
+            '"/etc/systemd/system/akis-worker.service.d/hardening.conf",'
+            '"/opt/akis-worker/data/youtube-cookies.txt"); '
+            'archived=[]; skipped=[]; '
+            '[((tf.add(p, arcname=os.path.basename(p)), archived.append(p)) '
+            'if os.access(p, os.R_OK) else skipped.append(p)) '
+            'for p in candidates if os.path.isfile(p)]; '
+            'db_p="/opt/akis-worker/data/spotify_cache.sqlite3"; '
+            'tmp="/tmp/akis-spotify-backup.sqlite3"; '
+            'os.path.isfile(db_p) and os.access(db_p, os.R_OK) and '
+            '(lambda s,d:(s.backup(d),d.close(),s.close(),tf.add(tmp, arcname="spotify_cache.sqlite3"),archived.append(db_p),os.unlink(tmp)))'
+            '(sqlite3.connect(f"file:{db_p}?mode=ro",uri=True), sqlite3.connect(tmp)); '
+            'meta=json.dumps({"archived":archived,"skipped_unreadable":skipped},indent=2).encode("utf-8"); '
+            'ti=tarfile.TarInfo("aws-backup-manifest.json"); ti.size=len(meta); tf.addfile(ti, io.BytesIO(meta)); '
+            'tf.close(); sys.stdout.buffer.write(buf.getvalue())'
+        )
+        try:
+            proc = subprocess.run(
+                [
+                    'ssh', '-i', str(aws_key),
+                    '-o', f'UserKnownHostsFile={aws_kh}',
+                    '-o', 'StrictHostKeyChecking=yes',
+                    '-o', 'IdentitiesOnly=yes',
+                    '-o', 'BatchMode=yes',
+                    '-o', 'ConnectTimeout=10',
+                    'akis-agent@198.51.100.40',
+                    'python3', '-',
+                ],
+                input=remote_py.encode('utf-8'),
+                capture_output=True,
+                timeout=30,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                tar_path = aws_stage / 'aws-worker-state.tar.gz'
+                tar_path.write_bytes(proc.stdout)
+                tar_path.chmod(0o600)
+                aws_backup = {'ok': True, 'bytes': len(proc.stdout)}
+            else:
+                aws_backup = {'ok': False, 'error': (proc.stderr or b'').decode('utf-8', 'replace')[:200]}
+        except Exception as exc:
+            aws_backup = {'ok': False, 'error': type(exc).__name__}
 
     service_active = subprocess.run(
         ['systemctl', 'is-active', 'video-downloader'], capture_output=True, text=True
@@ -189,10 +253,11 @@ def stage():
     manifest = {
         'created_utc': utc_now(),
         'host': HOST,
-        'scope': 'Akış kodu, üyelik ve iş veritabanları, ortam ayarları, üyelik anahtarı, YouTube çerezleri, '
+        'scope': 'Linkten kodu, üyelik ve iş veritabanları, ortam ayarları, üyelik anahtarı, YouTube çerezleri, '
                  'nginx/systemd yapılandırmaları, TLS sertifikaları, yedek/izleme betikleri ve rclone yapılandırması.',
         'excluded': ['indirme dosyaları', 'loglar', 'venv', 'yt-dlp/ffmpeg çalışma zamanları', 'rclone önbelleği'],
         'service_active': service_active,
+        'aws_backup': aws_backup,
         'sqlite_integrity': integrity,
         'repository': REPOSITORY,
         'retention': {'daily': 14, 'weekly': 8, 'monthly': 6},
@@ -220,8 +285,12 @@ def main():
         probe = subprocess.run(CMD + ['cat', 'config'], env=ENV, capture_output=True, timeout=120)
         if probe.returncode:
             run('init', timeout=180)
+        staged_paths = [
+            rel for rel in ('var', 'etc', 'opt', 'usr/local/bin', 'root/.config/rclone', 'aws-worker', 'manifest.json')
+            if (STAGE / rel).exists()
+        ]
         result = run(
-            'backup', 'var', 'etc', 'opt', 'usr/local/bin', 'root/.config/rclone', 'manifest.json',
+            'backup', *staged_paths,
             '--tag', 'akis', '--host', HOST, '--compression', 'auto', '--json', cwd=STAGE,
         )
         summary = None
@@ -264,6 +333,7 @@ def main():
             'encrypted': True,
             'sqlite_consistent': True,
             'sqlite_integrity': manifest['sqlite_integrity'],
+            'aws_backup': manifest['aws_backup'],
             'restored_members': members,
             'repository_checked': True,
             'sample_restore_verified': True,
@@ -278,6 +348,7 @@ def main():
         status('complete', started, snapshot_id=snapshot, completed_utc=completed,
                duration_seconds=latest['duration_seconds'], files=latest['files'],
                bytes=latest['bytes'], sqlite_integrity=latest['sqlite_integrity'],
+               aws_backup=latest['aws_backup'],
                sample_restore_verified=True, repository_checked=True)
         run('forget', '--tag', 'akis', '--host', HOST, *RETENTION, timeout=300)
         if dt.datetime.now(dt.timezone.utc).weekday() == 6:

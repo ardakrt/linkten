@@ -26,20 +26,35 @@
   <main>
     <!-- Giriş Ekranı -->
     <section id="loginSection" class="surface glass" hidden>
-      <h1>Giriş yap</h1>
-      <p class="intro">Devam etmek için Linkten hesabınla oturum aç.</p>
-      <form id="loginForm" class="auth-form">
-        <input id="email" type="email" autocomplete="username" inputmode="email" maxlength="254" placeholder="E-posta adresi" required>
-        <input id="password" type="password" autocomplete="current-password" maxlength="128" placeholder="Şifre" required>
-        <label class="remember">
-          <input id="remember" type="checkbox" checked>
-          <span>Beni hatırla</span>
-        </label>
-        <button id="loginButton" type="submit">
-          <span>Giriş yap</span>
-          <span aria-hidden="true">→</span>
-        </button>
-      </form>
+      <div id="authView">
+        <h1 id="authHeading">Giriş yap</h1>
+        <p id="authIntro" class="intro">Devam etmek için Linkten hesabınla oturum aç.</p>
+        <form id="loginForm" class="auth-form">
+          <input id="email" type="email" autocomplete="username" inputmode="email" maxlength="254" placeholder="E-posta adresi" required>
+          <input id="password" type="password" autocomplete="current-password" maxlength="128" placeholder="Şifre" required>
+          <label class="remember">
+            <input id="remember" type="checkbox" checked>
+            <span>Beni hatırla</span>
+          </label>
+          <button id="loginButton" type="submit">
+            <span>Giriş yap</span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <button id="googleWebLoginBtn" type="button" class="quiet auth-web-btn">Google veya Web ile Giriş Yap</button>
+        </form>
+
+        <form id="twoFactorForm" class="auth-form" hidden>
+          <input id="twoFactorCode" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="32" placeholder="6 haneli doğrulama kodu" required>
+          <button id="twoFactorVerifyBtn" type="submit">
+            <span>Doğrula</span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <div class="auth-2fa-actions">
+            <button id="twoFactorBackBtn" type="button" class="quiet">Geri</button>
+            <button id="twoFactorResendBtn" type="button" class="quiet" hidden>Kodu yeniden gönder</button>
+          </div>
+        </form>
+      </div>
     </section>
 
     <!-- Ana İndirme Alanı (Tek Sade Kart) -->

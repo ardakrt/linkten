@@ -1,2 +1,11 @@
 User-agent: *
-Disallow: /
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /s/
+Disallow: /profil
+Disallow: /ayarlar
+Disallow: /gecmis
+Disallow: /offline
+
+Sitemap: https://linkten.app/sitemap.xml

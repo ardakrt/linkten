@@ -78,12 +78,14 @@ def read_env(path):
 
 
 def notify(text):
-    token = read_env(TELEGRAM_ENV).get('TELEGRAM_BOT_TOKEN', '').strip()
-    if not token or not TELEGRAM_CHAT_ID:
+    env_vals = read_env(TELEGRAM_ENV)
+    token = (os.environ.get('TELEGRAM_BOT_TOKEN') or env_vals.get('TELEGRAM_BOT_TOKEN') or '').strip()
+    chat_id = (TELEGRAM_CHAT_ID or env_vals.get('TELEGRAM_CHAT_ID') or '').strip()
+    if not token or not chat_id:
         print(json.dumps({'telegram_ok': False, 'telegram_detail': 'Telegram yapılandırılmamış'}), flush=True)
         return False
     payload = json.dumps({
-        'chat_id': TELEGRAM_CHAT_ID,
+        'chat_id': chat_id,
         'text': text[:3900],
         'disable_web_page_preview': True,
     }).encode('utf-8')
@@ -143,6 +145,55 @@ def check_disk():
     return True, f'boş alan {free / 1024 ** 3:.1f} / {disk.total / 1024 ** 3:.1f} GiB'
 
 
+def check_memory():
+    mem = {}
+    for line in Path('/proc/meminfo').read_text(encoding='utf-8').splitlines():
+        if ':' in line:
+            k, v = line.split(':', 1)
+            parts = v.strip().split()
+            if parts and parts[0].isdigit():
+                mem[k] = int(parts[0]) * 1024
+    total = mem.get('MemTotal', 0)
+    avail = mem.get('MemAvailable', 0)
+    swap_total = mem.get('SwapTotal', 0)
+    swap_free = mem.get('SwapFree', 0)
+    swap_pct = ((swap_total - swap_free) * 100 / swap_total) if swap_total else 0.0
+    detail = f'boş RAM {avail / 1024 ** 3:.1f} / {total / 1024 ** 3:.1f} GiB · swap %{swap_pct:.0f}'
+    if avail < 384 * 1024 ** 2 and swap_pct > 85:
+        return False, detail
+    return True, detail
+
+
+def check_remote_worker():
+    tun = subprocess.run(['systemctl', 'is-active', 'akis-worker-tunnel'], capture_output=True, text=True, timeout=10)
+    tun_state = tun.stdout.strip()
+    if tun_state != 'active':
+        return False, f'tünel {tun_state or "bilinmiyor"}'
+    env_vals = read_env('/etc/video-downloader.env')
+    base_url = (os.environ.get('AKIS_REMOTE_WORKER_URL') or env_vals.get('AKIS_REMOTE_WORKER_URL') or 'http://127.0.0.1:18200').strip().rstrip('/')
+    token = (os.environ.get('AKIS_REMOTE_WORKER_TOKEN') or env_vals.get('AKIS_REMOTE_WORKER_TOKEN') or '').strip()
+    if not token:
+        return False, 'worker token eksik'
+    req = urllib.request.Request(f'{base_url}/health', headers={'Authorization': f'Bearer {token}'})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        if resp.status != 200:
+            return False, f'worker HTTP {resp.status}'
+        data = json.load(resp)
+    if not data.get('ok'):
+        return False, 'worker sağlıksız'
+    parts = [f"aktif {data.get('active', 0)}", f"kuyruk {data.get('queue', 0)}"]
+    free_b = data.get('free_bytes')
+    if isinstance(free_b, (int, float)):
+        parts.append(f"AWS boş {free_b / 1024 ** 3:.1f} GiB")
+        if free_b < 2 * 1024 ** 3:
+            return False, ' · '.join(parts) + ' (disk düşük)'
+    if data.get('warp_ok') is False:
+        return False, ' · '.join(parts) + f" · WARP: {data.get('warp_detail', 'hata')}"
+    if data.get('warp_detail'):
+        parts.append(f"WARP {data.get('warp_detail')}")
+    return True, ' · '.join(parts)
+
+
 def check_backup():
     unit = subprocess.run(
         ['systemctl', 'show', 'akis-backup.service', '-p', 'Result', '-p', 'ActiveState'],
@@ -171,17 +222,42 @@ def check_backup():
         return False, f'son yedek {age_hours:.1f} saat önce'
     if not data.get('sample_restore_verified'):
         return False, 'son yedekte örnek geri yükleme doğrulanmadı'
+    aws_bk = data.get('aws_backup')
+    if isinstance(aws_bk, dict) and aws_bk.get('ok') is False:
+        return False, 'AWS worker yedeği başarısız: ' + str(aws_bk.get('error', 'hata'))[:120]
     return True, f'son yedek {age_hours:.1f} saat önce · örnek geri yükleme doğrulandı'
+
+
+def check_download_probe():
+    data = load_json(STATE_DIR / 'download-probe.json', {})
+    if time.time() - data.get('at', 0) > 75 * 60:
+        return False, 'indirme kontrolü güncel değil'
+    summaries = []
+    healthy = True
+    for name, info in sorted(data.get('platforms', {}).items()):
+        recent = info['samples'][-2:]
+        failing = len(recent) == 2 and not any(row['ok'] for row in recent)
+        healthy = healthy and not failing
+        latest = info['latest']
+        detail = f"başarı %{info['success_pct']:g}"
+        if info['median_prepare_ms'] is not None:
+            detail += f", ortanca hazırlama {info['median_prepare_ms']} ms"
+        if not latest['ok']:
+            detail += f", son deneme {latest['error']}"
+        summaries.append(f'{name}: {detail}')
+    return healthy and bool(summaries), ' · '.join(summaries) or 'platform sonucu yok'
 
 
 def collect():
     checks = {}
     for name, func in (
         ('service', check_service),
+        ('worker_tunnel', check_remote_worker),
         ('local_http', lambda: check_url(LOCAL_URL, 10)),
         ('public_https', lambda: check_url(PUBLIC_URL, 15)),
         ('tls', check_certificate),
         ('disk', check_disk),
+        ('memory', check_memory),
         ('backup', check_backup),
     ):
         try:
@@ -189,6 +265,12 @@ def collect():
         except Exception as error:
             ok, detail = False, type(error).__name__ + ': ' + str(error)[:160]
         checks[name] = {'ok': ok, 'detail': detail}
+    if Path('/etc/linkten/download-probe.json').is_file():
+        try:
+            ok, detail = check_download_probe()
+        except Exception as error:
+            ok, detail = False, type(error).__name__ + ': ' + str(error)[:160]
+        checks['download_probe'] = {'ok': ok, 'detail': detail}
     failed = [name for name, item in checks.items() if not item['ok']]
     return checks, failed
 

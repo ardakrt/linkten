@@ -24,7 +24,8 @@ class VipPlaylistAndPhase1Tests(unittest.TestCase):
             AKIS_SKIP_WORKERS='1',
             AKIS_OCI_BUCKET='',
         )
-        spec = importlib.util.spec_from_file_location('akis_vip_test_app', ROOT / 'app.py')
+        import linkten  # noqa: F401
+        spec = importlib.util.spec_from_file_location('linkten._akis_vip_test_app', ROOT / 'linkten' / 'app.py')
         cls.app = importlib.util.module_from_spec(spec)
         with mock.patch.dict(os.environ, config), mock.patch.dict(sys.modules, {spec.name: cls.app}):
             spec.loader.exec_module(cls.app)
@@ -103,7 +104,7 @@ class VipPlaylistAndPhase1Tests(unittest.TestCase):
         self.assertFalse(sess2['is_vip'])
 
     def test_youtube_and_ytmusic_playlist_validation_and_batch_video_mode(self):
-        from url_rules import is_youtube_playlist_url
+        from linkten.url_rules import is_youtube_playlist_url
         with mock.patch.object(socket, 'getaddrinfo', return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 443))]):
             yt_url = 'https://www.youtube.com/playlist?list=PL1234567890abcdef'
             ytm_url = 'https://music.youtube.com/playlist?list=OLAK5uy_1234567890abcdef'
@@ -194,7 +195,7 @@ class VipPlaylistAndPhase1Tests(unittest.TestCase):
         self.assertEqual(r_man.mimetype, 'application/manifest+json')
 
         # Network guard blocks IPv4-mapped loopback
-        import network_guard
+        import linkten.network_guard as network_guard
         with mock.patch.object(socket, 'getaddrinfo', return_value=[(socket.AF_INET6, socket.SOCK_STREAM, 6, '', ('::ffff:127.0.0.1', 443, 0, 0))]):
             with self.assertRaises(ValueError):
                 network_guard.validate_destination('https://rebind.example/video.mp4')

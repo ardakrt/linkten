@@ -1,21 +1,19 @@
 """Media output, cancellation, batch validation and byte-accounting regression tests."""
-import gc
 import importlib
 import json
 import os
 from pathlib import Path
-import shutil
 import tempfile
 import time
 import unittest
 from urllib.parse import urlsplit
 from unittest.mock import patch, MagicMock
 
-from accounts import Accounts
-from media import estimate_sizes, output_options
-from traffic_meter import consume
-from job_state import JobState, JobQueue
-from progress_info import update_progress
+from linkten.accounts import Accounts
+from linkten.media import estimate_sizes, output_options
+from linkten.traffic_meter import consume
+from linkten.job_state import JobState, JobQueue
+from linkten.progress_info import update_progress
 
 
 class MediaTests(unittest.TestCase):
@@ -48,19 +46,7 @@ class FeatureTests(unittest.TestCase):
         cls.module=importlib.import_module('app')
 
     def setUp(self):
-        self.folder=tempfile.TemporaryDirectory()
-        def _cleanup_folder():
-            for attempt in range(6):
-                gc.collect()
-                try:
-                    self.folder.cleanup()
-                    return
-                except PermissionError:
-                    if attempt == 5:
-                        shutil.rmtree(self.folder.name, ignore_errors=True)
-                    else:
-                        time.sleep(0.15)
-        self.addCleanup(_cleanup_folder)
+        self.folder=tempfile.TemporaryDirectory();self.addCleanup(self.folder.cleanup)
         self.root=Path(self.folder.name);self.store=Accounts(self.root/'members.sqlite3')
         self.uid=self.store.create('features@example.com','feature-test-password',True)
         self.other=self.store.create('elsewhere@example.com','feature-test-password',True)
@@ -422,14 +408,14 @@ class FeatureTests(unittest.TestCase):
         self.assertIn(b'static/common.js',response.data);response.close()
 
 
-    def test_download_validates_clip_fields_and_saves_name(self):
+    def test_download_validates_clip_bounds_and_saves_name(self):
         key,job=self.job();job.update(duration=19)
         bad=self.client.post('/indir/api/jobs/'+key+'/download',json={'quality':720,'download_name':'Video','clip_start':10,'clip_end':25})
         self.assertEqual(bad.status_code,400)
-        response=self.client.post('/indir/api/jobs/'+key+'/download',json={'quality':720,'download_name':'Video','clip_start':5,'clip_end':15})
+        response=self.client.post('/indir/api/jobs/'+key+'/download',json={'quality':720,'download_name':'Video','clip_start':2,'clip_end':15})
         self.assertEqual(response.status_code,202)
         self.assertEqual(job['download_name'],'Video')
-        self.assertEqual(job['clip_start'],5.0);self.assertEqual(job['clip_end'],15.0)
+        self.assertEqual((job.get('clip_start'),job.get('clip_end')),(2.0,15.0))
 
     def test_named_history_reprepare_is_private_and_prepares_full_audio(self):
         key,job=self.job('complete');job.update(mode='audio',quality=192,download_name='Audio',clip_start=2,clip_end=6)
@@ -442,7 +428,7 @@ class FeatureTests(unittest.TestCase):
         result=self.client.post(endpoint,json={});self.assertEqual(result.status_code,202)
         fresh=self.module.jobs[result.json['id']];self.ids.append(result.json['id'])
         self.assertEqual((fresh['mode'],fresh['requested_quality'],fresh['download_name']),('audio',192,'Audio'))
-        self.assertNotIn('clip_start',fresh);self.assertNotIn('clip_end',fresh)
+        self.assertEqual((fresh.get('clip_start'),fresh.get('clip_end')),(2.0,6.0))
 
     def test_full_download_does_not_reuse_legacy_clip(self):
         key,job=self.job('complete');job.update(requested_quality=720,clip_start=2,clip_end=6,_cache_key=self.module.video_key(job['url'],'YouTube'))
@@ -468,11 +454,10 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(response.status_code,301)
             self.assertEqual(response.headers['Location'],target)
         self.auth.return_value=None
-        for route in ('/indir/gecmis','/indir/ayarlar'):
+        for route,next_slug in (('/indir/gecmis','gecmis'),('/indir/ayarlar','ayarlar')):
             response=self.client.get(route)
             self.assertEqual(response.status_code,302)
-            target=route.rsplit('/',1)[-1]
-            self.assertEqual(response.headers['Location'],f'./?auth=1&next={target}')
+            self.assertEqual(response.headers['Location'],f'./?auth=1&next={next_slug}')
 
 
 if __name__=='__main__':unittest.main()

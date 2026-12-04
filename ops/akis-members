@@ -1,8 +1,0 @@
-#!/bin/bash
-set -euo pipefail
-APP=/opt/video-downloader
-PY="$APP/.venv/bin/python"
-if [ ! -x "$PY" ]; then
-  PY=/usr/bin/python3
-fi
-exec runuser -u videodl -- env DATA_DIR=/var/lib/video-downloader "$PY" "$APP/manage.py" "$@"

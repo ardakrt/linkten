@@ -18,7 +18,7 @@
   }
 
   function syncToggleButtons(light) {
-    const label = light ? 'Koyu temaya geç' : 'Açık temaya geç';
+    const label = window.LinktenI18n ? window.LinktenI18n.t(light ? 'theme.to_dark' : 'theme.to_light', light ? 'Koyu temaya geç' : 'Açık temaya geç') : (light ? 'Koyu temaya geç' : 'Açık temaya geç');
     document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
       btn.setAttribute('aria-label', label);
       btn.setAttribute('title', label);
@@ -82,12 +82,12 @@
       if (notice) {
         const isMember = document.body && document.body.classList.contains('authenticated');
         if (isMember) {
-          notice.textContent = 'Kaydediliyor…';
+          notice.textContent = window.LinktenI18n ? window.LinktenI18n.t('common.saving', 'Kaydediliyor…') : 'Kaydediliyor…';
           notice.dataset.state = '';
         } else {
           notice.textContent = saved
-            ? 'Tema tercihin bu tarayıcıda kaydedildi.'
-            : 'Tema uygulandı. Tarayıcı depolamaya izin vermediği için tercih kaydedilemedi.';
+            ? (window.LinktenI18n ? window.LinktenI18n.t('settings.theme_saved_browser', 'Tema tercihin bu tarayıcıda kaydedildi.') : 'Tema tercihin bu tarayıcıda kaydedildi.')
+            : (window.LinktenI18n ? window.LinktenI18n.t('settings.theme_not_saved', 'Tema uygulandı. Tarayıcı depolamaya izin vermediği için tercih kaydedilemedi.') : 'Tema uygulandı. Tarayıcı depolamaya izin vermediği için tercih kaydedilemedi.');
           notice.dataset.state = saved ? 'saved' : '';
         }
       }

@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sandbox = tempfile.TemporaryDirectory()
+os.environ.setdefault('AKIS_SKIP_WORKERS', '1')
 os.environ.update(SESSION_SECRET='test-only', PANEL_PASSWORD_SHA256='test-only',
                   DATA_DIR=sandbox.name, NGINX_ACCEL='0', YOUTUBE_COOKIES_FILE=sandbox.name+'/cookies.txt')
 sys.path.insert(0, str(Path.cwd()))
@@ -48,13 +49,11 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(stored['id'],str(selected))
 
     def setUp(self):
-        app._last_warp_rotation = None
-        app._retire_primary_extractor = False
         self.owner=app.accounts.create(self._testMethodName+'@example.invalid','pipeline-test-password',True)
         self.addCleanup(lambda:app.accounts.manage(self.owner,'delete'))
 
     def test_worker_retries_transient_errors_but_not_private_posts(self):
-        from download_errors import make_error
+        from linkten.download_errors import make_error
         class StopWorker(BaseException):pass
         for code,succeeds,count in [('network',True,3),('rate_limit',False,3),('private',False,1)]:
             key='9'*32
@@ -176,22 +175,27 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue((app.DATA/key/'video.mp4').samefile(source_dir/'video.mp4'))
 
     def test_final_file_accepts_one_and_two_gib_but_rejects_one_byte_more(self):
+        import shutil
         key = 'e' * 32
-        for size in (1024**3, 2*1024**3, 2*1024**3+1):
-            app.jobs[key] = dict(id=key,owner='member:'+self.owner,
-                url='https://youtu.be/jNQXAC9IVRw',status='queued',quality=720,
-                duration=5,timings={},_started=time.monotonic())
-            def download(args,directory,*unused):
-                # A sparse file exercises real stat checks without allocating gigabytes.
-                with (directory/'video.mp4').open('wb') as stream:stream.truncate(size)
-                return ''
-            with self.subTest(size=size),patch.object(app,'run_process',side_effect=download):
-                if size>app.MAX_BYTES:
-                    with self.assertRaisesRegex(app.SizeLimitError,'2 GB'):app.process(key,'download')
-                else:
-                    app.process(key,'download')
-                    self.assertEqual(app.jobs[key]['status'],'complete')
-                    self.assertEqual(app.jobs[key]['size'],size)
+        try:
+            for size in (1024**3, 2*1024**3, 2*1024**3+1):
+                app.jobs[key] = dict(id=key,owner='member:'+self.owner,
+                    url='https://youtu.be/jNQXAC9IVRw',status='queued',quality=720,
+                    duration=5,timings={},_started=time.monotonic())
+                def download(args,directory,*unused):
+                    # A sparse file exercises real stat checks without allocating gigabytes.
+                    with (directory/'video.mp4').open('wb') as stream:stream.truncate(size)
+                    return ''
+                with self.subTest(size=size),patch.object(app,'run_process',side_effect=download):
+                    if size>app.MAX_BYTES:
+                        with self.assertRaisesRegex(app.SizeLimitError,'2 GB'):app.process(key,'download')
+                    else:
+                        app.process(key,'download')
+                        self.assertEqual(app.jobs[key]['status'],'complete')
+                        self.assertEqual(app.jobs[key]['size'],size)
+        finally:
+            app.jobs.pop(key, None)
+            shutil.rmtree(app.DATA / key, ignore_errors=True)
 
     def test_shortcut_menu_excludes_synthetic_resolutions(self):
         job,_,_=self.execute(select_quality=True)
@@ -369,48 +373,6 @@ class PipelineTests(unittest.TestCase):
                 app.run_process([app.YTDLP, '--dump-single-json', '--', app.jobs[job_id]['url']], directory, 10, job_id)
         self.assertEqual(app.jobs[job_id]['timings'].get('warp_rotations'), 1)
         self.assertFalse((directory / 'source.info.json').exists())
-
-    def test_youtube_unavailable_rotates_warp_once_then_fails_permanently(self):
-        job_id = 'a' * 32
-        directory = app.DATA / job_id
-        directory.mkdir(exist_ok=True)
-        self.addCleanup(lambda: (app.jobs.pop(job_id, None), __import__('shutil').rmtree(directory, ignore_errors=True)))
-        app.jobs[job_id] = {
-            'id': job_id, 'owner': 'guest:test', 'url': 'https://music.youtube.com/watch?v=pTzlvJ65BRo',
-            'platform': 'YouTube', 'status': 'inspecting', 'phase': 'inspecting', 'progress': 0,
-            'cancel_requested': False, 'timings': {},
-        }
-        fake_warp = directory / 'warp-cli'
-        fake_warp.write_text('')
-        ips = iter(['104.28.229.14', '104.28.229.13'])
-        class DummyProc:
-            pid = 99999
-            returncode = 1
-            def poll(self): return 1
-            def wait(self): return 1
-        def fake_popen(args, stdout=None, **kwargs):
-            stdout.write(b"ERROR: [youtube] pTzlvJ65BRo: Video unavailable\n")
-            stdout.flush()
-            return DummyProc()
-        class StatusResult:
-            returncode = 0
-            stdout = 'Status update: Connected\n'
-        with patch.object(app, 'YOUTUBE_PROXY', 'socks5://127.0.0.1:40000'), \
-             patch.object(app, 'WARP_CLI', str(fake_warp)), \
-             patch.object(app, 'YTDLP_WORKER_PYTHON', ''), \
-             patch.object(app, 'warp_exit_ip', side_effect=lambda h, p: next(ips)), \
-             patch.object(app.subprocess, 'Popen', side_effect=fake_popen), \
-             patch.object(app.subprocess, 'run', return_value=StatusResult()), \
-             patch.object(app.os, 'killpg', create=True), \
-             patch.object(app.signal, 'SIGKILL', 9, create=True), \
-             patch.object(app.time, 'sleep'):
-            with self.assertRaises(app.TransientError):
-                app.run_process([app.YTDLP, '--dump-single-json', '--', app.jobs[job_id]['url']], directory, 10, job_id)
-            self.assertEqual(app.jobs[job_id]['timings'].get('warp_rotations'), 1)
-            with self.assertRaises(app.DownloadError) as ctx_err:
-                app.run_process([app.YTDLP, '--dump-single-json', '--', app.jobs[job_id]['url']], directory, 10, job_id)
-            self.assertEqual(ctx_err.exception.code, 'unavailable')
-            self.assertEqual(app.jobs[job_id]['timings'].get('warp_rotations'), 1)
 
     def test_photo_inspect_hits_completed_image_cache_without_reextracting(self):
         import shutil

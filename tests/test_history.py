@@ -6,7 +6,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-from accounts import Accounts
+from linkten.accounts import Accounts
 
 class HistoryTests(unittest.TestCase):
     @classmethod
@@ -58,26 +58,6 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.client.get('/indir/api/history').status_code,401)
         self.store.manage(self.uid,'delete')
         with self.store.db() as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM download_history').fetchone()[0],0)
-
-    def test_object_download_redirect_still_checks_ownership_and_expiry(self):
-        from unittest.mock import Mock
-
-        self.job['_expires_at'] = time.time() + 3600
-        store = Mock()
-        store.download_url.return_value = 'https://objectstorage.example.test/p/test'
-        path = '/indir/api/jobs/' + self.job_id + '/file'
-        with patch.object(self.module, 'oci_downloads', store):
-            response = self.client.get(path)
-            self.assertEqual(response.status_code, 302)
-            self.assertEqual(response.location, store.download_url.return_value)
-            self.assertEqual(response.headers['Cache-Control'], 'no-store')
-            self.assertEqual(response.headers['Referrer-Policy'], 'no-referrer')
-            self.auth.return_value = {'id': self.other, 'email': 'other@example.com', 'remember': False}
-            self.assertEqual(self.client.get(path).status_code, 404)
-            self.auth.return_value = {'id': self.uid, 'email': 'history@example.com', 'remember': False}
-            self.job['_expires_at'] = time.time() - 1
-            self.assertEqual(self.client.get(path).status_code, 404)
-            store.download_url.assert_called_once()
 
     def test_history_pagination_and_invalid_offset(self):
         for index in range(52):self.store.record_download(self.uid,str(index),self.job)

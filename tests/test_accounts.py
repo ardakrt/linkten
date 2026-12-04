@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path.cwd()))
-from accounts import Accounts, COOKIE
+from linkten.accounts import Accounts, COOKIE
 
 
 class AccountsTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class AccountsTests(unittest.TestCase):
         long = self.store.login('member@example.com', 'a-long-password', True)
         short = self.store.login('member@example.com', 'a-long-password', False)
         reopened = Accounts(self.store.path)
-        with patch('accounts.time.time', return_value=9999999999):
+        with patch('linkten.accounts.time.time', return_value=9999999999):
             self.assertEqual(reopened.authenticate(long)['id'], uid)
             self.assertIsNone(reopened.authenticate(short))
         self.store.logout(long)
@@ -72,7 +72,7 @@ class HttpAuthTests(unittest.TestCase):
     def setUpClass(cls):
         os.environ.setdefault('SESSION_SECRET', 'test-only')
         os.environ.setdefault('DATA_DIR', tempfile.mkdtemp())
-        import app
+        import linkten.app as app
         cls.module = app
 
     def setUp(self):
@@ -95,6 +95,7 @@ class HttpAuthTests(unittest.TestCase):
         response = self.client.get('/indir/api/jobs/missing', base_url=self.base)
         self.assertEqual(response.status_code, 401)
         uid = self.store.create('a@example.com', 'a-long-password', True)
+        self.store.trust_ip(uid, '127.0.0.1')
         response = self.post('login', {'email': 'a@example.com', 'password': 'a-long-password', 'remember': True})
         self.assertEqual(response.status_code, 200)
         cookie = next(v for v in response.headers.getlist('Set-Cookie') if v.startswith(COOKIE + '='))
@@ -105,7 +106,8 @@ class HttpAuthTests(unittest.TestCase):
         self.assertFalse(self.client.get('/indir/api/session', base_url=self.base).json['authenticated'])
 
     def test_session_cookie_logout_and_cross_origin_denial(self):
-        self.store.create('a@example.com', 'a-long-password', True)
+        uid = self.store.create('a@example.com', 'a-long-password', True)
+        self.store.trust_ip(uid, '127.0.0.1')
         response = self.post('login', {'email': 'a@example.com', 'password': 'a-long-password'})
         cookie = next(v for v in response.headers.getlist('Set-Cookie') if v.startswith(COOKIE + '='))
         self.assertNotIn('Max-Age', cookie)

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from accounts import Accounts
+from linkten.accounts import Accounts
 
 
 class ProfileTests(unittest.TestCase):
@@ -55,6 +55,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.store.profile(uid)['display_name'],'')
 
     def test_http_auth_csrf_and_member_scoping(self):
+        self.store.trust_ip(self.uid,'127.0.0.1')
         client=self.module.app.test_client();base='https://linkten.app'
         self.assertEqual(client.get('/indir/api/profile',base_url=base).status_code,401)
         client.post('/indir/api/login',base_url=base,json=dict(email='profile@example.invalid',password='original-password',remember=True))

@@ -1,0 +1,321 @@
+"""Media selection and explicit approximate-size estimates."""
+import os
+from pathlib import Path
+import re
+import secrets
+from urllib.parse import quote
+import zipfile
+from .ios_media import efg_duration
+AUDIO_RATES=(128,192,320)
+AUDIO_FORMATS=('mp3','m4a','opus','flac')
+AUDIO_QUALITIES=(128,192,320,'lossless')
+AUDIO_MIMETYPES={'mp3':'audio/mpeg','m4a':'audio/mp4','opus':'audio/ogg','flac':'audio/flac'}
+
+
+def shortcut_quality_labels(formats):
+    """Map conventional short-edge labels to the extractor's height selector."""
+    labels={}
+    for fmt in formats:
+        height=fmt.get('height');width=fmt.get('width')
+        if fmt.get('vcodec')=='none' or type(height) not in (int,float) or not 1<=height<=8640:
+            continue
+        height=int(height)
+        short=min(int(width),height) if type(width) in (int,float) and width>=1 else height
+        label=str(short)+'p'
+        labels[label]=max(height,labels.get(label,0))
+    return labels
+
+def extension(job):
+    if job.get('mode') == 'audio':
+        fmt = job.get('audio_format') or 'mp3'
+        return fmt if fmt in AUDIO_FORMATS else 'mp3'
+    return 'mp4'
+
+
+BRAND_FILENAME_TAG = '[linkten.app]'
+
+
+def branded_stem(raw_title, *, custom_name='', include_brand=True, default_stem='video', max_len=100):
+    """Sanitize a filename stem and optionally append the [linkten.app] signature."""
+    custom = str(custom_name or '').strip()
+    source = custom or str(raw_title or '')
+    base = re.sub(r'[^\w .\[\]-]', '', source)[:max_len].strip() or default_stem
+    if include_brand and not custom and 'linkten.app' not in base.lower():
+        return f'{base} {BRAND_FILENAME_TAG}'
+    return base
+
+
+def build_content_disposition(stem, ext, *, inline=False, default_stem='video'):
+    """Build an RFC 5987 Content-Disposition header alongside a safe ASCII fallback."""
+    filename = f'{stem}.{ext}'
+    fallback = re.sub(r'[^A-Za-z0-9 ._\[\]-]', '', stem).strip() or default_stem
+    disposition = (
+        f'{"inline" if inline else "attachment"}; '
+        f'filename="{fallback}.{ext}"; filename*=UTF-8\'\'{quote(filename)}'
+    )
+    return filename, disposition
+
+
+def download_details(job, inline=False):
+    ext = extension(job)
+    is_audio = job.get('mode') == 'audio'
+    mimetype = AUDIO_MIMETYPES.get(ext, 'audio/mpeg') if is_audio else 'video/mp4'
+    stem = branded_stem(
+        job.get('title'),
+        custom_name=job.get('download_name') or '',
+        include_brand=not is_audio,
+        default_stem='video',
+        max_len=100,
+    )
+    filename, disposition = build_content_disposition(stem, ext, inline=inline, default_stem='video')
+    return mimetype, filename, disposition
+
+
+def extract_chapters(info):
+    """Normalize yt-dlp video chapters into JSON-safe dicts."""
+    raw = info.get('chapters') if isinstance(info, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:200]:
+        if not isinstance(item, dict):
+            continue
+        start = item.get('start_time')
+        end = item.get('end_time')
+        if type(start) not in (int, float) or type(end) not in (int, float) or end <= start:
+            continue
+        title = str(item.get('title') or '').strip()[:120] or f'Bölüm {len(out) + 1}'
+        out.append({'title': title, 'start_time': round(float(start), 3), 'end_time': round(float(end), 3)})
+    return out
+
+
+def extract_subtitles(info):
+    """Collect available manual and automatic subtitle tracks."""
+    if not isinstance(info, dict):
+        return []
+    seen = {}
+    for is_auto, bucket in ((False, info.get('subtitles')), (True, info.get('automatic_captions'))):
+        if not isinstance(bucket, dict):
+            continue
+        for lang, tracks in bucket.items():
+            if not isinstance(lang, str) or not lang or lang == 'live_chat' or len(lang) > 16:
+                continue
+            if not re.fullmatch(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})?', lang):
+                continue
+            if lang in seen:
+                continue
+            name = lang
+            if isinstance(tracks, list):
+                for tr in tracks:
+                    if isinstance(tr, dict) and tr.get('name'):
+                        name = str(tr['name']).strip()[:60]
+                        break
+            seen[lang] = {'lang': lang, 'name': name, 'auto': is_auto}
+            if len(seen) >= 40:
+                break
+        if len(seen) >= 40:
+            break
+    return list(seen.values())
+
+
+def _short_edge(fmt):
+    height = fmt.get('height')
+    width = fmt.get('width')
+    if type(height) not in (int, float) or height < 1:
+        return int(width) if type(width) in (int, float) and width >= 1 else None
+    height = int(height)
+    if type(width) in (int, float) and width >= 1:
+        return min(int(width), height)
+    return height
+
+
+def estimate_sizes(info, qualities, *, raw_height=False):
+    seconds = info.get('duration') or efg_duration(info) or 0
+    formats = info.get('formats') or []
+    def size(f):
+        return f.get('filesize') or f.get('filesize_approx') or ((f.get('tbr') or f.get('abr') or 0) * 1000 * seconds / 8)
+    audio_formats = [f for f in formats if f.get('vcodec') == 'none' and f.get('acodec') not in (None, 'none')]
+    # yt-dlp supplies formats in increasing preference order, including codec efficiency.
+    compatible_audio = [f for f in audio_formats if f.get('ext') == 'm4a'] or audio_formats
+    audio = size(compatible_audio[-1]) if compatible_audio else 0
+    metric = (lambda f: int(f['height']) if f.get('height') else None) if raw_height else _short_edge
+    result = {}
+    for height in qualities:
+        if not isinstance(height, int):
+            continue
+        choices = [
+            f for f in formats
+            if f.get('vcodec') not in (None, 'none') and (m := metric(f)) is not None and m <= height
+        ]
+        mp4 = [f for f in choices if f.get('ext') == 'mp4']
+        if choices:
+            chosen = sorted(mp4 or choices, key=lambda f: (metric(f) or 0, f.get('height') or 0))[-1]
+            value = size(chosen) + (audio if chosen.get('acodec') == 'none' else 0)
+            result[str(height)] = round(value) if value else None
+    return {'video': result, 'audio': {str(rate): round(seconds * rate * 1000 / 8) if seconds else None for rate in AUDIO_RATES}}
+
+
+def summarize_video_formats(info, select_quality=False):
+    """Extract sorted resolutions, bitrate-aware estimates, audio availability, and thumbnail."""
+    formats = info.get('formats') or []
+    if select_quality:
+        heights = sorted({int(f['height']) for f in formats if f.get('height') and f.get('vcodec') != 'none'})
+        qualities = ['best'] + sorted(h for h in heights if 1 <= h <= 8640)
+        maximum = max(heights) if heights else None
+        estimates = estimate_sizes(info, qualities, raw_height=True)
+    else:
+        short_edges = sorted({s for f in formats if f.get('vcodec') != 'none' and (s := _short_edge(f)) and 1 <= s <= 8640})
+        maximum = max(short_edges) if short_edges else None
+        qualities = [h for h in (360, 480, 720, 1080, 1440, 2160) if maximum and maximum >= h]
+        if maximum and maximum not in qualities:
+            qualities.append(maximum)
+        qualities = ['best'] + sorted(qualities)
+        estimates = estimate_sizes(info, qualities, raw_height=False)
+    return dict(
+        title=info.get('title') or 'Video',
+        duration=info.get('duration'),
+        thumbnail=info.get('thumbnail'),
+        qualities=qualities,
+        max_height=maximum,
+        estimates=estimates,
+        audio_available=any(f.get('acodec') not in (None, 'none') for f in formats),
+    )
+
+
+def transfer_profile(platform):
+    """Bounded, independently tunable profiles; optimize YouTube WARP vs direct CDN transfers."""
+    key = {'YouTube': 'YOUTUBE', 'Instagram': 'INSTAGRAM', 'TikTok': 'TIKTOK', 'X': 'X', 'Facebook': 'FACEBOOK', 'Spotify': 'YOUTUBE'}.get(platform, 'DEFAULT')
+    default_fragments = 8 if key == 'YOUTUBE' else 12
+    def bounded(name, default, low, high):
+        try:return max(low, min(high, int(os.environ.get('DOWNLOAD_' + key + '_' + name, default))))
+        except ValueError:return default
+    return bounded('FRAGMENTS', default_fragments, 1, 16), bounded('CHUNK_MIB', 10, 1, 10)
+
+
+def prepack_photos_zip(job_dir, count, *, grant_acl=None):
+    """Build or reuse an uncompressed store-mode ZIP archive for Shortcut photo galleries."""
+    job_dir = Path(job_dir)
+    if not 1 <= int(count or 0) <= 20:
+        return None
+    zip_path = job_dir / 'photos.zip'
+    if zip_path.is_file() and zip_path.stat().st_size > 0:
+        return zip_path
+    photos = [job_dir / f'photo-{idx}.jpg' for idx in range(count)]
+    if not all(p.is_file() for p in photos):
+        return None
+    tmp_zip = job_dir / f'photos.zip.{secrets.token_hex(6)}.tmp'
+    try:
+        with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_STORED) as zf:
+            for idx, p in enumerate(photos, start=1):
+                zf.write(p, arcname=f'LINKTEN-{idx:02d}.jpg')
+        tmp_zip.chmod(0o640)
+        tmp_zip.replace(zip_path)
+    except Exception:
+        tmp_zip.unlink(missing_ok=True)
+        raise
+    if grant_acl is not None:
+        grant_acl(job_dir, zip_path)
+    return zip_path
+
+
+def _bound_filters(quality, *, raw_height=False):
+    if raw_height:
+        return (f'[height<={quality}]',)
+    return (f'[width<={quality}][aspect_ratio<1]', f'[height<={quality}]')
+
+
+def tiktok_video_format(quality, mirror='-0', *, raw_height=False):
+    """Prefer a specific TikTok CDN mirror suffix first while retaining generic fallback."""
+    if quality == 'best':
+        return f'bv*[format_id$={mirror}]+ba/b[format_id$={mirror}]/bv*+ba/b'
+    bounds = _bound_filters(quality, raw_height=raw_height)
+    parts = []
+    for cond in bounds:
+        parts.append(f'bv*{cond}[format_id$={mirror}][ext=mp4]+ba[ext=m4a]')
+    for cond in bounds:
+        parts.append(f'b{cond}[format_id$={mirror}][ext=mp4]')
+    for cond in bounds:
+        parts.append(f'bv*{cond}[format_id$={mirror}]+ba')
+    for cond in bounds:
+        parts.append(f'b{cond}[format_id$={mirror}]')
+    for cond in bounds:
+        parts.append(f'bv*{cond}[ext=mp4]+ba[ext=m4a]')
+    for cond in bounds:
+        parts.append(f'b{cond}[ext=mp4]')
+    for cond in bounds:
+        parts.append(f'bv*{cond}+ba')
+    for cond in bounds:
+        parts.append(f'b{cond}')
+    parts.append('b')
+    return '/'.join(parts)
+
+
+def output_options(
+    directory, quality, mode, rate, platform=None, *, raw_height=False,
+    clip_start=None, clip_end=None, subtitle_lang=None, subtitle_mode='none',
+    sponsorblock=False, audio_format='mp3', loudnorm=False, embed_cover=False,
+    extract_audio=True,
+):
+    template = 'download:AKIS_PROGRESS {"format":%(info.format_id)j,"progress":{"downloaded_bytes":%(progress.downloaded_bytes|0)s,"total_bytes":%(progress.total_bytes|0)s,"total_bytes_estimate":%(progress.total_bytes_estimate|0)s,"speed":%(progress.speed|0)s}}'
+    fragments, chunk = transfer_profile(platform)
+    common = ['--newline', '--progress', '--progress-delta', '0.5', '--progress-template', template, '--no-colors', '--limit-rate', rate,
+              '--concurrent-fragments', str(fragments), '--buffer-size', '256K']
+    if platform in ('YouTube', 'Spotify') and mode != 'audio':
+        common.extend(['--http-chunk-size', str(chunk) + 'M'])
+    if clip_start is not None and clip_end is not None:
+        start_s = f'{float(clip_start):.3f}'.rstrip('0').rstrip('.') or '0'
+        end_s = f'{float(clip_end):.3f}'.rstrip('0').rstrip('.') or '0'
+        common.extend(['--download-sections', f'*{start_s}-{end_s}'])
+    if sponsorblock and platform == 'YouTube':
+        common.extend(['--sponsorblock-remove', 'sponsor,selfpromo'])
+    if mode == 'audio':
+        if not extract_audio:
+            return common + ['-f', 'ba[ext=m4a]/ba/b', '-o', str(directory / 'raw.%(ext)s')]
+        fmt_name = audio_format if audio_format in AUDIO_FORMATS else 'mp3'
+        q_arg = '0' if (quality == 'lossless' or fmt_name == 'flac') else (str(quality) + 'K')
+        extra = []
+        ffmpeg_flags = ['-threads', '1']
+        if fmt_name == 'mp3':
+            ffmpeg_flags.extend(['-compression_level', '7'])
+        if loudnorm:
+            ffmpeg_flags.extend(['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'])
+        ffmpeg_flags.extend(['-metadata', 'comment=linkten.app'])
+        extra.extend(['--postprocessor-args', 'ExtractAudio+ffmpeg:' + ' '.join(ffmpeg_flags)])
+        if embed_cover and fmt_name != 'opus':
+            extra.append('--embed-thumbnail')
+            extra.extend(['--postprocessor-args', "ThumbnailsConvertor+ffmpeg:-vf crop='min(iw,ih)':'min(iw,ih)'"])
+            extra.extend(['--postprocessor-args', 'EmbedThumbnail+ffmpeg:-metadata comment=linkten.app'])
+        if subtitle_mode in ('srt', 'vtt') and subtitle_lang:
+            extra.extend([
+                '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang,
+                '--sub-format', f'{subtitle_mode}/best', '--convert-subs', subtitle_mode,
+            ])
+        return common + ['-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', fmt_name, '--audio-quality', q_arg,
+                         *extra, '-o', str(directory / 'video.%(ext)s')]
+    if platform == 'TikTok':
+        fmt = tiktok_video_format(quality, raw_height=raw_height)
+    elif quality == 'best':
+        fmt = 'bv*+ba/b'
+    else:
+        bounds = _bound_filters(quality, raw_height=raw_height)
+        parts = [f'bv*{c}[ext=mp4]+ba[ext=m4a]' for c in bounds]
+        parts += [f'b{c}[ext=mp4]' for c in bounds]
+        parts += [f'bv*{c}+ba' for c in bounds]
+        parts += [f'b{c}' for c in bounds]
+        parts.append('b')
+        fmt = '/'.join(parts)
+    sub_args = []
+    if subtitle_mode in ('srt', 'vtt') and subtitle_lang:
+        sub_args.extend([
+            '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang,
+            '--sub-format', f'{subtitle_mode}/best', '--convert-subs', subtitle_mode,
+        ])
+    elif subtitle_mode == 'embed' and subtitle_lang:
+        sub_args.extend([
+            '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang, '--embed-subs',
+        ])
+    return common + ['-f', fmt, '--merge-output-format', 'mp4', '--remux-video', 'mp4', *sub_args,
+                     '--postprocessor-args', 'Merger+ffmpeg:-threads 2 -movflags +faststart -map_metadata -1',
+                     '--postprocessor-args', 'VideoRemuxer+ffmpeg:-threads 2 -movflags +faststart -map_metadata -1',
+                     '-o', str(directory / 'video.%(ext)s')]
+

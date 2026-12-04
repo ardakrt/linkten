@@ -1,0 +1,384 @@
+.format-controls input:checked + span,
+.format-controls input:checked + span * { color:var(--paper) }
+
+/* Header duration stays clean inline typography instead of a second box */
+#panel #result .video-facts #duration {
+  padding:0;
+  border:0;
+  background:none;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
+
+/* Primary Action Bar (YouTube / full picker) */
+.quick-download {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding-top:16px;
+  border-top:1px solid rgba(255,255,255,.1);
+}
+:root[data-theme=light] .quick-download { border-top-color:rgba(25,25,29,.1) }
+.quick-download button {
+  min-height:42px;
+  padding:10px 22px;
+  border-radius:11px;
+  font-size:13.5px;
+  order:1;
+  margin-inline-start:auto;
+  box-shadow:0 6px 18px rgba(0,0,0,.22);
+}
+.quick-download .hint { margin:0; font-size:12.5px; font-variant-numeric:tabular-nums }
+.quick-download .hint:empty { display:none }
+
+/* Quality Deck — flat, clean, proportional */
+.quality-picker { display:grid; gap:10px }
+.fine-download-options .quality-picker { margin:0 0 14px }
+#panel #result .quality-options { margin:0; gap:8px; grid-template-columns:repeat(auto-fit,minmax(122px,1fr)) }
+#panel #result .quality-option {
+  min-width:0;
+  min-height:54px;
+  padding:9px 13px;
+  border-radius:11px;
+  white-space:normal;
+  text-align:start;
+}
+#panel #result .quality-size { white-space:normal; overflow-wrap:anywhere }
+
+/* Borderless Hairline Customization Drawer (NO box-in-box nesting) */
+.fine-download-options {
+  border-top:1px solid rgba(255,255,255,.1);
+}
+:root[data-theme=light] .fine-download-options { border-top-color:rgba(25,25,29,.1) }
+.fine-download-options > summary {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  min-height:42px;
+  padding:2px 0;
+  cursor:pointer;
+  color:var(--muted);
+  font-size:13px;
+  font-weight:600;
+  list-style:none;
+  transition:color .16s ease;
+}
+.fine-download-options > summary:hover,
+.fine-download-options[open] > summary { color:var(--ink) }
+.fine-download-options[open] > summary { margin-bottom:12px }
+.option-status { margin-inline-start:auto; font-size:12px; font-variant-numeric:tabular-nums; color:var(--muted) }
+.option-status:empty { display:none }
+.fine-download-options > summary::-webkit-details-marker { display:none }
+.fine-download-options > summary[hidden], .quick-download[hidden] { display:none }
+.fine-download-options > summary svg { flex:none; transition:transform .18s ease }
+.fine-download-options[open] > summary svg { transform:rotate(180deg) }
+
+.fine-download-options .power-options-grid,
+:root[data-theme=light] .fine-download-options .power-options-grid {
+  margin:0;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:none;
+  display:grid;
+  gap:14px;
+}
+
+/* Trim Section — Borderless Hairline Row & Compact Studio Scrubber */
+.trim-options {
+  border-top:1px solid rgba(255,255,255,.09);
+  padding:2px 0 0;
+}
+:root[data-theme=light] .trim-options { border-top-color:rgba(25,25,29,.09) }
+.trim-options[open] { padding-bottom:2px }
+.trim-options > summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-height:38px;
+  padding:4px 0;
+  cursor:pointer;
+  color:var(--muted);
+  font-size:13px;
+  font-weight:600;
+  list-style:none;
+  transition:color .16s ease;
+}
+.trim-options > summary::-webkit-details-marker { display:none }
+.trim-options > summary:hover, .trim-options[open] > summary { color:var(--ink) }
+.trim-options > summary::after {
+  content:'';
+  width:7px;
+  height:7px;
+  flex:none;
+  margin-right:3px;
+  border-right:1.75px solid currentColor;
+  border-bottom:1.75px solid currentColor;
+  transform:rotate(45deg) translateY(-1px);
+  transition:transform .18s ease;
+  opacity:.85;
+}
+.trim-options[open] > summary::after {
+  transform:rotate(-135deg) translateY(-1px);
+}
+.trim-options .option-status { float:none; margin-inline-start:auto }
+
+/* Eliminate redundant sub-label inside Trim & keep numeric pills compact */
+.trim-timeline-head .power-section-label { display:none }
+.trim-timeline-head { justify-content:flex-end }
+.trim-timeline-wrap { gap:6px; padding:2px 0 4px }
+.trim-options .power-trim-row {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px 14px;
+  margin-top:4px;
+}
+.trim-options .power-field {
+  flex:0 0 auto;
+  width:118px;
+  min-width:104px;
+}
+.trim-options .power-field label { font-size:11px }
+.trim-options .power-field input {
+  min-height:34px;
+  padding:5px 10px;
+  border-radius:9px;
+  border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.04);
+  font-variant-numeric:tabular-nums;
+}
+:root[data-theme=light] .trim-options .power-field input {
+  border-color:rgba(25,25,29,.14);
+  background:rgba(25,25,29,.035);
+}
+
+/* Subtitle + Filename footer cleanly aligned without stacked hairlines */
+.fine-download-options #subtitleControls {
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  flex-wrap:wrap;
+  gap:10px 18px;
+  padding-top:12px;
+  border-top:1px solid rgba(255,255,255,.09);
+}
+:root[data-theme=light] .fine-download-options #subtitleControls {
+  border-top-color:rgba(25,25,29,.09);
+}
+.fine-download-options #subtitleControls .power-field {
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  gap:10px;
+  flex:0 1 auto;
+  min-width:0;
+}
+.fine-download-options #subtitleControls .power-field label {
+  margin:0;
+  white-space:nowrap;
+  font-size:12.5px;
+  color:var(--muted);
+}
+.fine-download-options #subtitleControls .power-field select {
+  min-height:34px;
+  min-width:168px;
+  width:auto;
+  padding:5px 30px 5px 11px;
+  border-radius:9px;
+  background:rgba(255,255,255,.04);
+  border-color:rgba(255,255,255,.12);
+}
+:root[data-theme=light] .fine-download-options #subtitleControls .power-field select {
+  background:rgba(25,25,29,.04);
+  border-color:rgba(25,25,29,.14);
+}
+.fine-download-options .power-field select {
+  min-height:36px;
+  padding-right:28px;
+  border-radius:9px;
+  background:rgba(255,255,255,.04);
+  border-color:rgba(255,255,255,.12);
+}
+:root[data-theme=light] .fine-download-options .power-field select {
+  background:rgba(25,25,29,.04);
+  border-color:rgba(25,25,29,.14);
+}
+#panel #result .quality-footer {
+  margin-top:12px;
+  padding-top:0;
+  border-top:0;
+}
+#panel .file-options > summary {
+  min-height:32px;
+  padding:4px 12px;
+  font-size:12px;
+}
+
+/* Compact Download Flow (X / Instagram / TikTok / etc.): Split Single Action Row */
+#panel #result > .compact-download {
+  margin:18px 0 0;
+  padding:16px 0 0;
+  border:0;
+  border-top:1px solid rgba(255,255,255,.12);
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:10px 16px;
+}
+:root[data-theme=light] #panel #result > .compact-download {
+  border-top-color:rgba(25,25,29,.12);
+}
+.compact-download .quick-download {
+  grid-column:1;
+  grid-row:1;
+  justify-content:flex-start;
+  align-items:center;
+  flex-direction:row;
+  flex-wrap:wrap;
+  gap:10px 12px;
+  padding:0;
+  border:0;
+  background:none;
+}
+.compact-download .quick-download button {
+  min-width:124px;
+  min-height:42px;
+  padding:10px 22px;
+  margin:0;
+  order:0;
+  border-radius:11px;
+}
+.compact-download .quick-download .hint {
+  white-space:nowrap;
+  font-size:12.5px;
+  color:var(--muted);
+}
+.compact-download .fine-download-options:not([open]) {
+  grid-column:2;
+  grid-row:1;
+  border-top:0;
+}
+.compact-download .fine-download-options[open] {
+  grid-column:1 / -1;
+  grid-row:2;
+  border-top:0;
+  padding-top:4px;
+  margin-top:0;
+}
+.compact-download .fine-download-options[open] > summary {
+  padding-top:4px;
+  padding-bottom:2px;
+  margin-bottom:10px;
+  border-bottom:0;
+}
+.compact-download .fine-download-options:not([open]) > summary {
+  width:fit-content;
+  min-height:38px;
+  padding:6px 13px;
+  border-radius:10px;
+  border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.04);
+  gap:7px;
+  justify-content:center;
+  font-size:12.5px;
+  font-weight:550;
+}
+:root[data-theme=light] .compact-download .fine-download-options:not([open]) > summary {
+  border-color:rgba(25,25,29,.13);
+  background:rgba(25,25,29,.04);
+}
+.compact-download .fine-download-options > summary:hover {
+  color:var(--ink);
+  border-color:rgba(255,255,255,.26);
+}
+:root[data-theme=light] .compact-download .fine-download-options > summary:hover {
+  border-color:rgba(25,25,29,.28);
+}
+
+@media(min-width:741px) {
+  #panel #result:has(> .compact-download:not([hidden])) .video-layout:not(.is-square-cover):has(#thumbnail:not([hidden])) {
+    grid-template-columns:192px minmax(0,1fr);
+    gap:20px;
+  }
+}
+
+.home-recent-row[data-file-state=ready] > .quiet { color:var(--ink); font-weight:650 }
+.account-sheet {
+  box-sizing:border-box;
+  width:min(100%,560px);
+  max-width:none;
+  max-height:calc(100dvh - 16px);
+  margin:auto auto 0;
+  padding:0;
+  overflow:auto;
+  color:var(--ink);
+  background:#17181d;
+  border:1px solid var(--line);
+  border-radius:20px 20px 0 0;
+  overscroll-behavior:contain;
+}
+:root[data-theme=light] .account-sheet { background:#fff }
+html:has(.account-sheet[open]) { overflow:hidden }
+.account-sheet .account-dropdown {
+  display:grid;
+  gap:12px;
+  padding:12px 16px max(16px,env(safe-area-inset-bottom));
+}
+.account-sheet .account-dropdown.glass {
+  border:0;
+  box-shadow:none;
+  background:none;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
+.account-sheet .account-dropdown-head { padding:4px 0 12px; border-color:var(--line) }
+.account-sheet .account-dropdown-copy strong { font-size:1rem }
+.account-sheet .account-dropdown-avatar { width:48px; height:48px }
+.account-sheet .account-dropdown-nav { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
+.account-sheet .account-dropdown-item { min-height:48px; padding:8px; line-height:1.25 }
+.account-sheet .account-dropdown-admin { grid-column:1/-1; color:var(--muted) }
+.account-sheet .account-dropdown-sub .dropdown-sub-tag { display:none }
+.account-sheet .account-dropdown-foot { border-color:var(--line) }
+.account-sheet-close {
+  display:grid;
+  flex:none;
+  place-items:center;
+  width:44px;
+  min-height:44px;
+  margin-inline-start:auto;
+  padding:0;
+}
+@media(max-width:620px) {
+  .quick-download { flex-direction:column; align-items:stretch; gap:8px }
+  .quick-download button { margin-inline-start:0 }
+  #panel #result > .compact-download { grid-template-columns:minmax(0,1fr); gap:10px }
+  .compact-download .quick-download { grid-column:1; grid-row:1; justify-content:space-between }
+  .compact-download .quick-download button { flex:1 }
+  .compact-download .fine-download-options:not([open]),
+  .compact-download .fine-download-options[open] { grid-column:1; grid-row:2 }
+  .compact-download .fine-download-options:not([open]) > summary { width:100% }
+  .trim-options .power-trim-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .trim-options .power-field { width:auto; min-width:0 }
+  .fine-download-options #subtitleControls .power-field { flex:1 1 100%; justify-content:space-between }
+  .fine-download-options #subtitleControls .power-field select { min-width:0; flex:1 }
+  #panel #result .quality-options { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #panel #completed .result-actions #file { flex-basis:100% }
+  #panel #mobilePlatforms { margin-top:0 }
+  #panel .home-recent-row .home-recent-action {
+    width:auto;
+    max-width:90px;
+    padding:4px 7px;
+    text-align:center;
+    font-size:.75rem;
+    line-height:1.15;
+    white-space:normal;
+  }
+  #panel .home-recent-row .home-recent-action span { display:inline }
+  #panel .home-recent-row .home-recent-action svg { display:none }
+}
+@media(prefers-reduced-motion:reduce) {
+  .fine-download-options > summary svg, .trim-options > summary::after { transition:none }
+}

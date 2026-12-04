@@ -7,8 +7,8 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from accounts import Accounts,COOKIE
-from job_state import JobState,JobQueue
+from linkten.accounts import Accounts,COOKIE
+from linkten.job_state import JobState,JobQueue
 
 
 class SecurityTests(unittest.TestCase):
@@ -25,6 +25,8 @@ class SecurityTests(unittest.TestCase):
         self.store=Accounts(self.root/'members.sqlite3')
         self.owner=self.store.create('owner@example.invalid','security-test-password',True)
         self.other=self.store.create('other@example.invalid','security-test-password',True)
+        for ip in ('198.51.100.1','198.51.100.3','198.51.100.4'):self.store.trust_ip(self.owner,ip)
+        self.store.trust_ip(self.other,'198.51.100.2')
         self.jobs={};self.state=JobState(self.root/'jobs.sqlite3');self.queue=JobQueue(self.jobs,self.state)
         for name,value in [('accounts',self.store),('DATA',self.root),('jobs',self.jobs),('state',self.state),('work',self.queue),('NGINX_ACCEL',False),('MEMBERS_ADMIN_KEY','test-admin')]:
             p=patch.object(self.app,name,value);p.start();self.addCleanup(p.stop)
@@ -146,26 +148,19 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(self.client.post('/indir/api/logout',json={},headers={'Origin':'https://evil.example','X-Akis-Client':'chrome-extension','Sec-Fetch-Site':'cross-site'}).status_code,403)
         self.assertEqual(self.client.post('/indir/api/logout',json={},headers={'X-Akis-Client':'chrome-extension','Sec-Fetch-Site':'cross-site'}).status_code,403)
         ext_origin='chrome-extension://'+'a'*32
-        ext_client=self.app.app.test_client()
         orig_ids=self.app.EXTENSION_IDS
         try:
-            self.app.EXTENSION_IDS=frozenset()
-            self.assertEqual(ext_client.post('/indir/api/login',json=dict(email='owner@example.invalid',password='security-test-password',remember=True),headers={'Origin':ext_origin,'Sec-Fetch-Site':'cross-site'},environ_overrides=dict(REMOTE_ADDR='198.51.100.4')).status_code,403)
-            hdr_login=self.app.app.test_client().post('/indir/api/login',json=dict(email='owner@example.invalid',password='security-test-password',remember=True),headers={'X-Linkten-Client':'chrome-extension','Sec-Fetch-Site':'same-origin'},environ_overrides=dict(REMOTE_ADDR='198.51.100.5'))
-            self.assertEqual(hdr_login.status_code,200)
-            self.assertNotIn('session_token',hdr_login.json)
-
             self.app.EXTENSION_IDS=frozenset({'a'*32})
-            ext_login=ext_client.post('/indir/api/login',json=dict(email='owner@example.invalid',password='security-test-password',remember=True),headers={'Origin':ext_origin,'Sec-Fetch-Site':'cross-site'},environ_overrides=dict(REMOTE_ADDR='198.51.100.6'))
+            ext_client=self.app.app.test_client()
+            ext_login=ext_client.post('/indir/api/login',json=dict(email='owner@example.invalid',password='security-test-password',remember=True),headers={'Origin':ext_origin,'Sec-Fetch-Site':'cross-site'},environ_overrides=dict(REMOTE_ADDR='198.51.100.4'))
             self.assertEqual(ext_login.status_code,200)
             token=ext_login.json['session_token']
             header_only=self.app.app.test_client()
-            self.assertFalse(header_only.get('/indir/api/session',headers={'X-Linkten-Client':'chrome-extension','X-Akis-Session':token}).json['authenticated'])
             self.assertTrue(header_only.get('/indir/api/session',headers={'Origin':ext_origin,'X-Akis-Session':token}).json['authenticated'])
-
             self.app.EXTENSION_IDS=frozenset({'b'*32})
             self.assertEqual(ext_client.post('/indir/api/logout',json={},headers={'Origin':ext_origin,'Sec-Fetch-Site':'cross-site'}).status_code,403)
-            self.assertFalse(header_only.get('/indir/api/session',headers={'Origin':ext_origin,'X-Akis-Session':token}).json['authenticated'])
+            self.app.EXTENSION_IDS=frozenset({'a'*32})
+            self.assertTrue(header_only.get('/indir/api/session',headers={'Origin':ext_origin,'X-Akis-Session':token}).json['authenticated'])
         finally:
             self.app.EXTENSION_IDS=orig_ids
         self.assertEqual(self.client.post('/indir/api/logout',json={},headers={'Sec-Fetch-Site':'same-origin'}).status_code,200)

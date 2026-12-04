@@ -5,7 +5,13 @@ import secrets
 import unittest
 
 os.environ.setdefault('SESSION_SECRET', 'test-secret-key-32-bytes-minimum!')
-import app as main_app
+if not os.environ.get('DATA_DIR'):
+    import atexit, shutil, tempfile
+    _test_data_dir = tempfile.mkdtemp(prefix='linkten-test-')
+    os.environ['DATA_DIR'] = _test_data_dir
+    atexit.register(shutil.rmtree, _test_data_dir, ignore_errors=True)
+os.environ.setdefault('AKIS_SKIP_WORKERS', '1')
+import linkten.app as main_app
 
 
 class AccountEndpointTests(unittest.TestCase):
@@ -30,10 +36,10 @@ class AccountEndpointTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             body = response.get_data(as_text=True)
             self.assertIn(text, body)
-            self.assertIn('static/linkten.svg?v=1', body)
-            self.assertIn('static/theme.js?v=37', body)
-            self.assertIn('static/style.css?v=111', body)
-            self.assertIn('static/legal.js?v=2', body)
+            self.assertRegex(body, r'static/linkten\.svg\?v=\d+')
+            self.assertRegex(body, r'static/theme\.js\?v=\d+')
+            self.assertRegex(body, r'static/style\.css\?v=\d+')
+            self.assertRegex(body, r'static/legal\.js\?v=\d+')
             self.assertIn('data-theme-toggle', body)
             self.assertIn('property="og:image"', body)
             self.assertIn('name="twitter:card" content="summary_large_image"', body)
@@ -63,7 +69,7 @@ class AccountEndpointTests(unittest.TestCase):
         home = guest.get('/indir/')
         self.assertEqual(home.status_code, 200)
         home_body = home.get_data(as_text=True)
-        self.assertIn('property="og:image" content="https://linkten.app/static/og-cover.jpg?v=3"', home_body)
+        self.assertRegex(home_body, r'property="og:image" content="https://linkten\.app/static/og-cover\.jpg\?v=\d+"')
         self.assertIn('name="twitter:card" content="summary_large_image"', home_body)
 
         for img_path in ('/indir/static/og-cover.jpg?v=3', '/indir/static/og-privacy.jpg?v=3', '/indir/static/og-terms.jpg?v=3'):
@@ -73,12 +79,17 @@ class AccountEndpointTests(unittest.TestCase):
                 self.assertEqual(resp.headers.get('Cache-Control'), 'public, max-age=86400')
                 self.assertEqual(resp.data[:2], b'\xff\xd8')
 
+        self.assertEqual(home.headers.get('X-Robots-Tag'), 'index, follow')
         robots = guest.get('/robots.txt')
         self.assertEqual(robots.status_code, 200)
         robots_text = robots.get_data(as_text=True)
-        self.assertIn('User-agent: WhatsApp', robots_text)
-        self.assertIn('User-agent: Discordbot', robots_text)
-        self.assertIn('User-agent: *\nDisallow: /', robots_text)
+        self.assertIn('User-agent: *\nAllow: /', robots_text)
+        self.assertIn('Disallow: /api/', robots_text)
+        self.assertIn('Disallow: /admin', robots_text)
+        self.assertIn('Sitemap: https://linkten.app/sitemap.xml', robots_text)
+        sitemap = guest.get('/sitemap.xml')
+        self.assertEqual(sitemap.status_code, 200)
+        self.assertIn('https://linkten.app/', sitemap.get_data(as_text=True))
 
     def test_trailing_slash_and_guest_page_redirects(self):
         guest = main_app.app.test_client()
@@ -152,7 +163,7 @@ class AccountEndpointTests(unittest.TestCase):
         import io
         import struct
         import zlib
-        import avatar_media
+        import linkten.avatar_media as avatar_media
 
         # Build a tiny valid 4x4 PNG without requiring external fixtures.
         def make_png():

@@ -231,6 +231,11 @@ class TestTier3PairwiseCombinations(unittest.TestCase):
         arch = ext.get(f'/indir/api/jobs/{jid}/archive', headers=auth_hdrs)
         self.assertEqual(arch.status, 200)
 
+    def test_t3_11_desktop_auth_removed_returns_404(self):
+        c = self.server.client()
+        self.assertEqual(c.get('/indir/desktop-auth').status, 404)
+        self.assertEqual(c.get('/indir/desktop-auth/').status, 404)
+
 
 if __name__ == '__main__':
     unittest.main()
