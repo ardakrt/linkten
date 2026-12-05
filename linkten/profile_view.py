@@ -5,9 +5,9 @@ from datetime import datetime, timezone
 
 from flask import has_request_context, request
 
-from . import i18n
+from . import i18n, seo
 
-DEFAULT_ORIGIN = os.environ.get('PUBLIC_ORIGIN', 'https://linkten.app').rstrip('/')
+DEFAULT_ORIGIN = seo.PUBLIC_ORIGIN.rstrip('/')
 STYLE_VERSION = '4216288'
 THEME_VERSION = '7419219'
 I18N_VERSION = '2626874'
@@ -22,9 +22,7 @@ _MONTHS = {
 
 
 def _origin():
-    if has_request_context() and request.host:
-        return f'{request.scheme}://{request.host}'
-    return os.environ.get('APP_ORIGIN', '').strip().rstrip('/') or DEFAULT_ORIGIN
+    return seo.PUBLIC_ORIGIN.rstrip('/')
 
 
 def _format_joined_month(ts, lang='tr'):

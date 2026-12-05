@@ -74,6 +74,44 @@ def register_web(ctx):
     def is_extension_request():
         return is_allowed_extension_origin(request.headers.get('Origin', ''))
 
+    def is_non_browser_session_request():
+        """Return True when the request uses extension, shortcut, or header session auth instead of a browser cookie."""
+        raw_origin = request.headers.get('Origin', '')
+        has_header_session = bool(request.headers.get('X-Linkten-Session') or request.headers.get('X-Akis-Session'))
+        return bool(
+            getattr(g, 'shortcut_request', False)
+            or is_extension_request()
+            or raw_origin.startswith('chrome-extension://')
+            or has_header_session
+        )
+
+    def _generic_html_404():
+        base_href = (base.rstrip('/') + '/') if base else '/'
+        req_lang = i18n.get_request_lang()
+        return Response(
+            profile_view.render_not_found(
+                title=i18n.t('errors.not_found_title', req_lang, default='Sayfa bulunamadı · Linkten'),
+                heading=i18n.t('errors.not_found_heading', req_lang, default='Aradığın sayfa bulunamadı'),
+                description=i18n.t('errors.not_found_desc', req_lang, default='Bağlantı hatalı olabilir ya da sayfa taşınmış olabilir.'),
+                base_href=base_href,
+                lang=req_lang,
+            ),
+            status=404,
+            mimetype='text/html',
+        )
+
+    def _authenticate_browser_admin():
+        if is_non_browser_session_request():
+            return None
+        auth_hdr = str(request.headers.get('Authorization') or '').strip()
+        if auth_hdr.lower().startswith(('bearer akis_', 'bearer lnk_')):
+            return None
+        token = request.cookies.get(ctx.COOKIE, '')
+        user = ctx.accounts.authenticate(token)
+        if not user or not user.get('is_admin'):
+            return None
+        return user
+
     def request_cookie_token():
         token = request.cookies.get(ctx.COOKIE, '')
         if not token and is_extension_request():
@@ -82,6 +120,17 @@ def register_web(ctx):
 
     @flask_app.before_request
     def access():
+        req_path = request.path or ''
+        # Stealth pre-guard for /admin and /api/admin/* before method routing or content-type checks.
+        if req_path in (base + '/admin', '/admin') or req_path.startswith((base + '/admin/', '/admin/')):
+            admin_user = _authenticate_browser_admin()
+            if not admin_user:
+                return _generic_html_404()
+            g.video_user = admin_user
+        elif req_path.startswith((base + '/api/admin/', '/api/admin/')):
+            admin_user = _authenticate_browser_admin()
+            if not admin_user:
+                return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             origin = request.headers.get('Origin')
             ext_origin = is_allowed_extension_origin(origin)
@@ -158,16 +207,21 @@ def register_web(ctx):
         )
         if request.path.startswith(base + '/api/') and request.path not in public_auth:
             if request.path.startswith(base + '/api/admin/'):
-                if g.shortcut_request or is_extension_request() or not (g.video_user and g.video_user.get('is_admin')):
-                    return jsonify(error='Sayfa veya kaynak bulunamadı.'), 404
-            if request.path.startswith(base + '/api/security/') or request.path == base + '/api/shortcut-key':
-                raw_origin = request.headers.get('Origin', '')
-                header_only_session = (
-                    not request.cookies.get(ctx.COOKIE)
-                    and bool(request.headers.get('X-Linkten-Session') or request.headers.get('X-Akis-Session'))
+                if g.shortcut_request or is_non_browser_session_request() or not (g.video_user and g.video_user.get('is_admin')):
+                    return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
+            is_browser_only_endpoint = (
+                request.path.startswith(base + '/api/security/')
+                or request.path == base + '/api/shortcut-key'
+                or request.path.startswith(base + '/api/account/')
+                or request.path == base + '/api/sessions'
+                or request.path.startswith(base + '/api/sessions/')
+                or (
+                    request.method in ('POST', 'PUT', 'PATCH', 'DELETE')
+                    and (request.path == base + '/api/profile' or request.path.startswith(base + '/api/profile/'))
                 )
-                if g.shortcut_request or is_extension_request() or raw_origin.startswith('chrome-extension://') or header_only_session:
-                    return jsonify(error='Bu güvenlik işlemi yalnızca tarayıcı oturumuyla yapılabilir.'), 403
+            )
+            if is_browser_only_endpoint and is_non_browser_session_request():
+                return jsonify(error='Bu güvenlik işlemi yalnızca tarayıcı oturumuyla yapılabilir.'), 403
             if not session.get('authenticated'):
                 if g.shortcut_request:
                     if shortcut_token or authorization:
@@ -271,7 +325,12 @@ def register_web(ctx):
                 translated = i18n.translate_api_payload(data, req_lang)
                 if translated != data:
                     response.set_data(json.dumps(translated, ensure_ascii=False))
-        if p_path in (base + '/admin', '/admin') or p_path.startswith((base + '/admin/', '/admin/', base + '/api/admin/', '/api/admin/')):
+        if (
+            response.status_code != 404
+            and isinstance(user, dict)
+            and user.get('is_admin')
+            and (p_path in (base + '/admin', '/admin') or p_path.startswith((base + '/admin/', '/admin/', base + '/api/admin/', '/api/admin/')))
+        ):
             response.headers['Content-Security-Policy'] = (
                 "default-src 'self'; "
                 "script-src 'self'; "
@@ -337,6 +396,7 @@ def register_web(ctx):
             cookie_val=raw_lang if raw_lang != 'auto' else None,
             user_pref=raw_lang,
             accept_lang=request.headers.get('Accept-Language'),
+            country=request.headers.get('CF-IPCountry'),
         )
         g.lang = effective
         resp = jsonify(ok=True, lang=effective, preference=raw_lang, lang_preference=raw_lang)
@@ -523,7 +583,6 @@ def register_web(ctx):
             "User-agent: *\n"
             "Allow: /\n"
             "Disallow: /api/\n"
-            "Disallow: /admin\n"
             "Disallow: /s/\n"
             "Disallow: /profil\n"
             "Disallow: /ayarlar\n"
@@ -577,20 +636,10 @@ def register_web(ctx):
         api_prefixes = tuple(p for p in (f'{base}/api/', '/api/', f'{base}/internal/', '/internal/') if p)
         if path.startswith(api_prefixes):
             return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
-        base_href = (base.rstrip('/') + '/') if base else '/'
-        req_lang = i18n.get_request_lang()
-        return Response(
-            profile_view.render_not_found(
-                title=i18n.t('errors.not_found_title', req_lang, default='Sayfa bulunamadı · Linkten'),
-                heading=i18n.t('errors.not_found_heading', req_lang, default='Aradığın sayfa bulunamadı'),
-                description=i18n.t('errors.not_found_desc', req_lang, default='Bağlantı hatalı olabilir ya da sayfa taşınmış olabilir.'),
-                base_href=base_href,
-                lang=req_lang,
-            ),
-            status=404,
-            mimetype='text/html',
-        )
+        return _generic_html_404()
 
     ctx.is_allowed_extension_origin = is_allowed_extension_origin
     ctx.is_extension_request = is_extension_request
+    ctx.is_non_browser_session_request = is_non_browser_session_request
+    ctx.generic_html_404 = _generic_html_404
     ctx.request_cookie_token = request_cookie_token

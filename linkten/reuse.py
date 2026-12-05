@@ -47,7 +47,7 @@ def _safe_sub_name(value):
     )
 
 
-def reuse_output(job, jobs, data, expired, extension, ttl):
+def reuse_output(job, jobs, data, expired, extension, ttl, *, oci_downloads=None):
     for other in candidates(job, jobs):
         if other['status'] != 'complete' or other.get('media_type', 'video') != 'video' or expired(other):
             continue
@@ -64,6 +64,11 @@ def reuse_output(job, jobs, data, expired, extension, ttl):
         sub_name = other.get('subtitle_file')
         sub_src = (data / other['id'] / sub_name) if _safe_sub_name(sub_name) else None
         sub_dst = (data / job['id'] / sub_name) if _safe_sub_name(sub_name) else None
+        oci_source_id = other.get('_oci_source_job_id') or other['id']
+        has_oci_object = bool(
+            other.get('_oci_ready')
+            or (oci_downloads is not None and hasattr(oci_downloads, 'has_object') and oci_downloads.has_object(oci_source_id))
+        )
         linked_paths = []
         try:
             if source.is_file() and source.stat().st_size > 0:
@@ -73,6 +78,11 @@ def reuse_output(job, jobs, data, expired, extension, ttl):
                 linked_paths.append(target)
                 result = dict(size=target.stat().st_size,
                               _expires_at=other.get('_expires_at', other['updated'] + ttl))
+                if has_oci_object:
+                    result['_oci_ready'] = True
+                    result['_oci_source_job_id'] = oci_source_id
+                    if oci_downloads is not None and hasattr(oci_downloads, 'register_ref'):
+                        oci_downloads.register_ref(job['id'], oci_source_id)
                 if sub_src is not None and sub_src.is_file() and sub_dst is not None:
                     os.link(sub_src, sub_dst)
                     linked_paths.append(sub_dst)
@@ -83,15 +93,17 @@ def reuse_output(job, jobs, data, expired, extension, ttl):
                     if other.get(sb_key) is not None:
                         result[sb_key] = other[sb_key]
                 return result
-            if other.get('_oci_ready') and isinstance(other.get('size'), int) and other['size'] > 0:
+            if has_oci_object and isinstance(other.get('size'), int) and other['size'] > 0:
                 if needs_sub and (sub_src is None or not sub_src.is_file()):
                     continue
                 result = dict(
                     size=other['size'],
                     _expires_at=other.get('_expires_at', other['updated'] + ttl),
                     _oci_ready=True,
-                    _oci_source_job_id=other.get('_oci_source_job_id') or other['id'],
+                    _oci_source_job_id=oci_source_id,
                 )
+                if oci_downloads is not None and hasattr(oci_downloads, 'register_ref'):
+                    oci_downloads.register_ref(job['id'], oci_source_id)
                 if sub_src is not None and sub_src.is_file() and sub_dst is not None:
                     os.link(sub_src, sub_dst)
                     linked_paths.append(sub_dst)

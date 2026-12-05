@@ -1,5 +1,6 @@
 """Private, sequential yt-dlp worker; its pipes are owned by the panel service."""
 import contextlib
+import io
 import json
 import os
 import sys
@@ -9,15 +10,58 @@ import yt_dlp
 from yt_dlp.networking.common import RequestDirector
 
 if __package__:
-    from .network_guard import allow_local_proxy, install, validate_destination
+    from .network_guard import _wrap_create_connection, allow_local_proxy, install, validate_destination
 else:
-    from network_guard import allow_local_proxy, install, validate_destination
+    from network_guard import _wrap_create_connection, allow_local_proxy, install, validate_destination
 
 os.environ.setdefault('AKIS_IS_EXTRACTOR_WORKER', '1')
 MAX_RUNS = int(os.environ.get('EXTRACTOR_MAX_RUNS', '24'))
+MAX_CAPTURE_BYTES = 8 * 1024 * 1024
 _SHARED_ADAPTERS = {}
 _EPHEMERAL_ACTIVE = False
 _DIRECTOR_GUARDED = False
+_HELPER_CONN_GUARDED = False
+
+
+class _BoundedOutputBuffer:
+    """In-memory text buffer capped at MAX_CAPTURE_BYTES so sensitive output never hits disk."""
+
+    def __init__(self, max_bytes=MAX_CAPTURE_BYTES):
+        self._buf = io.StringIO()
+        self._max_bytes = max_bytes
+        self._written = 0
+        self.overflow = False
+
+    def write(self, data):
+        text = str(data)
+        encoded_len = len(text.encode('utf-8', 'replace'))
+        if self._written + encoded_len > self._max_bytes:
+            self.overflow = True
+            raise ValueError('Output exceeded maximum capture size')
+        self._written += encoded_len
+        return self._buf.write(text)
+
+    def flush(self):
+        self._buf.flush()
+
+    def getvalue(self):
+        return self._buf.getvalue()
+
+
+def _install_ytdlp_connection_guard():
+    """Wrap yt_dlp.networking._helper.create_connection with network_guard."""
+    global _HELPER_CONN_GUARDED
+    if _HELPER_CONN_GUARDED:
+        return
+    with contextlib.suppress(Exception):
+        import yt_dlp.networking._helper as ytdlp_helper
+        if hasattr(ytdlp_helper, 'create_connection'):
+            orig = ytdlp_helper.create_connection
+            if not getattr(orig, '_akis_guarded', False):
+                wrapped = _wrap_create_connection(orig)
+                wrapped._akis_guarded = True
+                ytdlp_helper.create_connection = wrapped
+    _HELPER_CONN_GUARDED = True
 
 
 def _install_director_guard():
@@ -180,6 +224,7 @@ def _install_fast_paths():
 def main():
     global _EPHEMERAL_ACTIVE
     install()
+    _install_ytdlp_connection_guard()
     _install_director_guard()
     _install_fast_paths()
     # Recycle periodically to bound growth in library caches.
@@ -189,19 +234,49 @@ def main():
             return
         request = json.loads(line)
         code = 0
+        req_args = request.get('args') or []
         force_retire = bool(request.get('ephemeral'))
+        capture_in_memory = bool(
+            request.get('capture')
+            or not request.get('log')
+            or '--dump-single-json' in req_args
+        )
         _EPHEMERAL_ACTIVE = force_retire
-        _register_request_proxies(request.get('args'))
-        with open(request['log'], 'w', encoding='utf-8', buffering=1) as log:
-            with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+        _register_request_proxies(req_args)
+        captured_output = None
+        overflow = False
+        if capture_in_memory:
+            buf = _BoundedOutputBuffer()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
                 try:
-                    yt_dlp.main(request['args'])
+                    yt_dlp.main(req_args)
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else int(bool(exc.code))
                 except Exception:
-                    traceback.print_exc()
-                    code = 1
-        print(json.dumps({'returncode': code, 'retire': force_retire or index == MAX_RUNS - 1}), flush=True)
+                    if buf.overflow:
+                        overflow = True
+                        code = 1
+                    else:
+                        with contextlib.suppress(ValueError):
+                            traceback.print_exc()
+                        code = 1
+            captured_output = '' if overflow else buf.getvalue()
+        else:
+            with open(request['log'], 'w', encoding='utf-8', buffering=1) as log:
+                with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                    try:
+                        yt_dlp.main(req_args)
+                    except SystemExit as exc:
+                        code = exc.code if isinstance(exc.code, int) else int(bool(exc.code))
+                    except Exception:
+                        traceback.print_exc()
+                        code = 1
+        reply = {'returncode': code, 'retire': force_retire or index == MAX_RUNS - 1}
+        if captured_output is not None:
+            reply['output'] = captured_output
+        if overflow:
+            reply['overflow'] = True
+        print(json.dumps(reply), flush=True)
         if force_retire:
             return
 

@@ -7,13 +7,15 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 
 AVATAR_MAX_BYTES = 5 * 1024 * 1024
 AVATAR_OUTPUT_MAX_BYTES = 512 * 1024
 AVATAR_SIZE = 256
-AVATAR_MAX_DIMENSION = 12000
-AVATAR_MAX_PIXELS = 40_000_000
+AVATAR_MAX_DIMENSION = 6000
+AVATAR_MAX_PIXELS = 16_000_000
 _MEMBER_ID_RE = re.compile(r'^[a-f0-9]{32}$')
+_AVATAR_FFMPEG_SEM = threading.Semaphore(2)
 
 
 def avatar_path(data_dir, member_id):
@@ -48,9 +50,19 @@ def _detect_format(raw):
 def _encode_with_pillow(raw):
     from PIL import Image, ImageOps
 
-    Image.MAX_IMAGE_PIXELS = 40_000_000
+    Image.MAX_IMAGE_PIXELS = AVATAR_MAX_PIXELS
     try:
-        with Image.open(BytesIO(raw)) as img:
+        with Image.open(BytesIO(raw), formats=['JPEG', 'PNG', 'WEBP', 'GIF']) as img:
+            w, h = img.width, img.height
+            if (
+                not isinstance(w, int) or isinstance(w, bool)
+                or not isinstance(h, int) or isinstance(h, bool)
+                or w <= 0 or h <= 0
+                or w > AVATAR_MAX_DIMENSION
+                or h > AVATAR_MAX_DIMENSION
+                or w * h > AVATAR_MAX_PIXELS
+            ):
+                raise ValueError('Görsel boyutları çok büyük. Daha küçük bir görsel seç.')
             img.load()
             img = ImageOps.exif_transpose(img)
             if img.mode not in ('RGB', 'RGBA'):
@@ -93,7 +105,7 @@ def _resolve_ffmpeg(ffmpeg_dir=''):
 def _check_dimensions_with_ffprobe(src, ffmpeg_dir=''):
     ffprobe = _resolve_tool('ffprobe', ffmpeg_dir=ffmpeg_dir)
     if not ffprobe:
-        return
+        raise ValueError('Görsel boyutları doğrulanamadı.')
     cmd = [
         ffprobe, '-v', 'error', '-protocol_whitelist', 'file,pipe',
         '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
@@ -103,22 +115,23 @@ def _check_dimensions_with_ffprobe(src, ffmpeg_dir=''):
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
     except subprocess.TimeoutExpired as exc:
         raise ValueError('Görsel işleme zaman aşımına uğradı. Daha küçük bir görsel dene.') from exc
-    except OSError:
-        return
+    except OSError as exc:
+        raise ValueError('Görsel boyutları doğrulanamadı.') from exc
     if res.returncode != 0:
-        return
+        raise ValueError('Görsel boyutları doğrulanamadı.')
     for line in (res.stdout or '').splitlines():
         line = line.strip()
         if 'x' not in line:
             continue
         w_str, _, h_str = line.partition('x')
         try:
-            w, h = int(w_str), int(h_str)
+            w, h = int(w_str.strip()), int(h_str.strip())
         except ValueError:
             continue
         if w <= 0 or h <= 0 or w > AVATAR_MAX_DIMENSION or h > AVATAR_MAX_DIMENSION or w * h > AVATAR_MAX_PIXELS:
             raise ValueError('Görsel boyutları çok büyük. Daha küçük bir görsel seç.')
-        return
+        return (w, h)
+    raise ValueError('Görsel boyutları doğrulanamadı.')
 
 
 def _encode_with_ffmpeg(raw, ext, ffmpeg_dir=''):
@@ -143,7 +156,8 @@ def _encode_with_ffmpeg(raw, ext, ffmpeg_dir=''):
             str(dst),
         ]
         try:
-            res = subprocess.run(cmd, capture_output=True, timeout=12, check=False)
+            with _AVATAR_FFMPEG_SEM:
+                res = subprocess.run(cmd, capture_output=True, timeout=12, check=False)
         except subprocess.TimeoutExpired as exc:
             raise ValueError('Görsel işleme zaman aşımına uğradı. Daha küçük bir görsel dene.') from exc
         if res.returncode != 0 or not dst.is_file():

@@ -9,453 +9,825 @@
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
-  <link rel="stylesheet" href="static/style.css?v=4216288">
-  <link rel="stylesheet" href="admin/assets/admin.css?v=1170597">
-  <link rel="stylesheet" href="static/mobile.css?v=8407234">
+  <link rel="stylesheet" href="admin/assets/admin.css?v=5796842">
   <script src="static/common.js?v=9961583" defer></script>
-  <script src="admin/assets/admin.js?v=6630695" defer></script>
+  <script src="admin/assets/admin.js?v=5531084" defer></script>
 </head>
 <body class="authenticated admin-page">
-  <div class="ambient" aria-hidden="true">
-    <div class="ambient-halo"></div>
-    <div class="ambient-arc"></div>
-  </div>
   <a class="skip-link" href="#main" data-i18n="common.skip_to_content">İçeriğe geç</a>
+  <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
 
-  <header>
-    <a class="brand" href="./" aria-label="Linkten ana sayfa" data-i18n-aria-label="common.linkten_home">
-      <img src="static/linkten.svg?v=1442673" width="36" height="36" alt="">Linkten
-    </a>
-    <div class="header-right">
-      <div class="lang-select-wrap lang-select-compact">
-        <svg class="lang-select-globe" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-        <select class="lang-select" data-lang-select aria-label="Dil" data-i18n-aria-label="settings.lang_label">
-          <option value="auto" data-i18n="settings.lang_auto">Otomatik</option>
-          <option value="tr">Türkçe</option>
-          <option value="en">English</option>
-        </select>
-        <svg class="lang-select-chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
-      </div>
-      <button class="quiet theme-toggle" type="button" data-theme-toggle aria-label="Açık temaya geç" title="Açık temaya geç" data-i18n-title="common.switch_to_light_theme" data-i18n-aria-label="common.switch_to_light_theme">
-        <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
-        <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
-      </button>
-      <div class="account-controls">
-        <button id="accountMenuToggle" class="quiet account-toggle account-trigger" type="button" aria-expanded="false" aria-controls="accountNav" aria-label="Hesap menüsü" title="Hesap menüsü" data-i18n-title="common.account_menu" data-i18n-aria-label="common.account_menu">
-          <span class="account-trigger-avatar" data-avatar-slot="nav">L</span>
-          <span class="account-trigger-name" data-account-name data-i18n="common.your_account">Hesabın</span>
-          <svg class="account-chevron" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+  <div class="app-shell">
+    <!-- FIXED COLLAPSIBLE LEFT SIDEBAR -->
+    <aside id="adminSidebar" class="sidebar" aria-label="Yönetim bölümleri" data-i18n-aria-label="admin.sections_aria">
+      <div class="sidebar-head">
+        <a id="sidebarBrandLink" class="sidebar-brand" href="#overview">
+          <img class="sidebar-logo" src="static/linkten.svg?v=1442673" width="22" height="22" alt="">
+          <span class="sidebar-wordmark">Linkten</span>
+          <span class="sidebar-role-tag" data-i18n="admin.sidebar_tag_admin">Admin</span>
+          <span class="sr-only" data-i18n="admin.title">Linkten Kontrol Merkezi</span>
+        </a>
+        <button id="sidebarCloseBtn" class="icon-btn sidebar-close" type="button" aria-label="Kapat" data-i18n-aria-label="admin.btn_close">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
-        <div id="accountNav" class="account-dropdown glass" role="region" aria-label="Hesap menüsü" hidden data-i18n-aria-label="common.account_menu">
-          <div class="account-dropdown-head">
-            <span class="account-dropdown-avatar" data-avatar-slot="menu">L</span>
-            <div class="account-dropdown-copy">
-              <div class="account-name-row">
-                <strong data-account-name data-i18n="common.your_account">Hesabın</strong>
-                <span class="vip-badge vip-badge-compact" data-vip-badge title="Linkten+ Üyesi" hidden data-i18n-title="common.linkten_plus_member">Linkten+</span>
+      </div>
+
+      <nav class="sidebar-nav" role="tablist" aria-orientation="vertical" aria-label="Yönetim bölümleri" data-i18n-aria-label="admin.sections_aria">
+        <div class="nav-group">
+          <div class="nav-group-label" data-i18n="admin.nav_group_monitor">İzleme</div>
+          <button class="nav-item admin-tab" type="button" role="tab" id="tabBtnOverview" tabindex="0" aria-selected="true" aria-controls="panelOverview" data-tab="overview">
+            <svg class="nav-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.2"/><rect x="14" y="3" width="7" height="5" rx="1.2"/><rect x="14" y="12" width="7" height="9" rx="1.2"/><rect x="3" y="16" width="7" height="5" rx="1.2"/></svg>
+            <span class="nav-label" data-i18n="admin.tab_overview">Genel Bakış</span>
+          </button>
+          <button class="nav-item admin-tab" type="button" role="tab" id="tabBtnInfra" tabindex="-1" aria-selected="false" aria-controls="panelInfra" data-tab="infra">
+            <svg class="nav-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.2"/><rect x="3" y="14" width="18" height="6" rx="1.2"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="17" r=".8"/></svg>
+            <span class="nav-label" data-i18n="admin.tab_infra">Altyapı &amp; Sağlık</span>
+            <span class="nav-meta">
+              <span id="sidebarInfraDot" class="status-dot" data-tone="muted" aria-hidden="true"></span>
+              <span id="tabBadgeInfra" class="nav-count"></span>
+            </span>
+          </button>
+          <button class="nav-item admin-tab" type="button" role="tab" id="tabBtnJobs" tabindex="-1" aria-selected="false" aria-controls="panelJobs" data-tab="jobs">
+            <svg class="nav-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span class="nav-label" data-i18n="admin.tab_jobs_v2">İşler &amp; Hatalar</span>
+            <span id="tabBadgeJobs" class="nav-count"></span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label" data-i18n="admin.nav_group_manage">Yönetim</div>
+          <button class="nav-item admin-tab" type="button" role="tab" id="tabBtnMembers" tabindex="-1" aria-selected="false" aria-controls="panelMembers" data-tab="members">
+            <svg class="nav-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="nav-label" data-i18n="admin.tab_members_v2">Üyeler &amp; Güvenlik</span>
+            <span id="tabBadgeMembers" class="nav-count"></span>
+          </button>
+          <button class="nav-item admin-tab" type="button" role="tab" id="tabBtnAudit" tabindex="-1" aria-selected="false" aria-controls="panelAudit" data-tab="audit">
+            <svg class="nav-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+            <span class="nav-label" data-i18n="admin.tab_audit">Denetim &amp; Bakım</span>
+            <span id="tabBadgeAudit" class="nav-count"></span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="sidebar-pulse">
+          <span class="pulse-origin" id="sidebarPulseOrigin">
+            <span id="sidebarPulseDot" class="status-dot" data-tone="muted" aria-hidden="true"></span>
+            <span id="sidebarPulseText" class="pulse-origin-text admin-val"></span>
+          </span>
+          <button id="adminAutoToggle" class="pulse-toggle is-live" type="button" aria-pressed="true">
+            <span class="pulse-live-dot" aria-hidden="true"></span>
+            <span id="adminAutoLabel" data-i18n="admin.live_auto">Canlı: 15s</span>
+          </button>
+        </div>
+
+        <div class="sidebar-utils">
+          <div class="lang-select-wrap lang-select-compact footer-lang">
+            <select class="lang-select" data-lang-select aria-label="Dil" data-i18n-aria-label="settings.lang_label">
+              <option value="auto" data-i18n="settings.lang_auto">Otomatik</option>
+              <option value="tr">Türkçe</option>
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+              <option value="es">Español</option>
+              <option value="fr">Français</option>
+              <option value="pt">Português</option>
+            </select>
+          </div>
+          <div class="sidebar-util-actions">
+            <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Açık temaya geç" title="Açık temaya geç" data-i18n-title="common.switch_to_light_theme" data-i18n-aria-label="common.switch_to_light_theme">
+              <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+              <svg class="icon-moon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+            </button>
+            <a class="icon-btn" href="./" aria-label="Ana sayfaya dön" title="Ana sayfaya dön" data-i18n-aria-label="admin.back_home" data-i18n-title="admin.back_home">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+            </a>
+          </div>
+        </div>
+
+        <div class="account-controls">
+          <button id="accountMenuToggle" class="account-trigger" type="button" aria-expanded="false" aria-controls="accountNav" aria-label="Hesap menüsü" title="Hesap menüsü" data-i18n-title="common.account_menu" data-i18n-aria-label="common.account_menu">
+            <span class="account-trigger-avatar" data-avatar-slot="nav">L</span>
+            <span class="account-trigger-name" data-account-name data-i18n="common.your_account">Hesabın</span>
+            <svg class="account-chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg>
+          </button>
+          <div id="accountNav" class="account-dropdown" role="region" aria-label="Hesap menüsü" hidden data-i18n-aria-label="common.account_menu">
+            <div class="account-dropdown-head">
+              <span class="account-dropdown-avatar" data-avatar-slot="menu">L</span>
+              <div class="account-dropdown-copy">
+                <div class="account-name-row">
+                  <strong data-account-name data-i18n="common.your_account">Hesabın</strong>
+                  <span class="vip-badge vip-badge-compact" data-vip-badge title="Linkten+ Üyesi" hidden data-i18n-title="common.linkten_plus_member">Linkten+</span>
+                </div>
+                <span class="account-email" data-account-email></span>
               </div>
-              <span class="hint" data-account-email></span>
+            </div>
+            <nav class="account-dropdown-nav" aria-label="Hesap" data-i18n-aria-label="common.account">
+              <a id="profileNavButton" class="account-dropdown-item" href="profil">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+                <span data-i18n="common.profile">Profil</span>
+              </a>
+              <a id="sessionsButton" class="account-dropdown-item" href="ayarlar#tercihler">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/></svg>
+                <span data-i18n="common.settings">Ayarlar</span>
+              </a>
+              <a id="subscriptionNavButton" class="account-dropdown-item account-dropdown-sub" href="ayarlar#abonelik" data-sub-nav>
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z"/></svg>
+                <span data-sub-label data-i18n="common.upgrade_to_linkten_plus">Linkten+’a geç</span>
+                <span class="dropdown-sub-tag" data-sub-tag data-i18n="common.free">Ücretsiz</span>
+              </a>
+              <a id="historyButton" class="account-dropdown-item" href="gecmis">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>
+                <span data-i18n="common.download_history">İndirme geçmişi</span>
+              </a>
+              <a id="adminNavButton" class="account-dropdown-item account-dropdown-admin" href="admin" aria-current="page">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
+                <span data-i18n="common.management">Yönetim</span>
+              </a>
+            </nav>
+            <div class="account-dropdown-foot">
+              <button id="logout" class="account-dropdown-item account-dropdown-logout" type="button">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9"/></svg>
+                <span data-i18n="common.sign_out">Çıkış yap</span>
+              </button>
             </div>
           </div>
-          <nav class="account-dropdown-nav" aria-label="Hesap" data-i18n-aria-label="common.account">
-            <a id="profileNavButton" class="account-dropdown-item" href="profil">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
-              <span data-i18n="common.profile">Profil</span>
-            </a>
-            <a id="sessionsButton" class="account-dropdown-item" href="ayarlar#tercihler">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/></svg>
-              <span data-i18n="common.settings">Ayarlar</span>
-            </a>
-            <a id="subscriptionNavButton" class="account-dropdown-item account-dropdown-sub" href="ayarlar#abonelik" data-sub-nav>
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z"/></svg>
-              <span data-sub-label data-i18n="common.upgrade_to_linkten_plus">Linkten+’a geç</span>
-              <span class="dropdown-sub-tag" data-sub-tag data-i18n="common.free">Ücretsiz</span>
-            </a>
-            <a id="historyButton" class="account-dropdown-item" href="gecmis">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>
-              <span data-i18n="common.download_history">İndirme geçmişi</span>
-            </a>
-            <a id="adminNavButton" class="account-dropdown-item account-dropdown-admin" href="admin" aria-current="page">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
-              <span data-i18n="common.management">Yönetim</span>
-            </a>
-          </nav>
-          <div class="account-dropdown-foot">
-            <button id="logout" class="account-dropdown-item account-dropdown-logout" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9"/></svg>
-              <span data-i18n="common.sign_out">Çıkış yap</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN COLUMN: SLIM STICKY TOPBAR + ARCHITECTURAL CANVAS -->
+    <div class="app-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="sidebarMenuBtn" class="icon-btn topbar-menu-btn" type="button" aria-label="Menüyü aç" aria-controls="adminSidebar" aria-expanded="false" data-i18n-aria-label="admin.menu_open">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <h1 id="topbarTitle" class="topbar-title" data-i18n="admin.tab_overview">Genel Bakış</h1>
+          <span class="topbar-divider" aria-hidden="true"></span>
+          <span id="adminSyncMeta" class="topbar-sync" data-i18n="admin.loading_data">Veriler yükleniyor…</span>
+        </div>
+        <div class="topbar-right">
+          <button id="adminSearchBtn" class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="adminSearchDialog">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span class="search-trigger-label" data-i18n="admin.search_trigger">Ara…</span>
+            <kbd id="adminSearchKbd" class="kbd">Ctrl K</kbd>
+          </button>
+          <button id="adminRefreshBtn" class="btn btn-subtle" type="button">
+            <svg class="btn-icon-refresh" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            <span class="btn-label" data-i18n="common.refresh">Yenile</span>
+          </button>
+          <a id="adminExportLink" class="btn btn-subtle" href="api/admin/export" download="linkten-admin-report.json" title="Rapor İndir" data-i18n-title="admin.export_json">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="btn-label" data-i18n="admin.export_json">Rapor İndir</span>
+          </a>
+        </div>
+      </header>
+
+      <main id="main" class="canvas" data-loading="true">
+        <p id="adminNotice" class="admin-notice" role="status" aria-live="polite" hidden></p>
+
+        <!-- TAB 1: OVERVIEW -->
+        <section id="panelOverview" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnOverview">
+          <!-- a) Single-line calm System Verdict Strip -->
+          <button id="systemVerdictStrip" class="verdict-strip" type="button" data-tone="muted">
+            <span class="verdict-main">
+              <span id="verdictDot" class="status-dot" data-tone="muted" aria-hidden="true"></span>
+              <strong id="verdictTitle" class="verdict-title admin-val"></strong>
+              <span id="verdictSummary" class="verdict-summary admin-val"></span>
+            </span>
+            <span id="verdictAction" class="verdict-action"></span>
+          </button>
+
+          <!-- b) Open 5-column Hairline Metric Strip with Period Switcher -->
+          <section class="section-block">
+            <div class="section-head">
+              <h2 data-i18n="admin.overview_metrics_title">Özet Metrikler</h2>
+              <div id="kpiPeriodSwitch" class="segmented" role="group" aria-label="Metrik zaman aralığı" data-i18n-aria-label="admin.period_aria">
+                <button type="button" class="seg-btn is-active" data-period="all" data-i18n="admin.period_all">Tümü</button>
+                <button type="button" class="seg-btn" data-period="24h" data-i18n="admin.period_24h">24s</button>
+                <button type="button" class="seg-btn" data-period="7d" data-i18n="admin.period_7d">7g</button>
+                <button type="button" class="seg-btn" data-period="30d" data-i18n="admin.period_30d">30g</button>
+              </div>
+            </div>
+            <div class="kpi-strip">
+              <div class="kpi-cell">
+                <span class="kpi-label" id="kpiDownloadsLabel" data-i18n="admin.kpi_downloads">Toplam İndirme</span>
+                <strong id="kpiDownloads" class="kpi-value admin-val"></strong>
+                <span id="kpiPrepared" class="kpi-sub admin-val"></span>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label" data-i18n="admin.kpi_traffic">Toplam Trafik</span>
+                <strong id="kpiTraffic" class="kpi-value admin-val"></strong>
+                <span id="kpiJobs" class="kpi-sub admin-val"></span>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label" id="kpiMembersLabel" data-i18n="admin.kpi_members">Üyeler</span>
+                <strong id="kpiMembers" class="kpi-value admin-val"></strong>
+                <span id="kpiMembersSub" class="kpi-sub admin-val"></span>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label" data-i18n="admin.kpi_errors_shares">Hata &amp; Aktif Paylaşım</span>
+                <strong id="kpiErrors" class="kpi-value admin-val"></strong>
+                <span id="kpiSharesSub" class="kpi-sub admin-val"></span>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label" data-i18n="admin.kpi_system">Oracle Sunucu</span>
+                <strong id="kpiSystem" class="kpi-value admin-val"></strong>
+                <span id="kpiSystemSub" class="kpi-sub admin-val"></span>
+              </div>
+            </div>
+          </section>
+
+          <!-- c) Open 14-day Precision Activity Chart -->
+          <section class="section-block">
+            <div class="section-head">
+              <div class="section-title-inline">
+                <h2 data-i18n="admin.daily_title">Son 14 Gün Aktivitesi</h2>
+                <span id="dailyPeakBadge" class="section-meta admin-val"></span>
+              </div>
+              <div id="dailyMetricSwitch" class="segmented" role="group" aria-label="Aktivite metriği" data-i18n-aria-label="admin.daily_metric_aria">
+                <button type="button" class="seg-btn is-active" data-metric="jobs" data-i18n="admin.daily_metric_jobs">İşlemler</button>
+                <button type="button" class="seg-btn" data-metric="downloads" data-i18n="admin.daily_metric_downloads">İndirmeler</button>
+                <button type="button" class="seg-btn" data-metric="errors" data-i18n="admin.daily_metric_errors">Hatalar</button>
+              </div>
+            </div>
+            <div class="chart-stage">
+              <div class="chart-gridlines" aria-hidden="true">
+                <span class="chart-gridline"><span id="dailyTickMax" class="chart-tick"></span></span>
+                <span class="chart-gridline"><span id="dailyTickMid" class="chart-tick"></span></span>
+                <span class="chart-gridline"><span class="chart-tick">0</span></span>
+              </div>
+              <div id="adminDailyBars" class="chart-bars" role="group" aria-label="Son 14 günlük indirme ve hata dağılımı" data-i18n-aria-label="admin.daily_aria"></div>
+            </div>
+            <div class="chart-foot">
+              <span id="dailyStartLabel" class="chart-axis-date admin-val"></span>
+              <span id="dailyHoverLabel" class="chart-readout" data-i18n="admin.daily_hover_hint">Detay için çubukların üzerine gel</span>
+              <span class="chart-axis-date" data-i18n="admin.today">Bugün</span>
+            </div>
+          </section>
+
+          <!-- d) 2-Column Open Ledger Split (60% Platform Performance / 40% Tabbed Breakdown) -->
+          <div class="split-60-40">
+            <section class="section-block">
+              <div class="section-head">
+                <h2 data-i18n="admin.platforms_title">Platform Performansı</h2>
+                <span class="section-meta" data-i18n="admin.platforms_subtitle">Başarı ve ortalama hazırlama süresi</span>
+              </div>
+              <div class="table-scroll">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th class="is-sortable" data-sort="platform" aria-sort="none"><button type="button" class="sort-btn" data-sort="platform" data-i18n="admin.col_platform">Platform</button></th>
+                      <th class="is-sortable col-num" data-sort="jobs" aria-sort="descending"><button type="button" class="sort-btn" data-sort="jobs" data-i18n="admin.col_total_jobs">Toplam İş</button></th>
+                      <th class="is-sortable col-num" data-sort="completed" aria-sort="none"><button type="button" class="sort-btn" data-sort="completed" data-i18n="admin.col_downloads">İndirilen</button></th>
+                      <th class="is-sortable col-num" data-sort="successRate" aria-sort="none"><button type="button" class="sort-btn" data-sort="successRate" data-i18n="admin.col_success_rate">Başarı</button></th>
+                      <th class="is-sortable col-num" data-sort="speed" aria-sort="none"><button type="button" class="sort-btn" data-sort="speed" data-i18n="admin.col_avg_time">Ortalama Süre</button></th>
+                    </tr>
+                  </thead>
+                  <tbody id="platformStatsBody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="section-block">
+              <div class="section-head">
+                <h2 data-i18n="admin.breakdown_heading">Dağılımlar</h2>
+                <div id="breakdownSwitch" class="segmented segmented-sm" role="tablist" aria-label="Dağılım kategorisi" data-i18n-aria-label="admin.breakdown_tabs_aria">
+                  <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-bview="plans" data-i18n="admin.breakdown_tab_plans">Planlar</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-bview="modes" data-i18n="admin.breakdown_tab_modes">Modlar</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-bview="clients" data-i18n="admin.breakdown_tab_clients">İstemciler</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-bview="security" data-i18n="admin.breakdown_tab_security">Güvenlik</button>
+                </div>
+              </div>
+              <div id="breakdownActiveList" class="meter-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- TAB 2: INFRASTRUCTURE & HEALTH -->
+        <section id="panelInfra" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnInfra" hidden>
+          <!-- a) 4-Cell Hairline Status Rail -->
+          <div class="status-rail">
+            <div class="rail-cell">
+              <div class="rail-head">
+                <span class="rail-title"><span id="railOracleDot" class="status-dot" data-tone="muted" aria-hidden="true"></span><span data-i18n="admin.kpi_system">Oracle Sunucu</span></span>
+                <span id="infraModeBadge" class="tag"></span>
+              </div>
+              <strong id="railOracleVal" class="rail-val admin-val"></strong>
+              <span id="railOracleSub" class="rail-sub admin-val"></span>
+            </div>
+
+            <div class="rail-cell">
+              <div class="rail-head">
+                <span class="rail-title"><span id="railWarpDot" class="status-dot" data-tone="muted" aria-hidden="true"></span><span data-i18n="admin.infra_warp_title">Cloudflare WARP</span></span>
+                <span id="railWarpProxyBadge" class="tag"></span>
+              </div>
+              <strong id="railWarpVal" class="rail-val admin-val"></strong>
+              <span id="railWarpSub" class="rail-sub admin-val"></span>
+            </div>
+
+            <div class="rail-cell">
+              <div class="rail-head">
+                <span class="rail-title"><span id="railOciDot" class="status-dot" data-tone="muted" aria-hidden="true"></span><span data-i18n="admin.infra_oci_short">OCI Storage &amp; CDN</span></span>
+                <span id="infraOciBucket" class="code-tag" hidden></span>
+              </div>
+              <strong id="infraOciUsageVal" class="rail-val admin-val"></strong>
+              <div id="infraOciUsageBarWrap" class="rail-meter"></div>
+              <span id="railOciSub" class="rail-sub admin-val"></span>
+            </div>
+
+            <div class="rail-cell">
+              <div class="rail-head">
+                <span class="rail-title"><span id="railBackupDot" class="status-dot" data-tone="muted" aria-hidden="true"></span><span data-i18n="admin.infra_backup_probe">Yedek &amp; İndirme Probu</span></span>
+                <span id="infraOpsHealthBadge" class="tag"></span>
+              </div>
+              <strong id="railBackupVal" class="rail-val admin-val"></strong>
+              <span id="railBackupSub" class="rail-sub admin-val"></span>
+            </div>
+          </div>
+
+          <!-- b) 2-Column Hairline Ledger -->
+          <div class="split-50-50">
+            <!-- Left: Runtime & Process Resources + Delivery/Cache + Tool Versions -->
+            <div class="ledger-col">
+              <section class="section-block">
+                <div class="section-head">
+                  <h2 data-i18n="admin.infra_runtime_title">Çalışma Zamanı &amp; Süreç</h2>
+                  <span id="healthBadge" class="tag"></span>
+                </div>
+
+                <div class="meter-featured">
+                  <div class="meter-row-top">
+                    <span data-i18n="admin.infra_process_ram">Uygulama Belleği (RSS / Zirve / Limit)</span>
+                    <strong id="infraProcessRamVal" class="admin-val"></strong>
+                  </div>
+                  <div id="infraProcessRamBarWrap" class="meter-track-wrap"></div>
+                  <div class="meter-featured-sub">
+                    <span id="infraSysRamVal" class="admin-val"></span>
+                    <span id="infraProcMetaVal" class="admin-val"></span>
+                  </div>
+                </div>
+
+                <dl class="spec-list">
+                  <div><dt data-i18n="admin.infra_cpu_load">CPU &amp; Yük Ortalaması</dt><dd id="infraCpuLoad" class="admin-val"></dd></div>
+                  <div><dt data-i18n="admin.health_oracle_disk">Oracle Disk</dt><dd id="healthOracleDisk" class="admin-val"></dd></div>
+                  <div><dt data-i18n="admin.infra_workers_queue">İşçiler &amp; Kuyruk</dt><dd id="healthOracleQueue" class="admin-val"></dd></div>
+                  <div><dt data-i18n="admin.infra_extractor_pool">Sıcak Çıkarıcı Havuzu</dt><dd id="infraExtractorPool" class="admin-val"></dd></div>
+                  <div><dt data-i18n="admin.infra_ffmpeg_sse">FFmpeg Yuvaları / Aktif SSE</dt><dd id="infraFfmpegSse" class="admin-val"></dd></div>
+                  <div><dt data-i18n="admin.infra_rate_proxy">İndirme Hızı / YouTube Proxy</dt><dd id="infraRateProxy" class="admin-val"></dd></div>
+                  <div><dt data-i18n="admin.health_aws_worker">AWS Uzak İşçi</dt><dd id="healthAwsStatus" class="admin-val"></dd></div>
+                  <div><dt data-i18n="admin.health_memory_jobs">Bellekteki İşler</dt><dd id="healthMemoryJobs" class="admin-val"></dd></div>
+                </dl>
+              </section>
+
+              <section class="section-block">
+                <div class="section-head">
+                  <h2 data-i18n="admin.infra_delivery_ratio">24s Teslimat Dağılımı (OCI / Yerel)</h2>
+                  <span id="infraOciBadge" class="tag"></span>
+                </div>
+                <div id="infraOciCounters" class="mini-rail"></div>
+                <div id="infraDeliveryMeters" class="meter-list"></div>
+                <div class="sub-divider">
+                  <h3 data-i18n="admin.infra_cache_reuse">Önbellek &amp; Tekrar Kullanım İsabeti</h3>
+                  <div id="infraCacheMeters" class="meter-list"></div>
+                </div>
+              </section>
+
+              <section class="section-block">
+                <div class="section-head">
+                  <h2 data-i18n="admin.infra_tools_title">Araç Sürümleri</h2>
+                </div>
+                <table class="ledger-table ledger-compact">
+                  <thead>
+                    <tr>
+                      <th data-i18n="admin.infra_tool_col">Araç</th>
+                      <th class="col-num" data-i18n="admin.infra_version_col">Sürüm</th>
+                    </tr>
+                  </thead>
+                  <tbody id="infraToolsBody"></tbody>
+                </table>
+              </section>
+            </div>
+
+            <!-- Right: Ops Health, Active Alerts, 12-Run Probe, SQLite Databases -->
+            <div class="ledger-col">
+              <section class="section-block">
+                <div class="section-head">
+                  <h2 data-i18n="admin.infra_ops_title">Sistem Sağlığı, Yedek &amp; Probe</h2>
+                </div>
+                <div id="infraOpsBody" class="ops-stack"></div>
+              </section>
+
+              <section class="section-block">
+                <div class="section-head">
+                  <h2 data-i18n="admin.infra_db_title">Veritabanları &amp; Depolama</h2>
+                  <span id="infraDbTotal" class="section-meta admin-val"></span>
+                </div>
+                <div class="table-scroll">
+                  <table class="ledger-table ledger-compact">
+                    <thead>
+                      <tr>
+                        <th data-i18n="admin.infra_db_col_name">Veritabanı</th>
+                        <th class="col-num" data-i18n="admin.infra_db_col_size">Boyut</th>
+                        <th class="col-num" data-i18n="admin.infra_db_col_wal">WAL</th>
+                        <th class="col-num" data-i18n="admin.infra_db_col_meta">Detay</th>
+                      </tr>
+                    </thead>
+                    <tbody id="infraDbTableBody"></tbody>
+                  </table>
+                </div>
+                <dl id="infraStorageList" class="spec-list spec-list-compact"></dl>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: JOBS & ERRORS -->
+        <section id="panelJobs" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnJobs" hidden>
+          <div id="jobsViewSwitch" class="subnav-tabs" role="tablist" aria-label="İşler görünümü" data-i18n-aria-label="admin.jobs_view_aria">
+            <button type="button" class="subnav-tab is-active" role="tab" aria-selected="true" data-jview="live">
+              <span data-i18n="admin.jobs_view_live">Canlı İşler</span>
+              <span id="jobsTabCountLive" class="subnav-count"></span>
+            </button>
+            <button type="button" class="subnav-tab" role="tab" aria-selected="false" data-jview="errors">
+              <span data-i18n="admin.jobs_view_errors">Hata Radarı</span>
+              <span id="jobsTabCountErrors" class="subnav-count"></span>
+            </button>
+            <button type="button" class="subnav-tab" role="tab" aria-selected="false" data-jview="downloads">
+              <span data-i18n="admin.jobs_view_downloads">Son İndirmeler</span>
+              <span id="jobsTabCountRecent" class="subnav-count"></span>
+            </button>
+            <button type="button" class="subnav-tab" role="tab" aria-selected="false" data-jview="shares">
+              <span data-i18n="admin.jobs_view_shares">24s Paylaşımlar</span>
+              <span id="jobsTabCountShares" class="subnav-count"></span>
             </button>
           </div>
-        </div>
-      </div>
+
+          <!-- View 1: Live Jobs -->
+          <div id="jobsViewLive" class="subview">
+            <div class="toolbar">
+              <div class="search-field">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input id="jobSearchInput" type="search" placeholder="Başlık, kullanıcı, platform veya hata ara…" data-i18n-placeholder="admin.job_search_placeholder" aria-label="İşlerde ara" data-i18n-aria-label="admin.job_search_placeholder">
+              </div>
+              <div id="jobStatusFilterGroup" class="pill-group" role="group" aria-label="İş durumu filtresi" data-i18n-aria-label="admin.job_status_aria">
+                <button type="button" class="filter-pill is-active" data-status="all" data-i18n="admin.job_filter_all">Tümü</button>
+                <button type="button" class="filter-pill" data-status="active" data-i18n="admin.job_filter_active">Aktif</button>
+                <button type="button" class="filter-pill" data-status="ready" data-i18n="admin.job_filter_ready">Hazır</button>
+                <button type="button" class="filter-pill" data-status="complete" data-i18n="admin.job_filter_complete">Tamamlandı</button>
+                <button type="button" class="filter-pill" data-status="error" data-i18n="admin.job_filter_error">Hata</button>
+              </div>
+              <div class="toolbar-break">
+                <span class="toolbar-label" data-i18n="admin.client_filter_label">İstemci:</span>
+                <div id="jobClientFilterGroup" class="pill-group" role="group" aria-label="İstemci filtresi" data-i18n-aria-label="admin.client_filter_aria">
+                  <button type="button" class="filter-pill is-active" data-client="all" data-i18n="admin.filter_all">Tümü</button>
+                  <button type="button" class="filter-pill" data-client="web" data-i18n="admin.client_web">Web</button>
+                  <button type="button" class="filter-pill" data-client="shortcut" data-i18n="admin.client_shortcut">Kestirme</button>
+                  <button type="button" class="filter-pill" data-client="extension" data-i18n="admin.client_extension">Eklenti</button>
+                  <button type="button" class="filter-pill" data-client="guest" data-i18n="admin.client_guest">Misafir</button>
+                </div>
+                <span id="liveJobsCount" class="toolbar-count"></span>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin.col_title">Başlık</th>
+                    <th data-i18n="admin.col_owner">Sahip</th>
+                    <th data-i18n="admin.col_status">Durum</th>
+                    <th class="col-num" data-i18n="admin.col_size">Boyut</th>
+                    <th class="col-num" data-i18n="admin.col_updated">Zaman</th>
+                    <th class="col-num" data-i18n="admin.col_actions">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="liveJobsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- View 2: Error Radar -->
+          <div id="jobsViewErrors" class="subview" hidden>
+            <div class="toolbar">
+              <span id="errorRadarSub" class="section-meta" data-i18n="admin.error_radar_grouped_sub">Platform ve hata koduna göre gruplanmış</span>
+              <div id="errorRadarSwitch" class="segmented" role="group" aria-label="Hata görünümü" data-i18n-aria-label="admin.error_view_aria">
+                <button type="button" class="seg-btn is-active" data-mode="grouped" data-i18n="admin.error_mode_grouped">Gruplanmış</button>
+                <button type="button" class="seg-btn" data-mode="stream" data-i18n="admin.error_mode_stream">Son Hatalar</button>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead id="errorsTableHead"></thead>
+                <tbody id="recentErrorsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- View 3: Recent Downloads -->
+          <div id="jobsViewDownloads" class="subview" hidden>
+            <div class="toolbar">
+              <span class="section-meta" data-i18n="admin.recent_downloads_subtitle">Tüm üyelerin son 40 tamamlanan indirmesi</span>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin.col_title">Başlık</th>
+                    <th data-i18n="admin.col_platform">Platform</th>
+                    <th data-i18n="admin.col_member">Üye</th>
+                    <th class="col-num" data-i18n="admin.col_size">Boyut</th>
+                    <th class="col-num" data-i18n="admin.col_updated">Zaman</th>
+                    <th class="col-num" data-i18n="admin.col_actions">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="recentDownloadsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- View 4: 24h Shares -->
+          <div id="jobsViewShares" class="subview" hidden>
+            <div class="toolbar">
+              <span id="activeSharesCount" class="section-meta"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin.col_title">Başlık</th>
+                    <th data-i18n="admin.col_owner">Sahip</th>
+                    <th class="col-num" data-i18n="admin.col_size">Boyut</th>
+                    <th class="col-num" data-i18n="admin.col_expires">Bitiş</th>
+                    <th class="col-num" data-i18n="admin.col_actions">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="activeSharesBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: MEMBERS & SECURITY -->
+        <section id="panelMembers" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnMembers" hidden>
+          <div id="membersViewSwitch" class="subnav-tabs" role="tablist" aria-label="Üyeler görünümü" data-i18n-aria-label="admin.members_view_aria">
+            <button type="button" class="subnav-tab is-active" role="tab" aria-selected="true" data-mview="list">
+              <span data-i18n="admin.members_view_list">Üyeler</span>
+              <span id="membersTabCountList" class="subnav-count"></span>
+            </button>
+            <button type="button" class="subnav-tab" role="tab" aria-selected="false" data-mview="guests">
+              <span data-i18n="admin.guests_limits_title">Misafirler &amp; Hız Limitleri</span>
+              <span id="membersTabCountGuests" class="subnav-count"></span>
+            </button>
+          </div>
+
+          <!-- View 1: Members Ledger -->
+          <div id="membersViewList" class="subview">
+            <div class="toolbar">
+              <div class="search-field">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input id="memberSearchInput" type="search" placeholder="E-posta, ad veya kullanıcı adı ara…" data-i18n-placeholder="admin.member_search_placeholder" aria-label="Üye ara" data-i18n-aria-label="admin.member_search_placeholder">
+              </div>
+              <label class="select-wrap">
+                <span class="sr-only" data-i18n="admin.sort_label">Sırala</span>
+                <select id="memberSortSelect">
+                  <option value="default" data-i18n="admin.sort_default">Varsayılan</option>
+                  <option value="traffic" data-i18n="admin.sort_traffic">En Yüksek Trafik</option>
+                  <option value="downloads" data-i18n="admin.sort_downloads">En Çok İndirme</option>
+                  <option value="errors" data-i18n="admin.sort_errors">En Çok Hata</option>
+                  <option value="last_login" data-i18n="admin.sort_last_login">Son Giriş</option>
+                  <option value="newest" data-i18n="admin.sort_newest">En Yeni Kayıt</option>
+                </select>
+              </label>
+              <div class="toolbar-break">
+                <div id="memberFilterGroup" class="pill-group" role="group" aria-label="Üye filtresi" data-i18n-aria-label="admin.member_filter_aria">
+                  <button type="button" class="filter-pill is-active" data-filter="all" data-i18n="admin.filter_all">Tümü</button>
+                  <button type="button" class="filter-pill" data-filter="pending" data-i18n="admin.filter_pending">Onay Bekleyen</button>
+                  <button type="button" class="filter-pill" data-filter="vip">Linkten+</button>
+                  <button type="button" class="filter-pill" data-filter="admin" data-i18n="admin.filter_admin">Yönetici</button>
+                  <button type="button" class="filter-pill" data-filter="2fa" data-i18n="admin.filter_2fa">2FA</button>
+                  <button type="button" class="filter-pill" data-filter="oauth" data-i18n="admin.filter_oauth">Google</button>
+                  <button type="button" class="filter-pill" data-filter="banned" data-i18n="admin.filter_banned">Yasaklı</button>
+                  <button type="button" class="filter-pill" data-filter="blocked" data-i18n="admin.filter_blocked">Erişimi Kapalı</button>
+                </div>
+                <span id="memberListSummary" class="toolbar-count"></span>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin.col_member">Üye</th>
+                    <th data-i18n="admin.col_status">Durum</th>
+                    <th class="col-num" data-i18n="admin.col_usage">Kullanım</th>
+                    <th class="col-num" data-i18n="admin.col_last_login">Son Giriş</th>
+                    <th class="col-num" data-i18n="admin.col_actions">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="memberTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- View 2: Guests & Rate Limits -->
+          <div id="membersViewGuests" class="subview" hidden>
+            <div id="guestsLimitsStats" class="mini-rail"></div>
+            <div id="guestsLimitsRatio" class="meter-list"></div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin.col_limit_scope">Kapsam</th>
+                    <th data-i18n="admin.col_limit_subject">Hedef</th>
+                    <th class="col-num" data-i18n="admin.col_limit_count">İstek</th>
+                    <th class="col-num" data-i18n="admin.col_limit_started">Başlangıç</th>
+                  </tr>
+                </thead>
+                <tbody id="rateLimitsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: AUDIT & MAINTENANCE -->
+        <section id="panelAudit" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnAudit" hidden>
+          <div class="split-62-38">
+            <!-- Left (62%): Audit Timeline Ledger -->
+            <section class="section-block">
+              <div class="section-head">
+                <h2 data-i18n="admin.audit_title">Son Denetim Kayıtları</h2>
+                <span class="section-meta" data-i18n="admin.audit_subtitle">Üyelik ve güvenlik olayları</span>
+              </div>
+              <div class="toolbar">
+                <div class="search-field">
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input id="auditSearchInput" type="search" placeholder="Eylem, üye veya detay ara…" data-i18n-placeholder="admin.audit_search_placeholder" aria-label="Denetim kayıtlarında ara" data-i18n-aria-label="admin.audit_search_placeholder">
+                </div>
+                <div id="auditFilterGroup" class="pill-group" role="group" aria-label="Denetim filtresi" data-i18n-aria-label="admin.audit_filter_aria">
+                  <button type="button" class="filter-pill is-active" data-audit="all" data-i18n="admin.audit_filter_all">Tümü</button>
+                  <button type="button" class="filter-pill" data-audit="admin" data-i18n="admin.audit_filter_admin">Yönetici</button>
+                  <button type="button" class="filter-pill" data-audit="security" data-i18n="admin.audit_filter_security">Güvenlik</button>
+                  <button type="button" class="filter-pill" data-audit="subscription" data-i18n="admin.audit_filter_sub">Abonelik</button>
+                  <button type="button" class="filter-pill" data-audit="oauth" data-i18n="admin.audit_filter_oauth">OAuth / Kayıt</button>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="admin.col_event">Olay</th>
+                      <th data-i18n="admin.col_actor_target">Aktör → Hedef</th>
+                      <th class="col-num" data-i18n="admin.col_updated">Zaman</th>
+                      <th class="col-num" data-i18n="admin.col_actions">İşlem</th>
+                    </tr>
+                  </thead>
+                  <tbody id="auditTableBody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Right (38%): 7 Maintenance Actions -->
+            <section class="section-block">
+              <div class="section-head">
+                <h2 data-i18n="admin.maint_title">Bakım Araçları</h2>
+                <span class="section-meta" data-i18n="admin.maint_subtitle">Sunucu ve önbellek temizliği</span>
+              </div>
+              <div class="maint-list">
+                <div class="maint-item">
+                  <div class="maint-copy">
+                    <strong data-i18n="admin.purge_shares_title">Süresi dolmuş paylaşımları temizle</strong>
+                    <p data-i18n="admin.purge_shares_desc">İptal edilmiş veya 24 saati dolmuş paylaşım kayıtlarını kalıcı olarak siler.</p>
+                  </div>
+                  <button id="btnPurgeShares" class="btn btn-subtle btn-sm" type="button" data-i18n="admin.btn_clear">Temizle</button>
+                </div>
+                <div class="maint-item">
+                  <div class="maint-copy">
+                    <strong data-i18n="admin.clear_spotify_title">Yerel Spotify eşleşme önbelleğini sıfırla</strong>
+                    <p data-i18n="admin.clear_spotify_desc">Oracle üzerindeki eski Spotify–YouTube eşleşme kayıtlarını temizler.</p>
+                  </div>
+                  <button id="btnClearSpotifyCache" class="btn btn-subtle btn-sm" type="button" data-i18n="admin.btn_reset">Sıfırla</button>
+                </div>
+                <div class="maint-item">
+                  <div class="maint-copy">
+                    <strong data-i18n="admin.purge_auth_title">Eski güvenlik kodu ve hız limitlerini temizle</strong>
+                    <p id="purgeAuthDesc" data-i18n="admin.purge_auth_desc">Süresi dolmuş tek kullanımlık e-posta kodlarını ve eski hız limiti kayıtlarını temizler.</p>
+                  </div>
+                  <button id="btnPurgeAuth" class="btn btn-subtle btn-sm" type="button" data-i18n="admin.btn_clear">Temizle</button>
+                </div>
+                <div class="maint-item">
+                  <div class="maint-copy">
+                    <strong data-i18n="admin.purge_jobs_title">Süresi dolmuş iş klasörlerini temizle</strong>
+                    <p id="purgeJobsDesc" data-i18n="admin.purge_jobs_desc">Oracle diskindeki süresi dolmuş geçici medya klasörlerini siler.</p>
+                  </div>
+                  <button id="btnPurgeJobs" class="btn btn-subtle btn-sm" type="button" data-i18n="admin.btn_clear">Temizle</button>
+                </div>
+                <div class="maint-item">
+                  <div class="maint-copy">
+                    <strong data-i18n="admin.purge_oci_title">OCI süresi dolmuş nesneleri temizle</strong>
+                    <p id="purgeOciDesc" data-i18n="admin.purge_oci_desc">OCI Object Storage üzerindeki süresi dolmuş indirme nesnelerini ve bekleyen PAR silmelerini temizler.</p>
+                  </div>
+                  <button id="btnPurgeOci" class="btn btn-subtle btn-sm" type="button" data-i18n="admin.btn_clear">Temizle</button>
+                </div>
+                <div class="maint-item">
+                  <div class="maint-copy">
+                    <strong data-i18n="admin.wal_checkpoint_title">SQLite WAL checkpoint çalıştır</strong>
+                    <p id="walCheckpointDesc" data-i18n="admin.wal_checkpoint_desc">Üyelik, işlem ve önbellek veritabanlarının WAL günlüklerini ana dosyalara işler.</p>
+                  </div>
+                  <button id="btnWalCheckpoint" class="btn btn-subtle btn-sm" type="button" data-i18n="admin.btn_run">Çalıştır</button>
+                </div>
+                <div class="maint-item">
+                  <div class="maint-copy">
+                    <strong data-i18n="admin.rotate_warp_title">WARP çıkış IP adresini yenile</strong>
+                    <p id="rotateWarpDesc" data-i18n="admin.rotate_warp_desc">Yerel Cloudflare WARP bağlantısını yeniden başlatarak yeni bir çıkış IP adresi alır.</p>
+                  </div>
+                  <button id="btnRotateWarp" class="btn btn-subtle btn-sm" type="button" data-i18n="admin.btn_rotate">Yenile</button>
+                </div>
+              </div>
+              <p class="security-note" data-i18n-html="admin.security_note_html">Not: Admin yetkisi verme ve alma işlemleri güvenlik gereği yalnızca <strong>admin.example.com</strong> üzerinden yapılır.</p>
+            </section>
+          </div>
+        </section>
+      </main>
     </div>
-  </header>
+  </div>
 
-  <main id="main" class="admin-main">
-    <section class="admin-hero">
-      <div class="admin-hero-copy">
-        <span class="admin-kicker" data-i18n="admin.kicker">Yönetici Konsolu</span>
-        <h1 data-i18n="admin.title">Linkten Kontrol Merkezi</h1>
-        <p id="adminSyncMeta" class="hint" data-i18n="admin.loading_data">Veriler yükleniyor…</p>
-      </div>
-      <div class="admin-hero-actions">
-        <button id="adminAutoToggle" class="quiet admin-live-pill is-live" type="button" aria-pressed="true">
-          <span class="admin-live-dot" aria-hidden="true"></span>
-          <span id="adminAutoLabel" data-i18n="admin.live_auto">Canlı: 15s</span>
-        </button>
-        <button id="adminRefreshBtn" class="quiet" type="button">
-          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-          <span data-i18n="common.refresh">Yenile</span>
-        </button>
-        <a id="adminExportLink" class="quiet" href="api/admin/export" download="linkten-admin-report.json" data-i18n="admin.export_json">Rapor İndir</a>
-        <a class="quiet" href="./" data-i18n="admin.back_home">Ana sayfaya dön</a>
-      </div>
-    </section>
-
-    <nav class="admin-tabs glass" role="tablist" aria-label="Yönetim bölümleri" data-i18n-aria-label="admin.sections_aria">
-      <button class="admin-tab" type="button" role="tab" id="tabBtnOverview" tabindex="0" aria-selected="true" aria-controls="panelOverview" data-tab="overview" data-i18n="admin.tab_overview">Genel Bakış</button>
-      <button class="admin-tab" type="button" role="tab" id="tabBtnMembers" tabindex="-1" aria-selected="false" aria-controls="panelMembers" data-tab="members"><span data-i18n="admin.tab_members">Üyeler</span> <span id="tabBadgeMembers" class="admin-tab-badge"></span></button>
-      <button class="admin-tab" type="button" role="tab" id="tabBtnJobs" tabindex="-1" aria-selected="false" aria-controls="panelJobs" data-tab="jobs"><span data-i18n="admin.tab_jobs">Canlı İşler &amp; Paylaşımlar</span> <span id="tabBadgeJobs" class="admin-tab-badge"></span></button>
-      <button class="admin-tab" type="button" role="tab" id="tabBtnAudit" tabindex="-1" aria-selected="false" aria-controls="panelAudit" data-tab="audit"><span data-i18n="admin.tab_audit">Denetim &amp; Bakım</span> <span id="tabBadgeAudit" class="admin-tab-badge"></span></button>
-    </nav>
-
-    <p id="adminNotice" class="admin-notice" role="status" hidden></p>
-
-    <section id="panelOverview" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnOverview">
-      <div class="admin-kpi-grid admin-kpi-grid-6">
-        <article class="glass admin-kpi">
-          <span data-i18n="admin.kpi_downloads">Toplam İndirme</span>
-          <strong id="kpiDownloads">—</strong>
-          <small id="kpiPrepared">— hazırlandı</small>
-        </article>
-        <article class="glass admin-kpi">
-          <span data-i18n="admin.kpi_traffic">Toplam Trafik</span>
-          <strong id="kpiTraffic">—</strong>
-          <small id="kpiJobs">0 işlem</small>
-        </article>
-        <article class="glass admin-kpi">
-          <span data-i18n="admin.kpi_members">Üyeler</span>
-          <strong id="kpiMembers">—</strong>
-          <small id="kpiMembersSub">—</small>
-        </article>
-        <article class="glass admin-kpi">
-          <span data-i18n="admin.kpi_errors_shares">Hata &amp; Aktif Paylaşım</span>
-          <strong id="kpiErrors">—</strong>
-          <small id="kpiSharesSub">—</small>
-        </article>
-        <article class="glass admin-kpi">
-          <span data-i18n="admin.kpi_system">Oracle Sunucu</span>
-          <strong id="kpiSystem">—</strong>
-          <small id="kpiSystemSub">—</small>
-        </article>
-        <article class="glass admin-kpi">
-          <span data-i18n="admin.kpi_workers">İşçiler &amp; Araçlar</span>
-          <strong id="kpiWorkers">—</strong>
-          <small id="kpiWorkersSub">—</small>
-        </article>
-      </div>
-
-      <div id="windowSummaryGrid" class="admin-window-grid">
-        <article class="glass admin-window-card">
-          <span class="admin-window-label" data-i18n="admin.window_24h">24 Saat</span>
-          <strong id="win24hMain">—</strong>
-          <small id="win24hSub" class="hint">—</small>
-        </article>
-        <article class="glass admin-window-card">
-          <span class="admin-window-label" data-i18n="admin.window_7d">7 Gün</span>
-          <strong id="win7dMain">—</strong>
-          <small id="win7dSub" class="hint">—</small>
-        </article>
-        <article class="glass admin-window-card">
-          <span class="admin-window-label" data-i18n="admin.window_30d">30 Gün</span>
-          <strong id="win30dMain">—</strong>
-          <small id="win30dSub" class="hint">—</small>
-        </article>
-      </div>
-
-      <div class="admin-two-col">
-        <article class="glass admin-card">
-          <div class="admin-card-head">
-            <h2 data-i18n="admin.health_title">Sunucu ve İşçi Sağlığı</h2>
-            <span id="healthBadge" class="status-pill">—</span>
-          </div>
-          <dl class="admin-health-list">
-            <div><dt data-i18n="admin.health_oracle_disk">Oracle Disk</dt><dd id="healthOracleDisk">—</dd></div>
-            <div><dt data-i18n="admin.health_cpu_ram">CPU / RAM / Çalışma</dt><dd id="healthCpuRam">—</dd></div>
-            <div><dt data-i18n="admin.health_tools">yt-dlp / FFmpeg / Deno</dt><dd id="healthTools">—</dd></div>
-            <div><dt data-i18n="admin.health_oracle_queue">Oracle İşçi / Kuyruk</dt><dd id="healthOracleQueue">—</dd></div>
-            <div><dt data-i18n="admin.health_aws_worker">AWS Uzak İşçi</dt><dd id="healthAwsStatus">—</dd></div>
-            <div><dt data-i18n="admin.health_memory_jobs">Bellekteki İşler</dt><dd id="healthMemoryJobs">—</dd></div>
-            <div><dt data-i18n="admin.health_storage">Geçici İş Depolama</dt><dd id="healthStorage">—</dd></div>
-            <div><dt data-i18n="admin.health_sessions">Aktif Tarayıcı Oturumu</dt><dd id="healthSessions">—</dd></div>
-            <div><dt data-i18n="admin.health_security">2FA / Hız Limitleri</dt><dd id="healthSecurity">—</dd></div>
-            <div><dt data-i18n="admin.health_spotify_cache">Spotify Eşleşme Önbelleği</dt><dd id="healthSpotifyCache">—</dd></div>
-          </dl>
-        </article>
-
-        <article class="glass admin-card">
-          <div class="admin-card-head">
-            <h2 data-i18n="admin.daily_title">Son 14 Gün Aktivitesi</h2>
-            <div id="dailyMetricSwitch" class="admin-filter-pills" role="group">
-              <button type="button" class="admin-pill is-active" data-metric="jobs" data-i18n="admin.daily_metric_jobs">İşlemler</button>
-              <button type="button" class="admin-pill" data-metric="downloads" data-i18n="admin.daily_metric_downloads">İndirmeler</button>
-              <button type="button" class="admin-pill" data-metric="errors" data-i18n="admin.daily_metric_errors">Hatalar</button>
-            </div>
-          </div>
-          <div class="admin-daily-subhead">
-            <span id="dailyPeakBadge" class="hint">—</span>
-          </div>
-          <div id="adminDailyBars" class="admin-daily-bars" role="group" aria-label="Son 14 günlük indirme ve hata dağılımı" data-i18n-aria-label="admin.daily_aria"></div>
-          <div class="admin-daily-foot">
-            <span id="dailyStartLabel">—</span>
-            <span id="dailyHoverLabel" class="admin-daily-hover" data-i18n="admin.daily_hover_hint">Detay için çubukların üzerine gel</span>
-            <span data-i18n="admin.today">Bugün</span>
-          </div>
-        </article>
-      </div>
-
-      <article class="glass admin-card">
-        <div class="admin-card-head">
-          <h2 data-i18n="admin.breakdown_title">Plan, Mod ve Güvenlik Dağılımı</h2>
-          <span class="hint" data-i18n="admin.breakdown_subtitle">Üyelik dağılımı, içerik türleri ve güvenlik kapsamı</span>
-        </div>
-        <div class="admin-breakdown-grid">
-          <section class="admin-breakdown-col">
-            <h3 data-i18n="admin.breakdown_plans">Üyelik Planları</h3>
-            <div id="breakdownPlans" class="admin-meter-list"></div>
-          </section>
-          <section class="admin-breakdown-col">
-            <h3 data-i18n="admin.breakdown_modes">İndirme Modları</h3>
-            <div id="breakdownModes" class="admin-meter-list"></div>
-          </section>
-          <section class="admin-breakdown-col">
-            <h3 data-i18n="admin.breakdown_security">Güvenlik ve Bağlantılar</h3>
-            <div id="breakdownSecurity" class="admin-meter-list"></div>
-          </section>
-        </div>
-      </article>
-
-      <article class="glass admin-card">
-        <div class="admin-card-head">
-          <h2 data-i18n="admin.platforms_title">Platform Performansı</h2>
-          <span class="hint" data-i18n="admin.platforms_subtitle">Başarı ve ortalama hazırlama süresi</span>
-        </div>
-        <div class="admin-table-wrap">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th class="is-sortable" data-sort="platform" aria-sort="none"><button type="button" class="admin-sort-btn" data-sort="platform" data-i18n="admin.col_platform">Platform</button></th>
-                <th class="is-sortable" data-sort="jobs" aria-sort="descending"><button type="button" class="admin-sort-btn" data-sort="jobs" data-i18n="admin.col_total_jobs">Toplam İş</button></th>
-                <th class="is-sortable" data-sort="completed" aria-sort="none"><button type="button" class="admin-sort-btn" data-sort="completed" data-i18n="admin.col_completed">Tamamlanan</button></th>
-                <th class="is-sortable" data-sort="downloads" aria-sort="none"><button type="button" class="admin-sort-btn" data-sort="downloads" data-i18n="admin.col_downloads">İndirilen</button></th>
-                <th class="is-sortable" data-sort="errRate" aria-sort="none"><button type="button" class="admin-sort-btn" data-sort="errRate" data-i18n="admin.col_error_rate">Hata Oranı</button></th>
-                <th class="is-sortable" data-sort="avg" aria-sort="none"><button type="button" class="admin-sort-btn" data-sort="avg" data-i18n="admin.col_avg_time">Ortalama Süre</button></th>
-              </tr>
-            </thead>
-            <tbody id="platformStatsBody"></tbody>
-          </table>
-        </div>
-      </article>
-    </section>
-
-    <section id="panelMembers" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnMembers" hidden>
-      <article class="glass admin-card">
-        <div class="admin-toolbar">
-          <div class="admin-search-wrap">
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input id="memberSearchInput" type="search" placeholder="E-posta, ad veya kullanıcı adı ara…" data-i18n-placeholder="admin.member_search_placeholder">
-          </div>
-          <label class="admin-sort-wrap">
-            <span class="sr-only" data-i18n="admin.sort_label">Sırala</span>
-            <select id="memberSortSelect">
-              <option value="default" data-i18n="admin.sort_default">Varsayılan</option>
-              <option value="traffic" data-i18n="admin.sort_traffic">En Yüksek Trafik</option>
-              <option value="downloads" data-i18n="admin.sort_downloads">En Çok İndirme</option>
-              <option value="errors" data-i18n="admin.sort_errors">En Çok Hata</option>
-              <option value="last_login" data-i18n="admin.sort_last_login">Son Giriş</option>
-              <option value="newest" data-i18n="admin.sort_newest">En Yeni Kayıt</option>
-            </select>
-          </label>
-          <div id="memberFilterGroup" class="admin-filter-pills" role="group" aria-label="Üye filtresi" data-i18n-aria-label="admin.member_filter_aria">
-            <button type="button" class="admin-pill is-active" data-filter="all" data-i18n="admin.filter_all">Tümü</button>
-            <button type="button" class="admin-pill" data-filter="pending" data-i18n="admin.filter_pending">Onay Bekleyen</button>
-            <button type="button" class="admin-pill" data-filter="vip">Linkten+</button>
-            <button type="button" class="admin-pill" data-filter="admin" data-i18n="admin.filter_admin">Yönetici</button>
-            <button type="button" class="admin-pill" data-filter="2fa" data-i18n="admin.filter_2fa">2FA</button>
-            <button type="button" class="admin-pill" data-filter="oauth" data-i18n="admin.filter_oauth">Google</button>
-            <button type="button" class="admin-pill" data-filter="banned" data-i18n="admin.filter_banned">Yasaklı</button>
-            <button type="button" class="admin-pill" data-filter="blocked" data-i18n="admin.filter_blocked">Erişimi Kapalı</button>
-          </div>
-        </div>
-        <p id="memberListSummary" class="hint"></p>
-        <div id="memberListContainer" class="admin-member-list"></div>
-      </article>
-    </section>
-
-    <section id="panelJobs" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnJobs" hidden>
-      <article class="glass admin-card">
-        <div class="admin-toolbar">
-          <div class="admin-search-wrap">
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input id="jobSearchInput" type="search" placeholder="Başlık, kullanıcı, platform veya hata ara…" data-i18n-placeholder="admin.job_search_placeholder">
-          </div>
-          <div id="jobStatusFilterGroup" class="admin-filter-pills" role="group">
-            <button type="button" class="admin-pill is-active" data-status="all" data-i18n="admin.job_filter_all">Tümü</button>
-            <button type="button" class="admin-pill" data-status="active" data-i18n="admin.job_filter_active">Aktif</button>
-            <button type="button" class="admin-pill" data-status="ready" data-i18n="admin.job_filter_ready">Hazır</button>
-            <button type="button" class="admin-pill" data-status="complete" data-i18n="admin.job_filter_complete">Tamamlandı</button>
-            <button type="button" class="admin-pill" data-status="error" data-i18n="admin.job_filter_error">Hata</button>
-          </div>
-        </div>
-      </article>
-
-      <div class="admin-two-col">
-        <article class="glass admin-card">
-          <div class="admin-card-head">
-            <h2 data-i18n="admin.live_jobs_title">Bellekteki &amp; Canlı İşler</h2>
-            <span id="liveJobsCount" class="hint">—</span>
-          </div>
-          <div id="liveJobsList" class="admin-stack-list"></div>
-        </article>
-
-        <article class="glass admin-card">
-          <div class="admin-card-head">
-            <h2 data-i18n="admin.active_shares_title">Aktif 24s Paylaşımlar</h2>
-            <span id="activeSharesCount" class="hint">—</span>
-          </div>
-          <div id="activeSharesList" class="admin-stack-list"></div>
-        </article>
-      </div>
-
-      <div class="admin-two-col">
-        <article class="glass admin-card">
-          <div class="admin-card-head">
-            <h2 data-i18n="admin.recent_downloads_title">Son İndirme Akışı</h2>
-            <span class="hint" data-i18n="admin.recent_downloads_subtitle">Tüm üyelerin son 40 tamamlanan indirmesi</span>
-          </div>
-          <div id="recentDownloadsList" class="admin-stack-list"></div>
-        </article>
-
-        <article class="glass admin-card">
-          <div class="admin-card-head">
-            <h2 data-i18n="admin.recent_errors_title">Son Hata Radarı</h2>
-            <span class="hint" data-i18n="admin.recent_errors_subtitle">Son 30 başarısız işlem</span>
-          </div>
-          <div id="recentErrorsList" class="admin-stack-list"></div>
-        </article>
-      </div>
-    </section>
-
-    <section id="panelAudit" class="admin-panel" role="tabpanel" aria-labelledby="tabBtnAudit" hidden>
-      <div class="admin-two-col">
-        <article class="glass admin-card">
-          <div class="admin-card-head">
-            <h2 data-i18n="admin.maint_title">Bakım Araçları</h2>
-            <span class="hint" data-i18n="admin.maint_subtitle">Sunucu ve önbellek temizliği</span>
-          </div>
-          <div class="admin-maint-grid">
-            <div class="admin-maint-row">
-              <div>
-                <strong data-i18n="admin.purge_shares_title">Süresi dolmuş paylaşımları temizle</strong>
-                <p class="hint" data-i18n="admin.purge_shares_desc">İptal edilmiş veya 24 saati dolmuş paylaşım kayıtlarını kalıcı olarak siler.</p>
-              </div>
-              <button id="btnPurgeShares" class="quiet" type="button" data-i18n="admin.btn_clear">Temizle</button>
-            </div>
-            <div class="admin-maint-row">
-              <div>
-                <strong data-i18n="admin.clear_spotify_title">Yerel Spotify eşleşme önbelleğini sıfırla</strong>
-                <p class="hint" data-i18n="admin.clear_spotify_desc">Oracle üzerindeki eski Spotify–YouTube eşleşme kayıtlarını temizler.</p>
-              </div>
-              <button id="btnClearSpotifyCache" class="quiet" type="button" data-i18n="admin.btn_reset">Sıfırla</button>
-            </div>
-            <div class="admin-maint-row">
-              <div>
-                <strong data-i18n="admin.purge_jobs_title">Süresi dolmuş iş klasörlerini temizle</strong>
-                <p id="purgeJobsDesc" class="hint" data-i18n="admin.purge_jobs_desc">Oracle diskindeki süresi dolmuş geçici medya klasörlerini siler.</p>
-              </div>
-              <button id="btnPurgeJobs" class="quiet" type="button" data-i18n="admin.btn_clear">Temizle</button>
-            </div>
-            <div class="admin-maint-row">
-              <div>
-                <strong data-i18n="admin.purge_auth_title">Eski güvenlik kodu ve hız limitlerini temizle</strong>
-                <p id="purgeAuthDesc" class="hint" data-i18n="admin.purge_auth_desc">Süresi dolmuş tek kullanımlık e-posta kodlarını ve eski hız limiti kayıtlarını temizler.</p>
-              </div>
-              <button id="btnPurgeAuth" class="quiet" type="button" data-i18n="admin.btn_clear">Temizle</button>
-            </div>
-          </div>
-          <p class="admin-security-note hint" data-i18n-html="admin.security_note_html">Not: Admin yetkisi verme ve alma işlemleri güvenlik gereği yalnızca <strong>admin.example.com</strong> üzerinden yapılır.</p>
-        </article>
-
-        <article class="glass admin-card">
-          <div class="admin-card-head">
-            <h2 data-i18n="admin.audit_title">Son Denetim Kayıtları</h2>
-            <span class="hint" data-i18n="admin.audit_subtitle">Üyelik ve güvenlik olayları</span>
-          </div>
-          <div class="admin-toolbar">
-            <div class="admin-search-wrap">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-              <input id="auditSearchInput" type="search" placeholder="Eylem, üye veya detay ara…" data-i18n-placeholder="admin.audit_search_placeholder">
-            </div>
-            <div id="auditFilterGroup" class="admin-filter-pills" role="group">
-              <button type="button" class="admin-pill is-active" data-audit="all" data-i18n="admin.audit_filter_all">Tümü</button>
-              <button type="button" class="admin-pill" data-audit="admin" data-i18n="admin.audit_filter_admin">Yönetici</button>
-              <button type="button" class="admin-pill" data-audit="security" data-i18n="admin.audit_filter_security">Güvenlik</button>
-              <button type="button" class="admin-pill" data-audit="subscription" data-i18n="admin.audit_filter_sub">Abonelik</button>
-              <button type="button" class="admin-pill" data-audit="oauth" data-i18n="admin.audit_filter_oauth">OAuth / Kayıt</button>
-            </div>
-          </div>
-          <div id="auditLogList" class="admin-stack-list"></div>
-        </article>
-      </div>
-    </section>
-  </main>
-
-  <dialog id="memberDetailDialog" class="admin-dialog admin-dialog-wide glass" aria-labelledby="memberDetailTitle">
-    <div class="admin-dialog-head">
-      <div>
-        <span class="admin-kicker" data-i18n="admin.member_detail_title">Üye İnceleme</span>
-        <h2 id="memberDetailTitle">—</h2>
-        <p id="memberDetailSub" class="hint"></p>
-      </div>
-      <button id="memberDetailClose" class="quiet admin-btn-sm" type="button" data-i18n="admin.btn_close">Kapat</button>
+  <!-- GLOBAL QUICK SEARCH PALETTE (Ctrl+K / /) -->
+  <dialog id="adminSearchDialog" class="dialog palette-dialog" aria-labelledby="adminSearchLabel">
+    <div class="palette-head">
+      <label id="adminSearchLabel" class="sr-only" for="globalSearchInput" data-i18n="admin.search_palette_label">Yönetim genel arama</label>
+      <svg class="palette-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="globalSearchInput" type="search" autocomplete="off" spellcheck="false" placeholder="Üye, işlem ID, platform, denetim veya paylaşım ara…" data-i18n-placeholder="admin.search_palette_placeholder">
+      <button id="globalSearchClose" class="kbd-btn" type="button">Esc</button>
     </div>
-    <div id="memberDetailBadges" class="admin-row-title"></div>
-    <div id="memberDetailBody" class="admin-detail-body"></div>
+    <div id="globalSearchResults" class="palette-body" role="listbox" aria-label="Arama sonuçları" data-i18n-aria-label="admin.search_results_aria"></div>
+    <div class="palette-foot">
+      <span data-i18n="admin.search_nav_hint">↑↓ Gezin · Enter Aç · Esc Kapat</span>
+      <span id="globalSearchMeta" class="palette-meta"></span>
+    </div>
   </dialog>
 
-  <dialog id="jobDetailDialog" class="admin-dialog admin-dialog-wide glass" aria-labelledby="jobDetailTitle">
-    <div class="admin-dialog-head">
-      <div>
-        <span class="admin-kicker" data-i18n="admin.job_detail_title">İşlem Detayı</span>
-        <h2 id="jobDetailTitle">—</h2>
-        <p id="jobDetailSub" class="hint"></p>
+  <!-- SLIDE-OVER MEMBER 360 DRAWER -->
+  <dialog id="memberDetailDialog" class="dialog drawer" aria-labelledby="memberDetailTitle">
+    <div class="drawer-head">
+      <div class="drawer-head-copy">
+        <h2 id="memberDetailTitle" data-i18n="admin.member_detail_title">Üye İnceleme</h2>
+        <p id="memberDetailSub" class="drawer-sub"></p>
       </div>
-      <button id="jobDetailClose" class="quiet admin-btn-sm" type="button" data-i18n="admin.btn_close">Kapat</button>
+      <button id="memberDetailClose" class="icon-btn" type="button" aria-label="Kapat" data-i18n-aria-label="admin.btn_close" data-i18n-title="admin.btn_close">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
     </div>
-    <div id="jobDetailBody" class="admin-detail-body"></div>
+    <div id="memberDetailBadges" class="drawer-badges"></div>
+    <div id="memberDrawerTabs" class="drawer-tabs" role="tablist" aria-label="Üye detay sekmeleri" data-i18n-aria-label="admin.member_tabs_aria">
+      <button type="button" class="drawer-tab" role="tab" aria-selected="true" data-mtab="summary" data-i18n="admin.member_tab_summary">Özet &amp; Kotalar</button>
+      <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-mtab="security" data-i18n="admin.member_tab_security">Güvenlik &amp; Oturumlar</button>
+      <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-mtab="history" data-i18n="admin.member_tab_history">Geçmiş &amp; İşler</button>
+      <button type="button" class="drawer-tab" role="tab" aria-selected="false" data-mtab="actions" data-i18n="admin.member_tab_actions">İşlemler</button>
+    </div>
+    <div id="memberDetailBody" class="drawer-body"></div>
   </dialog>
 
-  <dialog id="pwResetDialog" class="admin-dialog glass" aria-labelledby="pwResetTitle">
-    <form id="pwResetForm" method="dialog" class="admin-dialog-form">
-      <h2 id="pwResetTitle" data-i18n="admin.pw_reset_title">Yönetici Şifre Sıfırlama</h2>
-      <p id="pwResetTarget" class="hint"></p>
-      <div class="admin-dialog-field">
+  <!-- SLIDE-OVER JOB DETAIL DRAWER -->
+  <dialog id="jobDetailDialog" class="dialog drawer" aria-labelledby="jobDetailTitle">
+    <div class="drawer-head">
+      <div class="drawer-head-copy">
+        <h2 id="jobDetailTitle" data-i18n="admin.job_detail_title">İşlem Detayı</h2>
+        <p id="jobDetailSub" class="drawer-sub"></p>
+      </div>
+      <button id="jobDetailClose" class="icon-btn" type="button" aria-label="Kapat" data-i18n-aria-label="admin.btn_close" data-i18n-title="admin.btn_close">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div id="jobDetailBadges" class="drawer-badges"></div>
+    <div id="jobDetailBody" class="drawer-body"></div>
+  </dialog>
+
+  <!-- PASSWORD RESET MODAL -->
+  <dialog id="pwResetDialog" class="dialog modal-dialog" aria-labelledby="pwResetTitle">
+    <form id="pwResetForm" method="dialog" class="modal-form">
+      <div class="modal-head">
+        <h2 id="pwResetTitle" data-i18n="admin.pw_reset_title">Yönetici Şifre Sıfırlama</h2>
+        <p id="pwResetTarget" class="modal-desc"></p>
+      </div>
+      <div class="field">
         <label for="pwResetInput" data-i18n="admin.pw_reset_label">Yeni geçici şifre (en az 10 karakter)</label>
         <input id="pwResetInput" type="password" minlength="10" autocomplete="new-password" required placeholder="En az 10 karakter…" data-i18n-placeholder="admin.pw_reset_placeholder">
       </div>
-      <p id="pwResetError" class="admin-dialog-err" hidden></p>
-      <div class="admin-dialog-actions">
-        <button id="pwResetCancel" class="quiet" type="button" data-i18n="admin.btn_cancel">Vazgeç</button>
-        <button id="pwResetSubmit" class="button" type="submit" data-i18n="admin.pw_reset_submit">Şifreyi Sıfırla</button>
+      <p id="pwResetError" class="form-err" hidden></p>
+      <div class="modal-actions">
+        <button id="pwResetCancel" class="btn btn-subtle" type="button" data-i18n="admin.btn_cancel">Vazgeç</button>
+        <button id="pwResetSubmit" class="btn btn-primary" type="submit" data-i18n="admin.pw_reset_submit">Şifreyi Sıfırla</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="banDialog" class="admin-dialog glass" aria-labelledby="banDialogTitle">
-    <form id="banForm" method="dialog" class="admin-dialog-form">
-      <h2 id="banDialogTitle" data-i18n="admin.ban_title">Kullanıcıyı Yasakla</h2>
-      <p id="banTargetCopy" class="hint"></p>
-      <div class="admin-dialog-field">
+  <!-- BAN USER MODAL -->
+  <dialog id="banDialog" class="dialog modal-dialog" aria-labelledby="banDialogTitle">
+    <form id="banForm" method="dialog" class="modal-form">
+      <div class="modal-head">
+        <h2 id="banDialogTitle" data-i18n="admin.ban_title">Kullanıcıyı Yasakla</h2>
+        <p id="banTargetCopy" class="modal-desc"></p>
+      </div>
+      <div class="field">
         <label for="banDurationSelect" data-i18n="admin.ban_duration_label">Yasaklama süresi</label>
         <select id="banDurationSelect">
           <option value="0" data-i18n="admin.ban_perm">Kalıcı (Süresiz)</option>
@@ -468,18 +840,18 @@
           <option value="custom" data-i18n="admin.ban_custom">Özel süre (saat gir)</option>
         </select>
       </div>
-      <div id="banCustomField" class="admin-dialog-field" hidden>
+      <div id="banCustomField" class="field" hidden>
         <label for="banCustomHours" data-i18n="admin.ban_custom_label">Özel süre (saat cinsinden)</label>
         <input id="banCustomHours" type="number" min="1" max="87600" step="1" placeholder="Örn. 12 veya 48" data-i18n-placeholder="admin.ban_custom_placeholder">
       </div>
-      <div class="admin-dialog-field">
-        <label for="banReasonInput" data-i18n="admin.ban_reason_label">Yasaklama sebebi (isteğe bağlı — e-posta ve giriş hatasında görünür)</label>
+      <div class="field">
+        <label for="banReasonInput" data-i18n="admin.ban_reason_label">Yasaklama sebebi (isteğe bağlı; e-posta ve giriş hatasında görünür)</label>
         <input id="banReasonInput" type="text" maxlength="240" placeholder="Örn. Kullanım şartları ihlali…" data-i18n-placeholder="admin.ban_reason_placeholder">
       </div>
-      <p id="banDialogError" class="admin-dialog-err" hidden></p>
-      <div class="admin-dialog-actions">
-        <button id="banCancelBtn" class="quiet" type="button" data-i18n="admin.btn_cancel">Vazgeç</button>
-        <button id="banSubmitBtn" class="button" type="submit" data-i18n="admin.ban_submit">Yasakla ve E-posta Gönder</button>
+      <p id="banDialogError" class="form-err" hidden></p>
+      <div class="modal-actions">
+        <button id="banCancelBtn" class="btn btn-subtle" type="button" data-i18n="admin.btn_cancel">Vazgeç</button>
+        <button id="banSubmitBtn" class="btn btn-danger" type="submit" data-i18n="admin.ban_submit">Yasakla ve E-posta Gönder</button>
       </div>
     </form>
   </dialog>

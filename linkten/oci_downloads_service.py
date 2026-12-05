@@ -1,6 +1,7 @@
 """Serve only Linkten's OCI operations on a group-restricted Unix socket."""
 from datetime import datetime, timezone
 import json
+import math
 import os
 import re
 import socket
@@ -58,9 +59,10 @@ class ObjectRequests:
             disposition = body['disposition']
             fd_info = os.fstat(fds[0])
             size = body['size']
-            if (not stat.S_ISREG(fd_info.st_mode) or not 0 < size <= 2 * 1024**3
+            if (not stat.S_ISREG(fd_info.st_mode) or type(size) is not int or not 0 < size <= 2 * 1024**3
                     or size != fd_info.st_size or body['content_type'] != mime
-                    or not disposition.isascii() or not disposition.startswith('attachment; ')
+                    or not isinstance(disposition, str) or not disposition.isascii()
+                    or not disposition.startswith('attachment; ')
                     or '\r' in disposition or '\n' in disposition or len(disposition) > 4096):
                 raise ValueError('invalid upload')
             with os.fdopen(os.dup(fds[0]), 'rb') as stream:
@@ -72,8 +74,11 @@ class ObjectRequests:
             raise ValueError('unexpected file descriptor')
         if action in ('link', 'write_link'):
             expires = body['expires']
+            if not isinstance(expires, (int, float)) or isinstance(expires, bool) or not math.isfinite(expires):
+                raise ValueError('invalid expiry')
             now = time.time()
-            if not now < expires <= now + 3600:
+            max_ttl = 1800 if action == 'write_link' else 3600
+            if not now < expires <= now + max_ttl:
                 raise ValueError('invalid expiry')
             access_type = 'ObjectWrite' if action == 'write_link' else 'ObjectRead'
             par = self.client.create_preauthenticated_request(
@@ -101,7 +106,10 @@ class Handler(BaseRequestHandler):
             if not payload.endswith(b'\n') and len(payload) < 8192:
                 with self.request.makefile('rb') as stream:
                     payload += stream.readline(8192 - len(payload))
-            response = self.server.operations.run(json.loads(payload), fds)
+            parsed = json.loads(payload)
+            if not isinstance(parsed, dict):
+                raise ValueError('invalid payload')
+            response = self.server.operations.run(parsed, fds)
         except Exception as error:
             response = {'error': getattr(error, 'code', type(error).__name__),
                         'status': getattr(error, 'status', None)}

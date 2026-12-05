@@ -34,8 +34,10 @@ from .instagram_photos import prepare_images
 from .ios_media import prepare_photos
 from .media import download_details, extension
 from .media_pipeline import register_media_pipeline
+from . import network_guard
 from .network_guard import validate_destination
 from .process_runner import register_process_runner
+from . import subscriptions
 from .quota_policy import (
     ACTIVE,
     Cancelled,
@@ -218,6 +220,8 @@ class RemoteWorkerContext:
         else:
             self.SPOTIFY_CACHE_DIR = self.DATA
         self.YOUTUBE_PROXY = os.environ.get('YOUTUBE_PROXY', 'socks5://127.0.0.1:40000').strip()
+        if self.YOUTUBE_PROXY:
+            network_guard.allow_local_proxy(self.YOUTUBE_PROXY)
         self.YTDLP_WORKER_PYTHON = os.environ.get('YTDLP_WORKER_PYTHON', '/opt/akis-worker/venv/bin/python')
         self.DOWNLOAD_RATE = os.environ.get('DOWNLOAD_RATE', '256M').strip()
         self.NGINX_ACCEL = False
@@ -299,14 +303,45 @@ class RemoteWorkerContext:
             return bool(items) and all((directory / f"photo-{item['index']}.jpg").is_file() for item in items)
         return (directory / ('video.' + extension(job))).is_file() or bool(job.get('_oci_uploaded'))
 
-    def owner_bytes(self, _owner):
-        return 0
+    def _dir_file_bytes(self, path):
+        total = 0
+        try:
+            with os.scandir(path) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                        elif entry.is_dir(follow_symlinks=False):
+                            total += self._dir_file_bytes(entry.path)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        return total
 
-    def is_vip_owner(self, _owner):
-        return True
+    def owner_bytes(self, owner):
+        if not owner:
+            return 0
+        with self.lock:
+            matched_ids = [
+                jid for jid, job in self.jobs.items()
+                if job.get('owner') == owner and job.get('status') not in ('cancelled', 'error')
+            ]
+        total = 0
+        for jid in matched_ids:
+            job_dir = self.DATA / jid
+            if job_dir.is_dir():
+                total += self._dir_file_bytes(job_dir)
+        return total
 
-    def member_disk_limit(self, _owner):
-        return None
+    def is_vip_owner(self, owner):
+        return not str(owner or '').startswith('guest:')
+
+    def member_disk_limit(self, owner):
+        if str(owner or '').startswith('guest:'):
+            return self.GUEST_DISK_BYTES
+        plus_disk = subscriptions.PLANS['plus']['quotas']['disk_bytes']
+        return max(self.MEMBER_DISK_BYTES, plus_disk)
 
     def _valid_write_url(self, write_url):
         if not isinstance(write_url, str) or not write_url or len(write_url) > 2048:
@@ -443,6 +478,7 @@ class RemoteWorkerContext:
         return False
 
     def start(self):
+        network_guard.install()
         threading.Thread(target=self.warm_extractor, daemon=True, name='akis-warm').start()
         for t in self.worker_threads[:self.WORKER_COUNT]:
             t.start()
@@ -453,30 +489,37 @@ class RemoteWorkerContext:
             ).start()
         threading.Thread(target=self._cleaner_loop, daemon=True, name='akis-remote-cleaner').start()
 
+    def sweep_expired_once(self):
+        now = time.time()
+        expired_ids = []
+        with self.lock:
+            for jid, job in list(self.jobs.items()):
+                if job.get('status') not in ACTIVE and now - float(job.get('updated') or now) > self.TTL:
+                    self.jobs.pop(jid, None)
+                    expired_ids.append(jid)
+            known_ids = set(self.jobs.keys())
+        for jid in expired_ids:
+            self.cancel_prewarm(jid)
+            self.clear_ephemeral_cookies(jid)
+            shutil.rmtree(self.DATA / jid, ignore_errors=True)
+        if self.DATA.is_dir():
+            for path in self.DATA.iterdir():
+                try:
+                    if path.is_dir() and JOB_ID_RE.fullmatch(path.name) and path.name not in known_ids:
+                        if now - path.stat().st_mtime > self.TTL:
+                            with self.lock:
+                                still_unknown = path.name not in self.jobs
+                            if still_unknown:
+                                self.cancel_prewarm(path.name)
+                                self.clear_ephemeral_cookies(path.name)
+                                shutil.rmtree(path, ignore_errors=True)
+                except OSError:
+                    continue
+
     def _cleaner_loop(self):
         while True:
             try:
-                now = time.time()
-                expired_dirs = []
-                with self.lock:
-                    for jid, job in list(self.jobs.items()):
-                        if job.get('status') not in ACTIVE and now - float(job.get('updated') or now) > self.TTL:
-                            self.jobs.pop(jid, None)
-                            expired_dirs.append(self.DATA / jid)
-                    known_ids = set(self.jobs.keys())
-                for d in expired_dirs:
-                    shutil.rmtree(d, ignore_errors=True)
-                if self.DATA.is_dir():
-                    for path in self.DATA.iterdir():
-                        try:
-                            if path.is_dir() and JOB_ID_RE.fullmatch(path.name) and path.name not in known_ids:
-                                if now - path.stat().st_mtime > self.TTL:
-                                    with self.lock:
-                                        still_unknown = path.name not in self.jobs
-                                    if still_unknown:
-                                        shutil.rmtree(path, ignore_errors=True)
-                        except OSError:
-                            continue
+                self.sweep_expired_once()
             except Exception:
                 self.app.logger.exception('Remote worker cleaner failed')
             time.sleep(60)
@@ -825,7 +868,12 @@ def make_handler(ctx, token):
                     merged.update(job_data)
                     merged['id'] = jid
                     merged.setdefault('timings', {})
-                    merged['owner'] = 'guest:worker' if body.get('is_guest') else 'member:worker'
+                    expected_prefix = 'guest:' if body.get('is_guest') else 'member:'
+                    raw_owner_tag = body.get('owner_tag')
+                    if isinstance(raw_owner_tag, str) and re.fullmatch(r'(?:guest|member):[a-f0-9]{16,64}', raw_owner_tag):
+                        merged['owner'] = expected_prefix + raw_owner_tag.split(':', 1)[1]
+                    else:
+                        merged['owner'] = expected_prefix + jid
                     merged['cancel_requested'] = False
                     merged['dismiss_requested'] = False
                     merged['_submitted_action'] = action
@@ -895,6 +943,7 @@ def make_handler(ctx, token):
 
 
 def main():
+    network_guard.install()
     host = os.environ.get('AKIS_WORKER_HOST', '127.0.0.1')
     port = int(os.environ.get('AKIS_WORKER_PORT', '18200'))
     token = os.environ.get('AKIS_WORKER_TOKEN', '').strip()

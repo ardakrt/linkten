@@ -5,6 +5,7 @@ import hashlib
 import html as _html
 from html.parser import HTMLParser
 import json
+import math
 from pathlib import Path
 import re
 import threading
@@ -128,13 +129,39 @@ def normalize_lang_choice(value: str | None) -> str:
     return norm if norm else 'auto'
 
 
-def parse_accept_language(header: str | None) -> str | None:
-    if not header or not isinstance(header, str):
+_COUNTRY_LANG_MAP: dict[str, str] = {
+    'TR': 'tr',
+    'DE': 'de',
+    'AT': 'de',
+    'ES': 'es',
+    'MX': 'es',
+    'AR': 'es',
+    'CO': 'es',
+    'CL': 'es',
+    'PE': 'es',
+    'FR': 'fr',
+    'BR': 'pt',
+    'PT': 'pt',
+}
+
+
+def _country_to_lang(country: str | None) -> str | None:
+    if not country or not isinstance(country, str):
         return None
+    code = country.strip().upper()
+    lang = _COUNTRY_LANG_MAP.get(code)
+    if lang and lang in supported_codes():
+        return lang
+    return None
+
+
+def _parse_accept_language_weights(header: str | None) -> list[tuple[str, float]]:
+    if not header or not isinstance(header, str):
+        return []
     codes = set(supported_codes())
-    best_lang = None
-    best_q = -1.0
-    for idx, raw_part in enumerate(header.split(',')):
+    best_by_lang: dict[str, float] = {}
+    order: list[str] = []
+    for raw_part in header.split(','):
         part = raw_part.strip()
         if not part:
             continue
@@ -145,30 +172,53 @@ def parse_accept_language(header: str | None) -> str | None:
             continue
         q = 1.0
         for param in pieces[1:]:
-            if param.startswith('q='):
+            if param.lower().startswith('q='):
                 try:
-                    q = float(param[2:])
+                    q = float(param[2:].strip())
                 except ValueError:
                     q = 0.0
-        if q > best_q:
-            best_q = q
-            best_lang = primary
-    return best_lang if best_q > 0 else None
+        if not math.isfinite(q) or q <= 0:
+            continue
+        if primary not in best_by_lang:
+            order.append(primary)
+            best_by_lang[primary] = q
+        elif q > best_by_lang[primary]:
+            best_by_lang[primary] = q
+    return sorted(((lang, best_by_lang[lang]) for lang in order), key=lambda item: -item[1])
 
 
-def resolve_lang(*, explicit: str | None = None, cookie_val: str | None = None, user_pref: str | None = None, accept_lang: str | None = None) -> str:
+def parse_accept_language(header: str | None) -> str | None:
+    ranked = _parse_accept_language_weights(header)
+    return ranked[0][0] if ranked else None
+
+
+def resolve_lang(
+    *,
+    explicit: str | None = None,
+    cookie_val: str | None = None,
+    user_pref: str | None = None,
+    accept_lang: str | None = None,
+    country: str | None = None,
+) -> str:
     for candidate in (explicit, cookie_val, user_pref):
         if candidate and str(candidate).strip().lower() != 'auto':
             norm = normalize_lang(candidate)
             if norm:
                 return norm
-    from_header = parse_accept_language(accept_lang)
-    if from_header:
-        return from_header
+    ranked = _parse_accept_language_weights(accept_lang)
+    country_lang = _country_to_lang(country)
+    if ranked:
+        best_lang = ranked[0][0]
+        # Prefer the visitor's local country language when Chrome/OS sends an English-first
+        # bilingual header (e.g. "en-US,en;q=0.9,tr;q=0.8" in Turkey) with no explicit choice.
+        if best_lang == 'en' and country_lang and country_lang != 'en':
+            if any(lang == country_lang for lang, _q in ranked[1:]):
+                return country_lang
+        return best_lang
     raw_accept = str(accept_lang or '').strip()
     if raw_accept and raw_accept != '*' and 'en' in supported_codes():
         return 'en'
-    return DEFAULT_LANG
+    return country_lang or DEFAULT_LANG
 
 
 def get_locale_section(lang: str | None, section: str) -> dict:
@@ -225,6 +275,7 @@ def get_request_lang() -> str:
         cookie_val=cookie_val,
         user_pref=user_pref,
         accept_lang=request.headers.get('Accept-Language'),
+        country=request.headers.get('CF-IPCountry'),
     )
     g.lang = lang
     return lang

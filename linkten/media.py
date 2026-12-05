@@ -1,8 +1,11 @@
 """Media selection and explicit approximate-size estimates."""
+import contextlib
 import os
 from pathlib import Path
 import re
 import secrets
+import shutil
+import threading
 from urllib.parse import quote
 import zipfile
 from .ios_media import efg_duration
@@ -10,6 +13,9 @@ AUDIO_RATES=(128,192,320)
 AUDIO_FORMATS=('mp3','m4a','opus','flac')
 AUDIO_QUALITIES=(128,192,320,'lossless')
 AUDIO_MIMETYPES={'mp3':'audio/mpeg','m4a':'audio/mp4','opus':'audio/ogg','flac':'audio/flac'}
+MIN_FREE_BYTES = 9 * 1024 ** 3  # Matches quota_policy.MIN_FREE_BYTES
+_PHOTOS_ZIP_LOCK_GUARD = threading.Lock()
+_PHOTOS_ZIP_LOCKS = {}
 
 
 def shortcut_quality_labels(formats):
@@ -192,7 +198,26 @@ def transfer_profile(platform):
     return bounded('FRAGMENTS', default_fragments, 1, 16), bounded('CHUNK_MIB', 10, 1, 10)
 
 
-def prepack_photos_zip(job_dir, count, *, grant_acl=None):
+@contextlib.contextmanager
+def _photos_zip_lock(key):
+    with _PHOTOS_ZIP_LOCK_GUARD:
+        entry = _PHOTOS_ZIP_LOCKS.get(key)
+        if entry is None:
+            entry = [threading.Lock(), 0]
+            _PHOTOS_ZIP_LOCKS[key] = entry
+        entry[1] += 1
+        lock = entry[0]
+    try:
+        with lock:
+            yield
+    finally:
+        with _PHOTOS_ZIP_LOCK_GUARD:
+            entry[1] -= 1
+            if entry[1] <= 0 and _PHOTOS_ZIP_LOCKS.get(key) is entry:
+                _PHOTOS_ZIP_LOCKS.pop(key, None)
+
+
+def prepack_photos_zip(job_dir, count, *, grant_acl=None, min_free_bytes=None):
     """Build or reuse an uncompressed store-mode ZIP archive for Shortcut photo galleries."""
     job_dir = Path(job_dir)
     if not 1 <= int(count or 0) <= 20:
@@ -200,22 +225,33 @@ def prepack_photos_zip(job_dir, count, *, grant_acl=None):
     zip_path = job_dir / 'photos.zip'
     if zip_path.is_file() and zip_path.stat().st_size > 0:
         return zip_path
-    photos = [job_dir / f'photo-{idx}.jpg' for idx in range(count)]
-    if not all(p.is_file() for p in photos):
-        return None
-    tmp_zip = job_dir / f'photos.zip.{secrets.token_hex(6)}.tmp'
-    try:
-        with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_STORED) as zf:
-            for idx, p in enumerate(photos, start=1):
-                zf.write(p, arcname=f'LINKTEN-{idx:02d}.jpg')
-        tmp_zip.chmod(0o640)
-        tmp_zip.replace(zip_path)
-    except Exception:
-        tmp_zip.unlink(missing_ok=True)
-        raise
-    if grant_acl is not None:
-        grant_acl(job_dir, zip_path)
-    return zip_path
+    lock_key = str(job_dir.resolve()) if job_dir.exists() else str(job_dir)
+    with _photos_zip_lock(lock_key):
+        if zip_path.is_file() and zip_path.stat().st_size > 0:
+            return zip_path
+        photos = [job_dir / f'photo-{idx}.jpg' for idx in range(count)]
+        if not all(p.is_file() for p in photos):
+            return None
+        required_free = MIN_FREE_BYTES if min_free_bytes is None else int(min_free_bytes)
+        try:
+            photos_total = sum(p.stat().st_size for p in photos)
+            if shutil.disk_usage(job_dir).free < required_free + photos_total:
+                return None
+        except OSError:
+            return None
+        tmp_zip = job_dir / f'photos.zip.{secrets.token_hex(6)}.tmp'
+        try:
+            with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_STORED) as zf:
+                for idx, p in enumerate(photos, start=1):
+                    zf.write(p, arcname=f'LINKTEN-{idx:02d}.jpg')
+            tmp_zip.chmod(0o640)
+            tmp_zip.replace(zip_path)
+        except Exception:
+            tmp_zip.unlink(missing_ok=True)
+            raise
+        if grant_acl is not None:
+            grant_acl(job_dir, zip_path)
+        return zip_path
 
 
 def _bound_filters(quality, *, raw_height=False):
@@ -259,7 +295,8 @@ def output_options(
     template = 'download:AKIS_PROGRESS {"format":%(info.format_id)j,"progress":{"downloaded_bytes":%(progress.downloaded_bytes|0)s,"total_bytes":%(progress.total_bytes|0)s,"total_bytes_estimate":%(progress.total_bytes_estimate|0)s,"speed":%(progress.speed|0)s}}'
     fragments, chunk = transfer_profile(platform)
     common = ['--newline', '--progress', '--progress-delta', '0.5', '--progress-template', template, '--no-colors', '--limit-rate', rate,
-              '--concurrent-fragments', str(fragments), '--buffer-size', '256K']
+              '--concurrent-fragments', str(fragments), '--buffer-size', '256K',
+              '--postprocessor-args', 'ffmpeg_i:-protocol_whitelist file,pipe']
     if platform in ('YouTube', 'Spotify') and mode != 'audio':
         common.extend(['--http-chunk-size', str(chunk) + 'M'])
     if clip_start is not None and clip_end is not None:

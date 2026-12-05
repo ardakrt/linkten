@@ -6,10 +6,11 @@ import re
 from flask import Response, g, has_request_context, jsonify, redirect, request
 
 from . import i18n, mailer, seo
+from .accounts import client_ip_bucket
 
 UPDATED = '26.11.2026'
 DEFAULT_CONTACT = os.environ.get('LEGAL_CONTACT_EMAIL', 'destek@linkten.app').strip() or 'destek@linkten.app'
-DEFAULT_ORIGIN = os.environ.get('PUBLIC_ORIGIN', 'https://linkten.app').rstrip('/')
+DEFAULT_ORIGIN = seo.PUBLIC_ORIGIN.rstrip('/')
 _EMAIL_RE = re.compile(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
 
 
@@ -18,9 +19,7 @@ def _contact():
 
 
 def _origin():
-    if has_request_context() and request.host:
-        return f'{request.scheme}://{request.host}'
-    return os.environ.get('APP_ORIGIN', '').strip().rstrip('/') or DEFAULT_ORIGIN
+    return seo.PUBLIC_ORIGIN.rstrip('/')
 
 
 def _toc_items(items):
@@ -476,8 +475,13 @@ def register_legal(app, base, ctx=None):
         topic_label = topics.get(topic_key) or topics.get('other') or 'Destek'
 
         client_ip = request.remote_addr or ''
+        ip_bucket = client_ip_bucket(client_ip)
         if ctx is not None and getattr(ctx, 'accounts', None) is not None:
-            if ctx.accounts.limited('support-ip', client_ip, 5, 900) or ctx.accounts.limited('support-email', email, 3, 900):
+            if (
+                ctx.accounts.limited('support-ip', ip_bucket, 5, 900)
+                or ctx.accounts.limited('support-email', email, 3, 900)
+                or ctx.accounts.limited('support-global', 'global', 50, 3600)
+            ):
                 return jsonify(error='Çok fazla destek talebi gönderdin. Birkaç dakika sonra tekrar dene veya doğrudan e-posta gönder.'), 429
 
         user = getattr(g, 'video_user', None)

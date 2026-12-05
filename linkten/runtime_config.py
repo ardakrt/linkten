@@ -25,6 +25,23 @@ from .oci_downloads import OciDownloads
 from .remote_client import RemoteWorkerClient, RemoteWorkerUnavailable
 from .reuse import reuse_images, reuse_metadata, reuse_output
 
+_LOOPBACK_PEERS = frozenset(('127.0.0.1', '::1', '::ffff:127.0.0.1'))
+
+
+class _LoopbackProxyFix:
+    """Record raw TCP peer in environ['linkten.peer_addr'] and trust X-Forwarded-* only from loopback."""
+
+    def __init__(self, wsgi_app, **proxy_kwargs):
+        self.app = wsgi_app
+        self.proxied = ProxyFix(wsgi_app, **proxy_kwargs)
+
+    def __call__(self, environ, start_response):
+        peer = (environ.get('REMOTE_ADDR') or '').strip()
+        environ['linkten.peer_addr'] = peer
+        if peer in _LOOPBACK_PEERS:
+            return self.proxied(environ, start_response)
+        return self.app(environ, start_response)
+
 
 def init_runtime(ctx):
     """Initialize Flask app, env settings, runtime locks/queues, and shared refs on ctx."""
@@ -34,7 +51,7 @@ def init_runtime(ctx):
     base = '/indir'
 
     flask_app = Flask(__name__, static_folder=str(root / 'static'), static_url_path=base + '/static')
-    flask_app.wsgi_app = ProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1)
+    flask_app.wsgi_app = _LoopbackProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1)
     flask_app.secret_key = os.environ['SESSION_SECRET']
     flask_app.config.update(
         MAX_CONTENT_LENGTH=6 * 1024 * 1024,
@@ -66,6 +83,8 @@ def init_runtime(ctx):
     remote_worker = RemoteWorkerClient(remote_worker_url, remote_worker_token, flask_app.logger) if (remote_worker_url and remote_worker_token) else None
 
     def notify_job_waiters():
+        if hasattr(ctx, 'invalidate_owner_bytes'):
+            ctx.invalidate_owner_bytes()
         with ctx.lock:
             ctx.job_seq += 1
             ctx.job_cv.notify_all()

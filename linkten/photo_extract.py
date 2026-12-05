@@ -1,6 +1,7 @@
 """Isolated gallery metadata adapter. Never treats video covers as photos."""
 import json
 import logging
+import os
 import sys
 import re
 from urllib.parse import urlsplit
@@ -13,6 +14,7 @@ _NET_GUARD_INSTALLED = False
 def _ensure_network_guard():
     global _NET_GUARD_INSTALLED
     if not _NET_GUARD_INSTALLED:
+        os.environ.setdefault('AKIS_IS_EXTRACTOR_WORKER', '1')
         network_guard.install()
         _NET_GUARD_INSTALLED = True
 

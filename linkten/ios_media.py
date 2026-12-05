@@ -97,7 +97,7 @@ def _fps_matches(candidate_fps, target_fps):
 
 
 def _join_format_ids(ids):
-    if not ids or not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.:-]+', value) for value in ids):
+    if not ids or not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]*', value) for value in ids):
         return None
     return '+'.join(ids)
 
@@ -288,9 +288,12 @@ def instant_qualities(info, qualities):
 
 
 def inspect_streams(file, tools):
-    result = subprocess.run([str(Path(tools)/'ffprobe'), '-v', 'error',
+    result = subprocess.run([
+        str(Path(tools) / 'ffprobe'), '-v', 'error',
+        '-protocol_whitelist', 'file,pipe',
         '-show_entries', 'stream=codec_type,codec_name,codec_tag_string,pix_fmt,width,height,bit_rate,duration:format=duration',
-        '-of', 'json', str(file)], capture_output=True, text=True, timeout=15, check=True)
+        '-of', 'json', str(file),
+    ], capture_output=True, text=True, timeout=15, check=True)
     parsed = json.loads(result.stdout)
     streams = parsed.get('streams') or []
     fmt_dur = (parsed.get('format') or {}).get('duration')
@@ -358,7 +361,13 @@ def _record_stream_duration(streams, probed_out):
             continue
 
 
-WATERMARK_PNG = Path(__file__).resolve().parent / 'static' / 'watermark-linkten.png'
+_WATERMARK_PKG_PATH = Path(__file__).resolve().parent.parent / 'static' / 'watermark-linkten.png'
+_WATERMARK_FLAT_PATH = Path(__file__).resolve().parent / 'static' / 'watermark-linkten.png'
+WATERMARK_PNG = (
+    _WATERMARK_PKG_PATH
+    if (_WATERMARK_PKG_PATH.is_file() or not _WATERMARK_FLAT_PATH.is_file())
+    else _WATERMARK_FLAT_PATH
+)
 
 
 def prepare_photos(file, tools, run, platform=None, probed_out=None, watermark=False, watermark_path=None):
@@ -407,8 +416,9 @@ def prepare_photos(file, tools, run, platform=None, probed_out=None, watermark=F
                 *_rate_cap_options(video, file),
                 '-pix_fmt', 'yuv420p', '-threads', threads,
             ]
-            run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', '-threads', threads,
-                 '-i', str(file), '-i', str(wm_file),
+            run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-threads', threads,
+                 '-protocol_whitelist', 'file,pipe', '-i', str(file),
+                 '-protocol_whitelist', 'file,pipe', '-i', str(wm_file),
                  '-filter_complex', filter_graph,
                  '-map', '[vout]', '-map', '0:a:0?', '-map_metadata', '-1',
                  *video_encode, *audio_options, '-movflags', '+faststart', str(temporary)])
@@ -426,7 +436,8 @@ def prepare_photos(file, tools, run, platform=None, probed_out=None, watermark=F
                                  '-coder', '1', '-deblock', '0:0',
                                  *_rate_cap_options(video, file),
                                  '-pix_fmt', 'yuv420p', '-threads', threads]
-            run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', '-threads', threads, '-i', str(file),
+            run([str(Path(tools)/'ffmpeg'), '-nostdin', '-y', '-threads', threads,
+                 '-protocol_whitelist', 'file,pipe', '-i', str(file),
                  '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1',
                  *video_options, *audio_options, '-movflags', '+faststart', str(temporary)])
         if not temporary.is_file() or not temporary.stat().st_size:

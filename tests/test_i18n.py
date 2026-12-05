@@ -113,6 +113,73 @@ class I18nEngineTests(unittest.TestCase):
             ),
             'tr',
         )
+        # Bilingual English-first Accept-Language from Turkey prefers Turkish when no explicit choice is set.
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='en-US,en;q=0.9,tr;q=0.8',
+                country='TR',
+            ),
+            'tr',
+        )
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='en-US,tr;q=0.9,en;q=0.8',
+                country='tr',
+            ),
+            'tr',
+        )
+        # English-only visitor in Turkey or zero-weighted Turkish stays English.
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='en-US,en;q=0.9',
+                country='TR',
+            ),
+            'en',
+        )
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='en-US,en;q=0.9,tr;q=0',
+                country='TR',
+            ),
+            'en',
+        )
+        # Non-English primary language, explicit override, or non-matching country stay respected.
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='de-DE,de;q=0.9,tr;q=0.8',
+                country='TR',
+            ),
+            'de',
+        )
+        self.assertEqual(
+            i18n.resolve_lang(
+                cookie_val='en',
+                accept_lang='en-US,en;q=0.9,tr;q=0.8',
+                country='TR',
+            ),
+            'en',
+        )
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='en-US,en;q=0.9,tr;q=0.8',
+                country='US',
+            ),
+            'en',
+        )
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='en-US,en;q=0.9,de;q=0.8',
+                country='DE',
+            ),
+            'de',
+        )
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang=None,
+                country='DE',
+            ),
+            'de',
+        )
 
     def test_translate_backend_text_and_payload(self):
         self.assertEqual(
@@ -251,6 +318,29 @@ class I18nHttpAndTemplatesTests(unittest.TestCase):
         self.assertEqual(en_payload['lang'], 'en')
         self.assertNotIn('literals', en_payload)
         self.assertGreater(len(en_payload.get('ui', {})), 200)
+
+        tr_bilingual_home = self.guest.get(
+            '/indir/',
+            headers={
+                'Accept-Language': 'en-US,en;q=0.9,tr;q=0.8',
+                'CF-IPCountry': 'TR',
+            },
+        )
+        self.assertEqual(tr_bilingual_home.status_code, 200)
+        tr_bi_html = tr_bilingual_home.get_data(as_text=True)
+        self.assertIn('<html lang="tr"', tr_bi_html)
+        self.assertEqual(_extract_i18n_payload(tr_bi_html)['lang'], 'tr')
+
+        res_auto_bi = self.guest.post(
+            '/indir/api/language',
+            json={'lang': 'auto'},
+            headers={
+                'Accept-Language': 'en-US,en;q=0.9,tr;q=0.8',
+                'CF-IPCountry': 'TR',
+            },
+        )
+        self.assertEqual(res_auto_bi.status_code, 200)
+        self.assertEqual(res_auto_bi.get_json()['lang'], 'tr')
 
         for path, expected in (
             ('/indir/ayarlar?lang=en', 'Language'),

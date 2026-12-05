@@ -1,6 +1,7 @@
 """Apple Shortcuts API key, job orchestration, and item delivery routes for Linkten."""
 
 import base64
+import threading
 
 from flask import Blueprint, g, jsonify, request
 
@@ -123,6 +124,8 @@ def register_shortcuts(ctx):
     """Register shortcut API key and Shortcuts-compatible job endpoints on ctx.app."""
     base = ctx.BASE
     bp = Blueprint('shortcuts', __name__)
+    _base64_sem = threading.BoundedSemaphore(2)
+    ctx._base64_sem = _base64_sem
     ctx.build_shortcut_job_dict = lambda job_id, job: _build_shortcut_job_dict(ctx, job_id, job)
 
     @bp.route(base + '/api/shortcut-key', methods=['GET', 'POST'])
@@ -266,6 +269,8 @@ def register_shortcuts(ctx):
     def shortcut_image(job_id, index):
         inline = request.args.get('inline') == '1'
         want_base64 = request.args.get('encoding') == 'base64'
+        if want_base64 and not getattr(g, 'shortcut_request', False):
+            return jsonify(error='Base64 kodlama yalnızca Kestirme isteklerinde kullanılabilir.'), 403
         with ctx.lock:
             job = ctx.owned_job(job_id)
             if not job or ctx.job_expired(job) or job['status'] != 'complete' or job.get('media_type') != 'image':
@@ -275,13 +280,20 @@ def register_shortcuts(ctx):
             target = ctx.DATA / job_id / ('photo-' + str(index) + '.jpg')
         if not target.is_file():
             return jsonify(error='Fotoğrafın süresi doldu.'), 404
-        raw_bytes = None
+        encoded_b64 = None
         if want_base64:
+            if not _base64_sem.acquire(blocking=False):
+                return jsonify(error='Çok fazla görsel işleniyor. Birkaç saniye sonra tekrar dene.'), 429
             try:
-                raw_bytes = target.read_bytes()
-            except OSError:
-                return jsonify(error='Fotoğrafın süresi doldu.'), 404
-            img_size = len(raw_bytes)
+                try:
+                    raw_bytes = target.read_bytes()
+                except OSError:
+                    return jsonify(error='Fotoğrafın süresi doldu.'), 404
+                img_size = len(raw_bytes)
+                encoded_b64 = base64.b64encode(raw_bytes).decode('ascii')
+                raw_bytes = None
+            finally:
+                _base64_sem.release()
         else:
             try:
                 img_size = target.stat().st_size
@@ -306,7 +318,7 @@ def register_shortcuts(ctx):
             # Opt-in text transport avoids native Shortcuts HTTP image coercion.
             # Keep the existing authenticated JPEG download unchanged.
             return jsonify(
-                content_base64=base64.b64encode(raw_bytes).decode('ascii'),
+                content_base64=encoded_b64,
                 filename=filename,
                 mime_type='image/jpeg',
             )

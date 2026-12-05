@@ -7,6 +7,7 @@ import re
 import select
 import selectors
 import subprocess
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
@@ -15,6 +16,7 @@ from .download_errors import classify_download_error
 from .progress_info import observe_process_phase, update_progress
 
 BAD_WARP_PREFIXES = ('2a09:bac1:',)
+_REAL_POPEN = subprocess.Popen
 
 
 def _dir_size_bytes(directory, glob_pattern=None):
@@ -46,22 +48,48 @@ def register_process_runner(ctx):
         ctx._retire_primary_extractor = False
     if not hasattr(ctx, '_extractor_gen'):
         ctx._extractor_gen = 0
+    if not hasattr(ctx, '_warp_fail_jobs'):
+        ctx._warp_fail_jobs = {}
+    if not getattr(ctx, 'YTDLP_WORKER_PYTHON', ''):
+        ctx.YTDLP_WORKER_PYTHON = sys.executable
 
-    def command(url, *, playlist_items='1', cookies_file=None, skip_site_cookies=False):
+    def _resolve_worker_python():
+        configured = str(getattr(ctx, 'YTDLP_WORKER_PYTHON', '') or '').strip()
+        if configured:
+            return configured
+        if getattr(ctx.subprocess, 'Popen', _REAL_POPEN) is not _REAL_POPEN:
+            return ''
+        return sys.executable
+
+    def command(url, *, playlist_items=None, cookies_file=None, skip_site_cookies=False, is_guest=False, owner=None):
+        guest = bool(is_guest or (isinstance(owner, str) and owner.startswith('guest:')))
+        max_bytes = getattr(ctx, 'GUEST_DISK_BYTES', ctx.MAX_BYTES) if guest else ctx.MAX_BYTES
+        max_duration = (
+            getattr(ctx, 'GUEST_MAX_DURATION', 900)
+            if guest
+            else getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
+        )
         args = [
             ctx.YTDLP, '--ignore-config', '--no-playlist', '--no-warnings',
+            '--hls-prefer-native',
             '--use-extractors',
             'youtube.*,twitter.*,tiktok.*,vm.tiktok,instagram.*,facebook.*,reddit.*,soundcloud.*,twitch.*,pinterest.*,threads.*,bluesky.*,vimeo.*,end',
             '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
             '--js-runtimes', 'deno:' + ctx.DENO, '--ffmpeg-location', ctx.FFMPEG,
-            '--max-filesize', str(ctx.MAX_BYTES), '--match-filter', f'!is_live & duration <=? {getattr(ctx, "MEMBER_MAX_DURATION", 2700)}',
+            '--max-filesize', str(max_bytes), '--match-filter', f'!is_live & duration <=? {max_duration}',
             '--', url,
         ]
         host = (urlsplit(url).hostname or '').lower()
         # A status can include both its own and a quoted video's media. Keep one
         # entry even during a fresh download, without breaking card-only videos.
         if host in ('x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'):
-            args = args[:-2] + ['--playlist-items', str(playlist_items)] + args[-2:]
+            x_items = str(playlist_items) if playlist_items is not None else '1'
+            args = args[:-2] + ['--playlist-items', x_items] + args[-2:]
+        elif host == 'instagram.com' or host.endswith('.instagram.com'):
+            ig_items = str(playlist_items) if playlist_items is not None else '1:21'
+            args = args[:-2] + ['--playlist-items', ig_items] + args[-2:]
+        else:
+            args = args[:-2] + ['--playlist-end', '1'] + args[-2:]
         if host == 'tiktok.com' or host.endswith('.tiktok.com'):
             args = args[:-2] + ['--force-ipv4'] + args[-2:]
         if host == 'youtu.be' or host == 'youtube.com' or host.endswith('.youtube.com'):
@@ -90,8 +118,9 @@ def register_process_runner(ctx):
         return args
 
     def _start_extractor_proc():
+        worker_py = _resolve_worker_python() or sys.executable
         return ctx.subprocess.Popen(
-            [ctx.YTDLP_WORKER_PYTHON, '-u', str(ctx.ROOT / 'extractor_worker.py')],
+            [worker_py, '-u', str(ctx.ROOT / 'extractor_worker.py')],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
@@ -135,6 +164,8 @@ def register_process_runner(ctx):
     def _stdout_ready(stream, timeout=0.0):
         if stream is None:
             return None
+        if isinstance(stream, io.BytesIO):
+            return (not stream.closed) and (stream.tell() < len(stream.getbuffer()))
         if hasattr(select, 'poll'):
             try:
                 poller = select.poll()
@@ -232,7 +263,8 @@ def register_process_runner(ctx):
             _kill_proc(proc, close_pipes=True)
 
     def warm_extractor():
-        if not ctx.YTDLP_WORKER_PYTHON or not Path(ctx.YTDLP_WORKER_PYTHON).is_file():
+        worker_py = _resolve_worker_python()
+        if not worker_py or not Path(worker_py).is_file():
             return
         if ctx.extractor_lock.acquire(blocking=False):
             try:
@@ -299,19 +331,41 @@ def register_process_runner(ctx):
         if u.hostname not in ('127.0.0.1', 'localhost', '::1') or not u.port or not Path(ctx.WARP_CLI).is_file():
             return False
         with ctx.warp_lock:
+            now = time.monotonic()
+            active_statuses = getattr(ctx, 'ACTIVE', ('queued', 'inspecting', 'downloading', 'cancelling'))
+            is_guest_job = False
+            other_non_guest_active = False
             if job_id:
                 with ctx.lock:
                     job_ref = ctx.jobs.get(job_id)
                     if job_ref and job_ref.get('cancel_requested'):
                         raise ctx.Cancelled()
                     warp_rotations = int((job_ref or {}).get('timings', {}).get('warp_rotations', 0) or 0)
+                    is_guest_job = bool(job_ref and str(job_ref.get('owner') or '').startswith('guest:'))
+                    if is_guest_job:
+                        other_non_guest_active = any(
+                            jid != job_id
+                            and j.get('status') in active_statuses
+                            and not str(j.get('owner') or '').startswith('guest:')
+                            for jid, j in ctx.jobs.items()
+                        )
                 if warp_rotations >= 1:
                     return False
-            now = time.monotonic()
+                fail_jobs = getattr(ctx, '_warp_fail_jobs', None)
+                if not isinstance(fail_jobs, dict):
+                    fail_jobs = {}
+                    ctx._warp_fail_jobs = fail_jobs
+                for stale_id in [k for k, ts in fail_jobs.items() if (now - ts) > 120.0]:
+                    fail_jobs.pop(stale_id, None)
+                fail_jobs[job_id] = now
+                if is_guest_job and (other_non_guest_active or len(fail_jobs) < 2):
+                    return False
             last_rot = getattr(ctx, '_last_warp_rotation', None)
             if last_rot is not None and (now - last_rot) < 60.0:
                 return False
             ctx._last_warp_rotation = now
+            if isinstance(getattr(ctx, '_warp_fail_jobs', None), dict):
+                ctx._warp_fail_jobs.clear()
             ctx.stop_extractor()
             clear_yt_meta = getattr(ctx, '_clear_youtube_meta_cache', None)
             if callable(clear_yt_meta):
@@ -353,7 +407,7 @@ def register_process_runner(ctx):
                 ctx.app.logger.warning('WARP rotated for YouTube (%s -> %s)', previous_ip or 'unknown', chosen_ip or 'connected')
             return connected
 
-    def _spawn_process(args, directory, logfile, out, persistent, primary_persistent):
+    def _spawn_process(args, directory, logfile, out, persistent, primary_persistent, *, capture_output=False):
         """Start or reuse a persistent extractor worker or spawn a direct subprocess."""
         if not persistent:
             return ctx.subprocess.Popen(
@@ -393,7 +447,10 @@ def register_process_runner(ctx):
             Path(str(arg)).name.startswith('.cookies') and Path(str(arg)).name.endswith('.txt')
             for arg in args
         )
-        payload = (json.dumps(dict(args=args[1:], log=str(logfile), ephemeral=ephemeral)) + '\n').encode()
+        req_payload = dict(args=args[1:], log=None if capture_output else str(logfile), ephemeral=ephemeral)
+        if capture_output:
+            req_payload['capture'] = True
+        payload = (json.dumps(req_payload) + '\n').encode()
         try:
             proc.stdin.write(payload)
             proc.stdin.flush()
@@ -452,143 +509,181 @@ def register_process_runner(ctx):
     def _exec_managed_process(args, directory, timeout, job_id, *, cancel_check=None, track_progress=True, log_name='process.log'):
         """Execute an extractor or ffmpeg subprocess/worker with bounded logs and progress tracking."""
         logfile = directory / log_name
-        persistent = bool(ctx.YTDLP_WORKER_PYTHON) and args[0] == ctx.YTDLP
+        worker_py = _resolve_worker_python()
+        persistent = bool(worker_py) and bool(args) and args[0] == ctx.YTDLP
         primary_persistent = persistent and ctx.extractor_lock.acquire(blocking=False)
         poll_wait = 0.05 if cancel_check else 0.08
         ephemeral_run = any(
             Path(str(arg)).name.startswith('.cookies') and Path(str(arg)).name.endswith('.txt')
             for arg in args
         )
-        with logfile.open('wb') as out:
-            should_retire = False
-            proc = None
-            returncode = None
-            retire = False
-            primary_gen = None
+        dump_json_run = '--dump-single-json' in args
+        sensitive_log = bool(ephemeral_run or dump_json_run)
+        capture_in_memory = bool(persistent and dump_json_run)
+        captured_output = None
+        captured_overflow = False
+        should_retire = False
+        proc = None
+        returncode = None
+        retire = False
+        primary_gen = None
+        try:
+            out = None
             try:
-                proc = _spawn_process(args, directory, logfile, out, persistent, primary_persistent)
-                if primary_persistent and proc is not None:
-                    primary_gen = getattr(proc, '_akis_gen', None)
-                start = time.monotonic()
-                security_check = 0
-                quota_check = start + 2.0
-                disk_check = 0
-                progress_check = 0
-                last_log_size = -1
+                if not capture_in_memory:
+                    out = logfile.open('wb')
+                    if sensitive_log and os.name != 'nt':
+                        try:
+                            os.chmod(logfile, 0o600)
+                        except OSError:
+                            pass
                 try:
-                    while True:
-                        with ctx.lock:
-                            job = ctx.jobs.get(job_id)
-                            cancel_req = bool(not job or job.get('cancel_requested'))
-                            job_status = job.get('status') if job else None
-                        if cancel_req or (cancel_check and cancel_check()):
-                            raise ctx.Cancelled()
-                        now_sec = time.monotonic()
-                        if now_sec >= security_check:
+                    proc = _spawn_process(
+                        args, directory, logfile, out, persistent, primary_persistent,
+                        capture_output=capture_in_memory,
+                    )
+                    if primary_persistent and proc is not None:
+                        primary_gen = getattr(proc, '_akis_gen', None)
+                    start = time.monotonic()
+                    security_check = 0
+                    quota_check = start + 2.0
+                    disk_check = 0
+                    progress_check = 0
+                    last_log_size = -1
+                    try:
+                        while True:
                             with ctx.lock:
-                                job_cur = ctx.jobs.get(job_id)
-                                if not job_cur:
-                                    raise ctx.Cancelled()
-                                job_snap = dict(job_cur)
-                            ctx.check_job_access(job_snap)
-                            if now_sec >= quota_check:
+                                job = ctx.jobs.get(job_id)
+                                cancel_req = bool(not job or job.get('cancel_requested'))
+                                job_status = job.get('status') if job else None
+                            if cancel_req or (cancel_check and cancel_check()):
+                                raise ctx.Cancelled()
+                            now_sec = time.monotonic()
+                            if now_sec >= security_check:
                                 with ctx.lock:
                                     job_cur = ctx.jobs.get(job_id)
                                     if not job_cur:
                                         raise ctx.Cancelled()
-                                    disk_limit = ctx.member_disk_limit(job_cur['owner'])
-                                    if disk_limit is not None and ctx.owner_bytes(job_cur['owner']) > disk_limit:
-                                        raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
-                                quota_check = now_sec + 3.0
-                            if directory.name == 'preview' and _dir_size_bytes(directory, '*') > 10 * 1024 * 1024:
-                                raise ValueError('Ses örneği için kaynak dosya çok büyük.')
-                            security_check = now_sec + 3.0
-                        if persistent and _stdout_ready(proc.stdout, 0.0):
-                            reply = proc.stdout.readline()
-                            if not reply:
-                                raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
-                            response = json.loads(reply)
-                            returncode = response['returncode']
-                            retire = response.get('retire', False) or ephemeral_run
-                            break
-                        if proc.poll() is not None:
+                                    job_snap = dict(job_cur)
+                                ctx.check_job_access(job_snap)
+                                if now_sec >= quota_check:
+                                    with ctx.lock:
+                                        job_cur = ctx.jobs.get(job_id)
+                                        if not job_cur:
+                                            raise ctx.Cancelled()
+                                        disk_limit = ctx.member_disk_limit(job_cur['owner'])
+                                        if disk_limit is not None and ctx.owner_bytes(job_cur['owner']) > disk_limit:
+                                            raise ValueError('Dosya kotan doldu. Daha düşük kaliteyle yeniden dene.')
+                                    quota_check = now_sec + 3.0
+                                if directory.name == 'preview' and _dir_size_bytes(directory, '*') > 10 * 1024 * 1024:
+                                    raise ValueError('Ses örneği için kaynak dosya çok büyük.')
+                                security_check = now_sec + 3.0
+                            if persistent and _stdout_ready(proc.stdout, 0.0):
+                                reply = proc.stdout.readline()
+                                if not reply:
+                                    raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
+                                response = json.loads(reply)
+                                returncode = response['returncode']
+                                retire = response.get('retire', False) or ephemeral_run
+                                if 'output' in response:
+                                    captured_output = response.get('output')
+                                captured_overflow = bool(response.get('overflow'))
+                                break
+                            if proc.poll() is not None:
+                                if persistent:
+                                    raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
+                                returncode = proc.returncode
+                                break
+                            if time.monotonic() - start > timeout:
+                                raise ctx.TransientError('Bağlantı zaman aşımına uğradı. Yeniden deneyebilirsin.')
+                            now = time.monotonic()
+                            if now >= disk_check:
+                                if _dir_size_bytes(directory) > 2 * ctx.MAX_BYTES + 32 * 1024 * 1024:
+                                    raise ValueError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
+                                if not capture_in_memory and logfile.is_file() and logfile.stat().st_size > 8 * 1024 * 1024:
+                                    raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
+                                disk_check = now + 0.5
+                            if not capture_in_memory:
+                                log_size = logfile.stat().st_size if (now >= progress_check and logfile.is_file()) else last_log_size
+                                if track_progress and job_status == 'downloading' and now >= progress_check and log_size != last_log_size:
+                                    with logfile.open('rb') as stream:
+                                        stream.seek(max(0, log_size - 3000))
+                                        tail = stream.read().decode('utf-8', 'replace')
+                                    with ctx.lock:
+                                        job_cur = ctx.jobs.get(job_id)
+                                        if job_cur:
+                                            prev_prog = (
+                                                job_cur.get('progress'),
+                                                job_cur.get('phase'),
+                                                job_cur.get('speed'),
+                                                job_cur.get('eta'),
+                                            )
+                                            update_progress(job_cur, tail)
+                                            observe_process_phase(job_cur, now)
+                                            cur_prog = (
+                                                job_cur.get('progress'),
+                                                job_cur.get('phase'),
+                                                job_cur.get('speed'),
+                                                job_cur.get('eta'),
+                                            )
+                                            if cur_prog != prev_prog:
+                                                if hasattr(ctx, 'job_seq'):
+                                                    ctx.job_seq += 1
+                                                ctx.job_cv.notify_all()
+                                if now >= progress_check:
+                                    last_log_size = log_size
+                                    progress_check = now + 0.3
                             if persistent:
-                                raise ValueError('İndirici yeniden başlatılıyor. Bağlantıyı tekrar gönder.')
-                            returncode = proc.returncode
-                            break
-                        if time.monotonic() - start > timeout:
-                            raise ctx.TransientError('Bağlantı zaman aşımına uğradı. Yeniden deneyebilirsin.')
-                        now = time.monotonic()
-                        if now >= disk_check:
-                            if _dir_size_bytes(directory) > 2 * ctx.MAX_BYTES + 32 * 1024 * 1024:
-                                raise ValueError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
-                            if logfile.stat().st_size > 8 * 1024 * 1024:
-                                raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
-                            disk_check = now + 0.5
-                        log_size = logfile.stat().st_size if now >= progress_check else last_log_size
-                        if track_progress and job_status == 'downloading' and now >= progress_check and log_size != last_log_size:
-                            with logfile.open('rb') as stream:
-                                stream.seek(max(0, log_size - 3000))
-                                tail = stream.read().decode('utf-8', 'replace')
+                                if _stdout_ready(proc.stdout, poll_wait) is None:
+                                    ctx.time.sleep(poll_wait)
+                            else:
+                                try:
+                                    proc.wait(timeout=poll_wait)
+                                except subprocess.TimeoutExpired:
+                                    pass
+                                except TypeError:
+                                    ctx.time.sleep(poll_wait)
+                    finally:
+                        if track_progress:
                             with ctx.lock:
                                 job_cur = ctx.jobs.get(job_id)
                                 if job_cur:
-                                    prev_prog = (
-                                        job_cur.get('progress'),
-                                        job_cur.get('phase'),
-                                        job_cur.get('speed'),
-                                        job_cur.get('eta'),
-                                    )
-                                    update_progress(job_cur, tail)
-                                    observe_process_phase(job_cur, now)
-                                    cur_prog = (
-                                        job_cur.get('progress'),
-                                        job_cur.get('phase'),
-                                        job_cur.get('speed'),
-                                        job_cur.get('eta'),
-                                    )
-                                    if cur_prog != prev_prog:
-                                        if hasattr(ctx, 'job_seq'):
-                                            ctx.job_seq += 1
-                                        ctx.job_cv.notify_all()
-                        if now >= progress_check:
-                            last_log_size = log_size
-                            progress_check = now + 0.3
-                        if persistent:
-                            if _stdout_ready(proc.stdout, poll_wait) is None:
-                                ctx.time.sleep(poll_wait)
-                        else:
-                            try:
-                                proc.wait(timeout=poll_wait)
-                            except subprocess.TimeoutExpired:
-                                pass
-                            except TypeError:
-                                ctx.time.sleep(poll_wait)
+                                    observe_process_phase(job_cur, time.monotonic(), finished=True)
+                        with ctx._extractor_pool_lock:
+                            cur_gen = getattr(ctx, '_extractor_gen', 0)
+                            retire_flag = bool(getattr(ctx, '_retire_primary_extractor', False))
+                            gen_mismatch = (
+                                primary_persistent
+                                and primary_gen is not None
+                                and primary_gen != cur_gen
+                            )
+                            should_retire = retire or ephemeral_run or (primary_persistent and (retire_flag or gen_mismatch))
+                            if primary_persistent and should_retire:
+                                ctx._retire_primary_extractor = False
+                        _cleanup_process(proc, persistent, primary_persistent, returncode, should_retire)
                 finally:
-                    if track_progress:
-                        with ctx.lock:
-                            job_cur = ctx.jobs.get(job_id)
-                            if job_cur:
-                                observe_process_phase(job_cur, time.monotonic(), finished=True)
-                    with ctx._extractor_pool_lock:
-                        cur_gen = getattr(ctx, '_extractor_gen', 0)
-                        retire_flag = bool(getattr(ctx, '_retire_primary_extractor', False))
-                        gen_mismatch = (
-                            primary_persistent
-                            and primary_gen is not None
-                            and primary_gen != cur_gen
-                        )
-                        should_retire = retire or ephemeral_run or (primary_persistent and (retire_flag or gen_mismatch))
-                        if primary_persistent and should_retire:
-                            ctx._retire_primary_extractor = False
-                    _cleanup_process(proc, persistent, primary_persistent, returncode, should_retire)
+                    if primary_persistent:
+                        ctx.extractor_lock.release()
+                        _retire_stale_primary_after_release()
+                        if should_retire:
+                            threading.Thread(target=ctx.warm_extractor, daemon=True).start()
             finally:
-                if primary_persistent:
-                    ctx.extractor_lock.release()
-                    _retire_stale_primary_after_release()
-                    if should_retire:
-                        threading.Thread(target=ctx.warm_extractor, daemon=True).start()
-        text = logfile.read_text(errors='replace')
+                if out is not None:
+                    out.close()
+            if captured_overflow:
+                raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
+            if captured_output is not None:
+                text = captured_output
+            elif logfile.is_file():
+                text = logfile.read_text(errors='replace')
+            else:
+                text = ''
+        finally:
+            if sensitive_log:
+                try:
+                    logfile.unlink(missing_ok=True)
+                except OSError:
+                    pass
         if returncode:
             details = next((line for line in reversed(text.splitlines()) if 'ERROR:' in line), 'Downloader failed')
             ctx.app.logger.warning('Downloader: %s', re.sub(r'https?://\S+', '[URL]', details)[:600])

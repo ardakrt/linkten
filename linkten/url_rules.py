@@ -7,7 +7,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 from .download_errors import DownloadError, TransientError
 from .network_guard import validate_host
@@ -141,7 +141,7 @@ def video_key(url, platform, video_index=None):
             identity = parse_qs(u.query).get('v', [''])[0] if path == '/watch' else path.split('/')[-1]
     elif platform == 'X':
         identity = re.search(r'/status/(\d+)', path).group(1)
-        video = re.search(r'/video/(\d+)$', path)
+        video = re.search(r'/video/([1-8])$', path)
         idx = int(video_index) if video_index is not None else (int(video.group(1)) if video else 1)
         identity += ':video:' + str(idx)
     elif platform == 'Facebook':
@@ -177,10 +177,22 @@ def _valid_reddit_url(host, path):
     ))
 
 
+_SOUNDCLOUD_FEED_TABS = frozenset({
+    'tracks', 'likes', 'reposts', 'albums', 'sets',
+    'popular-tracks', 'following', 'followers', 'comments',
+})
+
+
 def _valid_soundcloud_url(host, path):
     if host == 'on.soundcloud.com':
         return bool(re.fullmatch(r'/[A-Za-z0-9_-]+', path))
-    return bool(re.fullmatch(r'/[A-Za-z0-9_.-]+/(?:sets/)?[A-Za-z0-9_.-]+', path))
+    match = re.fullmatch(r'/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)', path)
+    if not match:
+        return False
+    artist, slug = match.group(1).lower(), match.group(2).lower()
+    if artist in ('sets', 'discover', 'stream', 'search', 'you', 'charts') or slug in _SOUNDCLOUD_FEED_TABS:
+        return False
+    return True
 
 
 def _valid_twitch_url(host, path):
@@ -220,8 +232,17 @@ def register_url_rules(ctx):
             raise ValueError('Geçerli bir video bağlantısı gir.')
         u = urlsplit(cleaned)
         host = (u.hostname or '').lower()
-        if u.scheme != 'https' or u.username or u.password or u.port not in (None, 443):
+        if u.scheme != 'https' or '@' in u.netloc or u.username or u.password or u.port not in (None, 443):
             raise ValueError('https:// ile başlayan bir video bağlantısı gir.')
+        raw_path = u.path
+        decoded_once = unquote(raw_path)
+        decoded_twice = unquote(decoded_once)
+        for path_variant in (raw_path, decoded_once, decoded_twice):
+            low_variant = path_variant.lower()
+            if '%2f' in low_variant or '%5c' in low_variant or '\\' in path_variant:
+                raise ValueError('Geçerli bir video bağlantısı gir.')
+            if any(seg in ('.', '..') for seg in path_variant.split('/')):
+                raise ValueError('Geçerli bir video bağlantısı gir.')
         platform = next((name for domain, name in DOMAINS.items()
                          if host == domain or host.endswith('.' + domain)), None)
         if not platform or host not in HOSTS:
@@ -233,7 +254,7 @@ def register_url_rules(ctx):
                 or bool(re.fullmatch(r'/(shorts|embed)/[A-Za-z0-9_-]{11}', path))
                 or bool(is_youtube_playlist_url(cleaned)))
         elif platform == 'X':
-            valid = bool(re.fullmatch(r'/(?:[^/]+/status|i/(?:web/)?status)/\d+(?:/video/\d+)?', path))
+            valid = bool(re.fullmatch(r'/(?:[^/]+/status|i/(?:web/)?status)/\d+(?:/video/[1-8])?', path))
         elif platform == 'Instagram':
             valid = bool(re.fullmatch(r'/(p|reel|reels|tv)/[A-Za-z0-9_-]+', path))
         elif platform == 'Facebook':

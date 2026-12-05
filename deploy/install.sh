@@ -25,9 +25,21 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now video-downloader.service
 sleep 2
 curl -fsS http://127.0.0.1:8188/indir/api/session
+sudo install -d -m 755 /etc/nginx/snippets
+sudo install -m 644 /opt/video-downloader/deploy/00-linkten-limits.conf /etc/nginx/conf.d/00-linkten-limits.conf
+sudo install -m 644 /opt/video-downloader/deploy/cloudflare-ips.conf /etc/nginx/conf.d/cloudflare-ips.conf
+sudo install -m 644 /opt/video-downloader/deploy/linkten-api-locations.conf /etc/nginx/snippets/linkten-api-locations.conf
 sudo install -m 644 /opt/video-downloader/deploy/video-downloader.conf /etc/nginx/conf.d/video-downloader.conf
+installed_domain_conf=0
+if test -f /etc/letsencrypt/live/linkten.app/fullchain.pem && test -f /etc/letsencrypt/live/video.ardakaratas.com.tr/fullchain.pem; then
+    sudo install -m 644 /opt/video-downloader/deploy/video-domain.conf /etc/nginx/conf.d/video-domain.conf
+    installed_domain_conf=1
+fi
 if ! sudo nginx -t; then
-    sudo rm /etc/nginx/conf.d/video-downloader.conf
+    sudo rm -f /etc/nginx/conf.d/video-downloader.conf /etc/nginx/conf.d/00-linkten-limits.conf /etc/nginx/conf.d/cloudflare-ips.conf /etc/nginx/snippets/linkten-api-locations.conf
+    if test "$installed_domain_conf" -eq 1; then
+        sudo rm -f /etc/nginx/conf.d/video-domain.conf
+    fi
     exit 1
 fi
 sudo systemctl reload nginx

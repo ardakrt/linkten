@@ -29,9 +29,9 @@ class OciDownloads:
         except ValueError:
             self._max_inflight_remote = 6
         try:
-            self._remote_reserve_bytes = max(1, int(os.environ.get('OCI_REMOTE_RESERVE_BYTES', str(256 * 1024 * 1024))))
+            self._remote_reserve_bytes = max(1, int(os.environ.get('OCI_REMOTE_RESERVE_BYTES', str(512 * 1024 * 1024))))
         except ValueError:
-            self._remote_reserve_bytes = 256 * 1024 * 1024
+            self._remote_reserve_bytes = 512 * 1024 * 1024
         with self.state.db() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS oci_downloads (
@@ -52,12 +52,100 @@ class OciDownloads:
                     created REAL NOT NULL
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS oci_read_pars (
+                    par_id TEXT PRIMARY KEY,
+                    bucket TEXT NOT NULL,
+                    job_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    access_uri TEXT NOT NULL,
+                    expires REAL NOT NULL,
+                    scope TEXT NOT NULL DEFAULT 'share'
+                )
+            """)
             db.execute("CREATE INDEX IF NOT EXISTS oci_downloads_job ON oci_downloads(bucket, job_id)")
             db.execute("CREATE INDEX IF NOT EXISTS oci_downloads_expires ON oci_downloads(bucket, expires)")
             db.execute("CREATE INDEX IF NOT EXISTS oci_job_refs_source ON oci_job_refs(source_job_id)")
+            db.execute("CREATE INDEX IF NOT EXISTS oci_read_pars_job ON oci_read_pars(bucket, job_id)")
+            db.execute("CREATE INDEX IF NOT EXISTS oci_read_pars_expires ON oci_read_pars(bucket, expires)")
 
     def enabled(self):
         return bool(self.bucket)
+
+    def stats(self):
+        """Return read-only summary metrics of OCI Object Storage usage and state."""
+        now = time.time()
+        max_b = int(self.max_bytes or 0)
+        if not self.enabled():
+            return {
+                'enabled': False,
+                'bucket': None,
+                'used_bytes': 0,
+                'max_bytes': max_b,
+                'used_pct': 0.0,
+                'object_count': 0,
+                'inflight_count': 0,
+                'active_refs': 0,
+                'pending_par_deletes': 0,
+            }
+        try:
+            with self.state.db() as db:
+                row = db.execute(
+                    "SELECT COALESCE(SUM(bytes), 0), "
+                    "COALESCE(SUM(CASE WHEN uploaded=1 THEN 1 ELSE 0 END), 0), "
+                    "COALESCE(SUM(CASE WHEN uploaded=0 AND expires>? THEN 1 ELSE 0 END), 0) "
+                    "FROM oci_downloads WHERE bucket=?",
+                    (now, self.bucket),
+                ).fetchone()
+                used_bytes = int(row[0] or 0) if row else 0
+                object_count = int(row[1] or 0) if row else 0
+                db_inflight = int(row[2] or 0) if row else 0
+                active_refs = int(db.execute("SELECT COUNT(*) FROM oci_job_refs").fetchone()[0] or 0)
+                pending_par_deletes = int(
+                    db.execute("SELECT COUNT(*) FROM oci_pending_par_deletes").fetchone()[0] or 0
+                )
+            with self._transfer_lock:
+                mem_inflight = len(self._uploading)
+            inflight_count = max(db_inflight, mem_inflight)
+            used_pct = round((100.0 * used_bytes) / max_b, 1) if max_b > 0 else 0.0
+            return {
+                'enabled': True,
+                'bucket': self.bucket,
+                'used_bytes': used_bytes,
+                'max_bytes': max_b,
+                'used_pct': used_pct,
+                'object_count': object_count,
+                'inflight_count': inflight_count,
+                'active_refs': active_refs,
+                'pending_par_deletes': pending_par_deletes,
+            }
+        except Exception as error:
+            self._report("stats", error)
+            return {
+                'enabled': True,
+                'bucket': self.bucket,
+                'used_bytes': 0,
+                'max_bytes': max_b,
+                'used_pct': 0.0,
+                'object_count': 0,
+                'inflight_count': 0,
+                'active_refs': 0,
+                'pending_par_deletes': 0,
+            }
+
+    def has_object(self, job_id):
+        """Return True if an active uploaded OCI object exists for job_id."""
+        if not self.enabled() or not job_id:
+            return False
+        try:
+            with self.state.db() as db:
+                row = db.execute(
+                    "SELECT 1 FROM oci_downloads WHERE bucket=? AND job_id=? AND uploaded=1 AND expires>? LIMIT 1",
+                    (self.bucket, job_id, time.time()),
+                ).fetchone()
+            return row is not None
+        except Exception:
+            return False
 
     def register_ref(self, job_id, source_job_id):
         """Track a reused job reference so the shared OCI object is not purged while active."""
@@ -137,14 +225,51 @@ class OciDownloads:
             self._report("upload", error)
             return False
 
-    def download_url(self, job_id, expires):
+    def download_url(self, job_id, expires, *, ttl_s=None):
         try:
+            now = time.time()
             with self._link_lock:
+                if ttl_s is not None:
+                    ttl_val = float(ttl_s)
+                    if ttl_val <= 0:
+                        return None
+                    with self.state.db() as db:
+                        item = db.execute(
+                            "SELECT name, expires FROM oci_downloads WHERE bucket=? AND job_id=? "
+                            "AND expires>? AND uploaded=1 ORDER BY rowid DESC LIMIT 1",
+                            (self.bucket, job_id, now),
+                        ).fetchone()
+                        if item is None:
+                            return None
+                        name, obj_expires = item
+                        max_exp = min(float(obj_expires), float(expires) if expires else float(obj_expires))
+                        if max_exp <= now:
+                            return None
+                        reuse_floor = now + min(60.0, ttl_val * 0.5)
+                        cached_share = db.execute(
+                            "SELECT access_uri FROM oci_read_pars WHERE bucket=? AND job_id=? AND name=? "
+                            "AND scope='share' AND expires>? ORDER BY expires DESC LIMIT 1",
+                            (self.bucket, job_id, name, reuse_floor),
+                        ).fetchone()
+                    if cached_share is not None:
+                        return cached_share[0]
+                    par_expires = min(max_exp, now + ttl_val)
+                    if par_expires <= now:
+                        return None
+                    par = self._call('link', name=name, expires=par_expires)
+                    access_uri = par['url']
+                    with self.state.db() as db:
+                        db.execute(
+                            "INSERT OR REPLACE INTO oci_read_pars (par_id, bucket, job_id, name, access_uri, expires, scope) "
+                            "VALUES (?,?,?,?,?,?,?)",
+                            (par['id'], self.bucket, job_id, name, access_uri, par_expires, 'share'),
+                        )
+                    return access_uri
                 with self.state.db() as db:
                     item = db.execute(
                         "SELECT name, access_uri FROM oci_downloads WHERE bucket=? AND job_id=? "
                         "AND expires=? AND expires>? AND uploaded=1 ORDER BY rowid DESC LIMIT 1",
-                        (self.bucket, job_id, expires, time.time()),
+                        (self.bucket, job_id, expires, now),
                     ).fetchone()
                 if item is None:
                     return None
@@ -159,6 +284,55 @@ class OciDownloads:
         except Exception as error:
             self._report("download link", error)
             return None
+
+    def share_download_url(self, job_id, expires, *, ttl_s=300):
+        """Mint or reuse a short-lived (default 5-minute) read PAR for public share redirects."""
+        return self.download_url(job_id, expires, ttl_s=ttl_s)
+
+    def revoke_read_par(self, job_id):
+        """Immediately invalidate cached read PAR(s) for job_id and delete them in OCI."""
+        if not self.enabled() or not job_id:
+            return False
+        par_ids = []
+        try:
+            with self._link_lock:
+                with self.state.db() as db:
+                    rows = db.execute(
+                        "SELECT name, par_id FROM oci_downloads WHERE bucket=? AND job_id=? "
+                        "AND uploaded=1 AND (par_id IS NOT NULL OR access_uri IS NOT NULL)",
+                        (self.bucket, job_id),
+                    ).fetchall()
+                    for name, pid in rows:
+                        if pid:
+                            par_ids.append(pid)
+                        db.execute("UPDATE oci_downloads SET par_id=NULL, access_uri=NULL WHERE name=?", (name,))
+                    share_rows = db.execute(
+                        "SELECT par_id FROM oci_read_pars WHERE bucket=? AND job_id=?",
+                        (self.bucket, job_id),
+                    ).fetchall()
+                    for (pid,) in share_rows:
+                        if pid:
+                            par_ids.append(pid)
+                    db.execute("DELETE FROM oci_read_pars WHERE bucket=? AND job_id=?", (self.bucket, job_id))
+            if not par_ids:
+                return False
+            for pid in dict.fromkeys(par_ids):
+                try:
+                    self._delete('delete_link', pid, 'PreauthenticatedRequestNotFound')
+                except Exception as error:
+                    self._report("revoke read par", error)
+                    try:
+                        with self.state.db() as db:
+                            db.execute(
+                                "INSERT OR IGNORE INTO oci_pending_par_deletes (par_id, created) VALUES (?,?)",
+                                (pid, time.time()),
+                            )
+                    except Exception:
+                        pass
+            return True
+        except Exception as error:
+            self._report("revoke read par", error)
+            return False
 
     def prepare_remote_upload(self, job_id, filename, expires):
         """Create a short-lived ObjectWrite PAR URL for direct worker upload to OCI."""
@@ -285,10 +459,18 @@ class OciDownloads:
 
     def purge_expired(self):
         try:
+            now = time.time()
             with self.state.db() as db:
                 pending_pars = [
                     row[0] for row in db.execute(
                         "SELECT par_id FROM oci_pending_par_deletes ORDER BY created LIMIT 100"
+                    ).fetchall()
+                ]
+                expired_read_pars = [
+                    row[0] for row in db.execute(
+                        "SELECT par_id FROM oci_read_pars WHERE bucket=? AND (expires<=? OR NOT EXISTS "
+                        "(SELECT 1 FROM oci_downloads d WHERE d.name=oci_read_pars.name)) LIMIT 100",
+                        (self.bucket, now),
                     ).fetchall()
                 ]
                 db.execute(
@@ -303,7 +485,7 @@ class OciDownloads:
                     "(SELECT 1 FROM oci_job_refs r JOIN snapshots s ON s.id=r.job_id "
                     "WHERE r.source_job_id=oci_downloads.job_id))) "
                     "ORDER BY expires LIMIT 100",
-                    (self.bucket, time.time()),
+                    (self.bucket, now),
                 ).fetchall()
             for pending_par_id in pending_pars:
                 try:
@@ -312,6 +494,13 @@ class OciDownloads:
                         db.execute("DELETE FROM oci_pending_par_deletes WHERE par_id=?", (pending_par_id,))
                 except Exception as error:
                     self._report("retire write par", error)
+            for read_par_id in expired_read_pars:
+                try:
+                    self._delete('delete_link', read_par_id, 'PreauthenticatedRequestNotFound')
+                    with self.state.db() as db:
+                        db.execute("DELETE FROM oci_read_pars WHERE par_id=?", (read_par_id,))
+                except Exception as error:
+                    self._report("retire read par", error)
             if not items:
                 return
             for name, in items:
@@ -324,6 +513,11 @@ class OciDownloads:
                         current = db.execute(
                             "SELECT par_id, bytes, uploaded FROM oci_downloads WHERE name=?", (name,),
                         ).fetchone()
+                        extra_pars = [
+                            row[0] for row in db.execute(
+                                "SELECT par_id FROM oci_read_pars WHERE name=?", (name,),
+                            ).fetchall()
+                        ]
                     if current is None:
                         continue
                     par_id, remaining, uploaded = current
@@ -333,8 +527,12 @@ class OciDownloads:
                         db.execute("UPDATE oci_downloads SET bytes=0, uploaded=0 WHERE name=?", (name,))
                 if par_id:
                     self._delete('delete_link', par_id, 'PreauthenticatedRequestNotFound')
+                for extra_pid in extra_pars:
+                    if extra_pid:
+                        self._delete('delete_link', extra_pid, 'PreauthenticatedRequestNotFound')
                 with self._link_lock:
                     with self.state.db() as db:
+                        db.execute("DELETE FROM oci_read_pars WHERE name=?", (name,))
                         db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
         except Exception as error:
             self._report("cleanup", error)

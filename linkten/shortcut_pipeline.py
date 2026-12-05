@@ -9,10 +9,13 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from flask import request
+from flask import g, request
 
 from .ios_media import efg_duration, native_format, native_format_for_height
 from .media import extension, output_options
+
+SHORTCUT_WAIT_GLOBAL_MAX = 8
+SHORTCUT_WAIT_MEMBER_MAX = 2
 
 
 def probe_tiktok_video_redirect(ctx, job_id, url):
@@ -88,22 +91,51 @@ def wait_for_shortcut_job(ctx, job_id, timeout=None):
     wait_s = ctx.SHORTCUT_POLL_WAIT if timeout is None else float(timeout)
     if wait_s <= 0:
         return
+    global_max = max(1, int(getattr(ctx, 'SHORTCUT_WAIT_GLOBAL_MAX', SHORTCUT_WAIT_GLOBAL_MAX)))
+    member_max = max(1, int(getattr(ctx, 'SHORTCUT_WAIT_MEMBER_MAX', SHORTCUT_WAIT_MEMBER_MAX)))
     deadline = time.monotonic() + wait_s
     with ctx.lock:
-        while True:
-            job = ctx.owned_job(job_id)
-            if not job or ctx.job_expired(job):
-                return
-            if job.get('status') not in ctx.ACTIVE:
-                return
-            if (job.get('_instant_menu') and not job.get('_deferred_choice')
-                    and not job.get('auto_prepare')
-                    and job.get('status') in ('queued', 'inspecting')):
-                return
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return
-            ctx.job_cv.wait(remaining)
+        job = ctx.owned_job(job_id)
+        if not job or ctx.job_expired(job):
+            return
+        if job.get('status') not in ctx.ACTIVE:
+            return
+        if (job.get('_instant_menu') and not job.get('_deferred_choice')
+                and not job.get('auto_prepare')
+                and job.get('status') in ('queued', 'inspecting')):
+            return
+        waiters = getattr(ctx, '_shortcut_waiters', None)
+        if waiters is None:
+            waiters = {}
+            ctx._shortcut_waiters = waiters
+        user = getattr(g, 'video_user', None)
+        member_key = (user.get('id') if isinstance(user, dict) and user.get('id') else None) or str(job.get('owner') or '')
+        total_waiters = sum(waiters.values())
+        member_waiters = waiters.get(member_key, 0)
+        if total_waiters >= global_max or member_waiters >= member_max:
+            return
+        waiters[member_key] = member_waiters + 1
+        try:
+            while True:
+                job = ctx.owned_job(job_id)
+                if not job or ctx.job_expired(job):
+                    return
+                if job.get('status') not in ctx.ACTIVE:
+                    return
+                if (job.get('_instant_menu') and not job.get('_deferred_choice')
+                        and not job.get('auto_prepare')
+                        and job.get('status') in ('queued', 'inspecting')):
+                    return
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                ctx.job_cv.wait(remaining)
+        finally:
+            left = waiters.get(member_key, 0) - 1
+            if left <= 0:
+                waiters.pop(member_key, None)
+            else:
+                waiters[member_key] = left
 
 
 def prewarm_active(ctx):

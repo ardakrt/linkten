@@ -134,10 +134,10 @@ def register_media_pipeline(ctx):
                 return parsed
         return None
 
-    def _meta_cache_get(cache_key, selected_video, photo_mode):
+    def _meta_cache_get(cache_key, selected_video, photo_mode, client_profile='std'):
         if not _meta_cache_enabled() or not cache_key:
             return None
-        key = (cache_key, int(selected_video or 1), bool(photo_mode))
+        key = (cache_key, int(selected_video or 1), bool(photo_mode), str(client_profile or 'std'))
         now = time.monotonic()
         with ctx._meta_cache_lock:
             entry = ctx._meta_cache.get(key)
@@ -152,14 +152,14 @@ def register_media_pipeline(ctx):
         except Exception:
             return None
 
-    def _meta_cache_put(cache_key, selected_video, photo_mode, text, *, platform=''):
+    def _meta_cache_put(cache_key, selected_video, photo_mode, text, *, platform='', client_profile='std'):
         if not _meta_cache_enabled() or not cache_key or not text or len(text) > 2 * 1024 * 1024:
             return
         try:
             blob = zlib.compress(text.encode('utf-8'), level=1)
         except Exception:
             return
-        key = (cache_key, int(selected_video or 1), bool(photo_mode))
+        key = (cache_key, int(selected_video or 1), bool(photo_mode), str(client_profile or 'std'))
         now = time.monotonic()
         with ctx._meta_cache_lock:
             for k in [k for k, v in ctx._meta_cache.items() if now >= v[0]]:
@@ -169,6 +169,15 @@ def register_media_pipeline(ctx):
                 for k in oldest:
                     ctx._meta_cache.pop(k, None)
             ctx._meta_cache[key] = (now + 180.0, blob, platform)
+
+    def _job_command(url, job, *, playlist_items=None, skip_site_cookies=False):
+        kw = {'skip_site_cookies': skip_site_cookies}
+        if playlist_items is not None:
+            kw['playlist_items'] = playlist_items
+        is_guest = str((job or {}).get('owner') or '').startswith('guest:')
+        if is_guest and _supports_kwarg(ctx.command, 'is_guest'):
+            kw['is_guest'] = True
+        return ctx.command(url, **kw)
 
     def _clear_youtube_meta_cache():
         with ctx._meta_cache_lock:
@@ -242,6 +251,7 @@ def register_media_pipeline(ctx):
                 audio_only=True,
                 mode='audio',
                 quality=req_q if req_q in AUDIO_RATES else 320,
+                _preseeded_inspect=True,
                 updated=time.time(),
             )
             job.update(download_settings(job, dur, mode='audio', platform='YouTube'))
@@ -340,26 +350,51 @@ def register_media_pipeline(ctx):
             threading.Thread(
                 target=prepack_photos_zip,
                 args=(directory, len(items)),
-                kwargs={'grant_acl': getattr(ctx, '_grant_nginx_access', None)},
+                kwargs={
+                    'grant_acl': getattr(ctx, '_grant_nginx_access', None),
+                    'min_free_bytes': getattr(ctx, 'MIN_FREE_BYTES', None),
+                },
                 daemon=True,
             ).start()
         ctx.accounts.finish_job(job_id, 'complete', job)
         ctx.clear_ephemeral_cookies(job_id)
 
-    def _image_runner(directory, job_id, count):
-        if count <= 1:
-            return lambda argv: ctx.run_process(argv, directory, 180, job_id)
-        return lambda argv: ctx._run_managed_process(
-            argv, directory, 180, job_id,
-            track_progress=False, log_name=f'photo-{threading.get_ident()}.log',
-        )
+    def _image_runner(directory, job_id, count, job=None):
+        def _run_image_cmd(argv):
+            is_ffmpeg = bool(argv) and Path(str(argv[0])).name.lower().startswith('ffmpeg')
+            if is_ffmpeg:
+                if job is not None:
+                    with _ffmpeg_slot(job):
+                        if count <= 1:
+                            return ctx.run_process(argv, directory, 180, job_id)
+                        return ctx._run_managed_process(
+                            argv, directory, 180, job_id,
+                            track_progress=False, log_name=f'photo-{threading.get_ident()}.log',
+                        )
+                sem = getattr(ctx, 'ffmpeg_semaphore', None)
+                if sem is not None:
+                    with sem:
+                        if count <= 1:
+                            return ctx.run_process(argv, directory, 180, job_id)
+                        return ctx._run_managed_process(
+                            argv, directory, 180, job_id,
+                            track_progress=False, log_name=f'photo-{threading.get_ident()}.log',
+                        )
+            if count <= 1:
+                return ctx.run_process(argv, directory, 180, job_id)
+            return ctx._run_managed_process(
+                argv, directory, 180, job_id,
+                track_progress=False, log_name=f'photo-{threading.get_ident()}.log',
+            )
+
+        return _run_image_cmd
 
     def _finalize_image_inspection(job, job_id, directory, info, images, args):
         """Download, verify, and publish carousel photo items for an inspected post."""
         with ctx.lock:
             job.update(status='downloading', phase='photos', title=info.get('title') or 'Fotoğraflar', progress=10)
             ctx.state.save(job)
-        items = ctx.prepare_images(images, directory, args, ctx.FFMPEG, _image_runner(directory, job_id, len(images)))
+        items = ctx.prepare_images(images, directory, args, ctx.FFMPEG, _image_runner(directory, job_id, len(images), job))
         _complete_image_job(job, job_id, directory, items)
 
     def _process_mixed_photos(job, job_id, directory):
@@ -380,8 +415,8 @@ def register_media_pipeline(ctx):
             has_ephemeral = job_id in ctx._ephemeral_cookies
             job.update(status='downloading', phase='photos', progress=10)
             ctx.state.save(job)
-        args = ctx.command(ctx._resolve_job_url(job), skip_site_cookies=has_ephemeral)
-        items = ctx.prepare_images(images, directory, args, ctx.FFMPEG, _image_runner(directory, job_id, len(images)))
+        args = _job_command(ctx._resolve_job_url(job), job, skip_site_cookies=has_ephemeral)
+        items = ctx.prepare_images(images, directory, args, ctx.FFMPEG, _image_runner(directory, job_id, len(images), job))
         _complete_image_job(job, job_id, directory, items, title=job.get('title') or 'Fotoğraflar')
 
     def _process_photo_post_media(job, job_id, directory, file, mode):
@@ -394,11 +429,14 @@ def register_media_pipeline(ctx):
         music = json.loads(music_file.read_text(encoding='utf-8')) if music_file.is_file() else None
         with ctx.lock:
             has_ephemeral = job_id in ctx._ephemeral_cookies
-        args = ctx.command(ctx._resolve_job_url(job), skip_site_cookies=has_ephemeral)
+        args = _job_command(ctx._resolve_job_url(job), job, skip_site_cookies=has_ephemeral)
         if mode == 'audio':
             if not music:
                 raise ValueError('Bu gönderide indirilebilen bir ses kanalı bulunamadı.')
-            downloaded = download_photo_music(music, directory, args, lambda cmd: ctx.run_process(cmd, directory, 180, job_id))
+            downloaded = download_photo_music(
+                music, directory, args, lambda cmd: ctx.run_process(cmd, directory, 180, job_id),
+                tools=ctx.FFMPEG,
+            )
             bitrate = str(int(job.get('quality') or 320)) + 'k'
             tmp = file.with_name('photo-audio.tmp.mp3')
             try:
@@ -461,10 +499,17 @@ def register_media_pipeline(ctx):
         candidates = job.get('_spotify_candidates') or []
         if candidates:
             yt_url, yt_id = candidates[0]['url'], candidates[0]['youtube_id']
-        else:
+        elif isinstance(track, dict) and track.get('verified') is True:
             yt_url, yt_id = spotify_media.match_spotify_track(
                 track, data_dir=_spotify_cache_dir(), ytdlp_search_fn=_spotify_search_runner(directory, job_id),
             )
+        else:
+            found = spotify_media.match_spotify_candidates(
+                track, data_dir=_spotify_cache_dir(), ytdlp_search_fn=_spotify_search_runner(directory, job_id), limit=1,
+            )
+            if not found:
+                raise ctx.DownloadError('Bu Spotify şarkısı için eşleşen bir ses kaynağı bulunamadı.', 'no_media')
+            yt_url, yt_id = found[0]['url'], found[0]['youtube_id']
         job['_resolved_youtube_url'] = yt_url
         job['_matched_youtube_id'] = yt_id
         return yt_url
@@ -485,14 +530,24 @@ def register_media_pipeline(ctx):
 
     def _process_spotify_inspect(job, job_id, directory, phase_start):
         preseeded = directory / 'spotify-track.json'
+        authoritative_meta = False
         if preseeded.is_file():
             try:
                 meta = json.loads(preseeded.read_text(encoding='utf-8'))
+                authoritative_meta = bool(isinstance(meta, dict) and meta.get('verified') is True)
             except (OSError, json.JSONDecodeError):
                 meta = spotify_media.fetch_spotify_metadata(job['url'])
+                authoritative_meta = True
         else:
             meta = spotify_media.fetch_spotify_metadata(job['url'])
+            authoritative_meta = True
         if meta['kind'] in ('playlist', 'album'):
+            if authoritative_meta and isinstance(meta.get('tracks'), list):
+                meta = dict(meta)
+                meta['tracks'] = [
+                    dict(t, verified=True) if isinstance(t, dict) else t
+                    for t in meta['tracks']
+                ]
             col_path = directory / 'spotify-collection.json'
             col_path.write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
             col_path.chmod(0o600)
@@ -527,9 +582,16 @@ def register_media_pipeline(ctx):
             if is_guest:
                 raise ctx.JoinPrompt('Misafir olarak 15 dakikaya kadar parçalar hazırlayabilirsin. Ücretsiz kayıt olursan 45 dakikaya kadar indirebilirsin.')
             raise ValueError('En fazla 45 dakikalık bir parça seç.')
+        meta_to_save = dict(meta)
+        if authoritative_meta:
+            meta_to_save['verified'] = True
+        else:
+            meta_to_save.pop('verified', None)
         track_path = directory / 'spotify-track.json'
-        track_path.write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+        track_path.write_text(json.dumps(meta_to_save, ensure_ascii=False), encoding='utf-8')
         track_path.chmod(0o600)
+        with ctx.lock:
+            job['_preseeded_inspect'] = True
         artist = (meta.get('artist') or '').strip()
         raw_title = (meta.get('title') or 'Şarkı').strip()
         display_title = f'{artist} - {raw_title}' if artist and artist.lower() != 'spotify' and artist.lower() not in raw_title.lower() else raw_title
@@ -706,8 +768,12 @@ def register_media_pipeline(ctx):
             return
         source_url = ctx._resolve_job_url(job)
         explicit_x_video = job.get('platform') == 'X' and bool(re.search(r'/video/\d+$', urlsplit(source_url).path.rstrip('/')))
-        inspect_playlist = '1:8' if (job.get('platform') == 'X' and not explicit_x_video) else '1'
-        args = ctx.command(source_url, playlist_items=inspect_playlist, skip_site_cookies=has_ephemeral)
+        inspect_playlist = (
+            '1:8' if (job.get('platform') == 'X' and not explicit_x_video)
+            else '1:21' if job.get('platform') == 'Instagram'
+            else '1'
+        )
+        args = _job_command(source_url, job, playlist_items=inspect_playlist, skip_site_cookies=has_ephemeral)
         strip_cookies = bool(no_reuse or '--cookies' in args)
         photo_mode = job.get('include_photos') and job['platform'] in ('Instagram', 'TikTok', 'X')
         photo_retry_target = job.get('_photo_retry_target')
@@ -733,6 +799,15 @@ def register_media_pipeline(ctx):
         if photo_mode:
             inspect_options.append('--ignore-no-formats-error')
         gallery_used = False
+        yt_fast_inspect = (
+            job.get('platform') == 'YouTube'
+            and not has_ephemeral
+            and not job.get('_youtube_std_client')
+            and (job.get('subtitle_mode') or 'none') == 'none'
+            and bool(job.get('auto_prepare') or job.get('_deferred_choice') or job.get('mode') == 'audio')
+        )
+        meta_client_profile = 'fast' if yt_fast_inspect else 'std'
+        used_client_profile = meta_client_profile
         with ctx.lock:
             cached_metadata = ctx.reuse_metadata(job, ctx.jobs, ctx.DATA, ctx.job_expired)
         allow_public_cache = (
@@ -741,20 +816,13 @@ def register_media_pipeline(ctx):
             and int(job.get('selected_video') or 1) == 1
         )
         if cached_metadata is None and allow_public_cache:
-            cached_metadata = _meta_cache_get(job.get('_cache_key'), 1, photo_mode)
+            cached_metadata = _meta_cache_get(job.get('_cache_key'), 1, photo_mode, meta_client_profile)
         direct_tiktok_photo = (
             photo_mode
             and job['platform'] == 'TikTok'
             and ('/photo/' in urlsplit(source_url).path or bool(job.get('_tiktok_is_photo')))
         )
         direct_photo_cmd = ctx._photo_extract_command(source_url, require_binary=True) if direct_tiktok_photo else None
-        yt_fast_inspect = (
-            job.get('platform') == 'YouTube'
-            and not has_ephemeral
-            and not job.get('_youtube_std_client')
-            and (job.get('subtitle_mode') or 'none') == 'none'
-            and bool(job.get('auto_prepare') or job.get('_deferred_choice') or job.get('mode') == 'audio')
-        )
         try:
             if cached_metadata is not None:
                 text = cached_metadata
@@ -773,6 +841,7 @@ def register_media_pipeline(ctx):
                 except (ctx.DownloadError, ctx.TransientError):
                     with ctx.lock:
                         job['_youtube_std_client'] = True
+                    used_client_profile = 'std'
                     text = ctx.run_process(args[:-2] + inspect_options + args[-2:], directory, 100, job_id)
             else:
                 text = ctx.run_process(args[:-2] + inspect_options + args[-2:], directory, 100, job_id)
@@ -923,7 +992,10 @@ def register_media_pipeline(ctx):
             cleaned_json = json.dumps(info)
             metadata.write_text(cleaned_json, encoding='utf-8')
             if cached_metadata is None and allow_public_cache and not video_entries and not mixed_photo_count:
-                _meta_cache_put(job.get('_cache_key'), 1, photo_mode, cleaned_json, platform=job.get('platform', ''))
+                _meta_cache_put(
+                    job.get('_cache_key'), 1, photo_mode, cleaned_json,
+                    platform=job.get('platform', ''), client_profile=used_client_profile,
+                )
         elif not metadata.is_file():
             metadata.write_text(json.dumps(info), encoding='utf-8')
         metadata.chmod(0o600)
@@ -1046,14 +1118,18 @@ def register_media_pipeline(ctx):
                 return
         if ctx.oci_downloads is not None:
             mimetype, _, disposition = download_details(job)
-            ctx.oci_downloads.upload(job['id'], file, expires, mimetype, disposition)
+            if ctx.oci_downloads.upload(job['id'], file, expires, mimetype, disposition):
+                with ctx.lock:
+                    job['_oci_ready'] = True
+                    job['_oci_source_job_id'] = job['id']
 
     def _complete_reused_download(job, job_id, directory, cached_output):
         ctx.cancel_prewarm(job_id)
         ctx.check_job_access(job)
-        if cached_output.get('_oci_source_job_id') and getattr(ctx.oci_downloads, 'register_ref', None):
-            ctx.oci_downloads.register_ref(job_id, cached_output['_oci_source_job_id'])
-        if not cached_output.get('_oci_ready'):
+        oci_source_id = cached_output.get('_oci_source_job_id') or job.get('_oci_source_job_id')
+        if oci_source_id and getattr(ctx.oci_downloads, 'register_ref', None):
+            ctx.oci_downloads.register_ref(job_id, oci_source_id)
+        if not (cached_output.get('_oci_ready') or job.get('_oci_ready')):
             _upload_download(job, directory / ('video.' + extension(job)), cached_output['_expires_at'])
         acl_files = []
         sub_name = cached_output.get('subtitle_file')
@@ -1072,7 +1148,8 @@ def register_media_pipeline(ctx):
         with ctx.lock:
             job.update(status='downloading', phase='download')
             ctx.state.save(job)
-            cached_output = ctx.reuse_output(job, ctx.jobs, ctx.DATA, ctx.job_expired, extension, ctx.TTL)
+            reuse_kw = {'oci_downloads': ctx.oci_downloads} if _supports_kwarg(ctx.reuse_output, 'oci_downloads') else {}
+            cached_output = ctx.reuse_output(job, ctx.jobs, ctx.DATA, ctx.job_expired, extension, ctx.TTL, **reuse_kw)
             if cached_output and cached_output.get('_oci_source_job_id') and getattr(ctx.oci_downloads, 'register_ref', None):
                 ctx.oci_downloads.register_ref(job_id, cached_output['_oci_source_job_id'])
         if cached_output:
@@ -1117,12 +1194,16 @@ def register_media_pipeline(ctx):
         elif job.get('platform') == 'Spotify':
             height = job['quality'] if job.get('quality') in AUDIO_RATES else 320
             track_path = directory / 'spotify-track.json'
+            authoritative_track = False
             if track_path.is_file():
                 track = json.loads(track_path.read_text(encoding='utf-8'))
+                authoritative_track = bool(isinstance(track, dict) and track.get('verified') is True)
             else:
                 track = spotify_media.fetch_spotify_metadata(job['url'])
                 if track.get('kind') != 'track':
                     raise ValueError('Çalma listesinden indirmek istediğin şarkıları seç.')
+                track = dict(track, verified=True)
+                authoritative_track = True
                 track_path.write_text(json.dumps(track, ensure_ascii=False), encoding='utf-8')
                 track_path.chmod(0o600)
             with ctx.lock:
@@ -1165,7 +1246,7 @@ def register_media_pipeline(ctx):
             )
 
             def _download_spotify_youtube_audio(yt_url):
-                args = ctx.command(yt_url, playlist_items='1', skip_site_cookies=has_ephemeral)
+                args = _job_command(yt_url, job, playlist_items='1', skip_site_cookies=has_ephemeral)
                 options = _job_output_options(
                     height, opt_mode='audio', opt_platform='YouTube',
                     extract_audio=not single_pass_mp3,
@@ -1232,10 +1313,11 @@ def register_media_pipeline(ctx):
                 if last_error is not None:
                     raise last_error
                 raise ValueError('Spotify şarkısı hazırlanamadı. Başka bir kalite veya bağlantı dene.')
-            spotify_media.save_cached_match(
-                cache_dir, spotify_id, matched_cand['youtube_id'],
-                matched_cand.get('title') or (job.get('spotify_source') or {}).get('title', ''), matched_cand.get('duration'),
-            )
+            if authoritative_track:
+                spotify_media.save_cached_match(
+                    cache_dir, spotify_id, matched_cand['youtube_id'],
+                    matched_cand.get('title') or (job.get('spotify_source') or {}).get('title', ''), matched_cand.get('duration'),
+                )
             with ctx.lock:
                 ctx.check_job_access(job)
                 job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
@@ -1267,9 +1349,13 @@ def register_media_pipeline(ctx):
                 has_ephemeral = job_id in ctx._ephemeral_cookies
             source_url = ctx._resolve_job_url(job)
             explicit_x_video = job.get('platform') == 'X' and bool(re.search(r'/video/\d+$', urlsplit(source_url).path.rstrip('/')))
-            playlist_item = str(job.get('selected_video') or 1) if (job.get('platform') == 'X' and not explicit_x_video) else '1'
+            playlist_item = (
+                str(job.get('selected_video') or 1)
+                if ((job.get('platform') == 'X' and not explicit_x_video) or job.get('platform') == 'Instagram')
+                else '1'
+            )
             raw_q = bool(job.get('select_quality'))
-            args = ctx.command(source_url, playlist_items=playlist_item, skip_site_cookies=has_ephemeral)
+            args = _job_command(source_url, job, playlist_items=playlist_item, skip_site_cookies=has_ephemeral)
             options = _job_output_options(height, raw_h=raw_q)
             metadata = directory / 'source.info.json'
             reuse = metadata.is_file() and time.time() - metadata.stat().st_mtime < 300
@@ -1409,6 +1495,8 @@ def register_media_pipeline(ctx):
                 log_path = directory / 'process.log'
                 download_log = log_path.read_text(errors='replace') if log_path.is_file() else ''
                 if any(message in download_log.lower() for message in ('larger than max-filesize', 'larger than the max-filesize')):
+                    if str(job.get('owner') or '').startswith('guest:'):
+                        raise ctx.GuestSizeLimit('Bu video misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 2 GB’a kadar indirebilirsin.')
                     raise ctx.SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
                 raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
             sub_mode = job.get('subtitle_mode') or 'none'
@@ -1479,7 +1567,19 @@ def register_media_pipeline(ctx):
             if sb_segments is not None:
                 with ctx.lock:
                     job['sponsorblock_segments'] = sb_segments
-        guard_probe = not probed_dur and (not (0 < (job.get('duration') or 0) <= max_dur) or job.get('iphone_transcoded'))
+        skipped_direct_extract = bool(
+            job.get('platform') == 'Spotify'
+            or job.get('_music_search_track')
+            or job.get('_preseeded_inspect')
+            or (directory / 'spotify-track.json').is_file()
+            or job.get('photo_post')
+        )
+        guard_probe = not probed_dur and (
+            is_guest_dl
+            or skipped_direct_extract
+            or not (0 < (job.get('duration') or 0) <= max_dur)
+            or bool(job.get('iphone_transcoded'))
+        )
         sb_probe = (
             not probed_dur and not guard_probe
             and bool(sb_segments and sb_segments > 0 and job.get('duration')
@@ -1489,8 +1589,9 @@ def register_media_pipeline(ctx):
         if guard_probe:
             try:
                 probe = ctx.subprocess.run(
-                    [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error', '-show_entries',
-                     'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
+                    [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error',
+                     '-protocol_whitelist', 'file,pipe',
+                     '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
                     capture_output=True, text=True, timeout=15, check=True,
                 )
             except (OSError, ctx.subprocess.SubprocessError) as exc:
@@ -1505,8 +1606,9 @@ def register_media_pipeline(ctx):
         elif sb_probe:
             try:
                 probe = ctx.subprocess.run(
-                    [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error', '-show_entries',
-                     'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
+                    [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error',
+                     '-protocol_whitelist', 'file,pipe',
+                     '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
                     capture_output=True, text=True, timeout=15, check=True,
                 )
                 final_dur = _parse_probe_duration(probe.stdout)
@@ -1571,7 +1673,8 @@ def register_media_pipeline(ctx):
         if rw is not None and rw.enabled() and not getattr(ctx, 'IS_REMOTE_WORKER', False):
             if action == 'download':
                 with ctx.lock:
-                    cached_output = ctx.reuse_output(job, ctx.jobs, ctx.DATA, ctx.job_expired, extension, ctx.TTL)
+                    reuse_kw = {'oci_downloads': ctx.oci_downloads} if _supports_kwarg(ctx.reuse_output, 'oci_downloads') else {}
+                    cached_output = ctx.reuse_output(job, ctx.jobs, ctx.DATA, ctx.job_expired, extension, ctx.TTL, **reuse_kw)
                     if cached_output and cached_output.get('_oci_source_job_id') and getattr(ctx.oci_downloads, 'register_ref', None):
                         ctx.oci_downloads.register_ref(job_id, cached_output['_oci_source_job_id'])
                 if cached_output:
@@ -1644,6 +1747,7 @@ def register_media_pipeline(ctx):
         sample_name = f'sample-{target_video}.mp3' if target_video > 1 else 'sample.mp3'
         sample = preview / sample_name
         entry_meta = preview / 'entry.info.json'
+        has_ephemeral = False
         try:
             ctx.check_job_access(job)
             for stale in preview.glob('source.*'):
@@ -1651,7 +1755,10 @@ def register_media_pipeline(ctx):
             entry_meta.unlink(missing_ok=True)
             if job.get('platform') == 'Spotify':
                 track_path = directory / 'spotify-track.json'
-                track = json.loads(track_path.read_text(encoding='utf-8')) if track_path.is_file() else spotify_media.fetch_spotify_metadata(job['url'])
+                if track_path.is_file():
+                    track = json.loads(track_path.read_text(encoding='utf-8'))
+                else:
+                    track = dict(spotify_media.fetch_spotify_metadata(job['url']), verified=True)
                 if track.get('kind') != 'track':
                     raise ValueError('Önizleme yalnızca tek şarkılar için kullanılabilir.')
                 source_url = _resolve_spotify_youtube_url(job, directory, track, job_id)
@@ -1661,8 +1768,12 @@ def register_media_pipeline(ctx):
                 has_ephemeral = job_id in ctx._ephemeral_cookies
                 selected_video = int(job.get('selected_video') or 1)
             explicit_x_video = job.get('platform') == 'X' and bool(re.search(r'/video/\d+$', urlsplit(source_url).path.rstrip('/')))
-            playlist_item = str(target_video) if (job.get('platform') == 'X' and not explicit_x_video) else '1'
-            args = ctx.command(source_url, playlist_items=playlist_item, skip_site_cookies=has_ephemeral)
+            playlist_item = (
+                str(target_video)
+                if ((job.get('platform') == 'X' and not explicit_x_video) or job.get('platform') == 'Instagram')
+                else '1'
+            )
+            args = _job_command(source_url, job, playlist_items=playlist_item, skip_site_cookies=has_ephemeral)
             metadata = directory / 'source.info.json'
             entries_path = directory / 'source-entries.json'
             source = args[-2:]
@@ -1693,7 +1804,9 @@ def register_media_pipeline(ctx):
             if not sample.is_file() or not 0 < sample.stat().st_size <= 1024 * 1024:
                 raise ValueError('Önizleme hazırlanamadı.')
             result = ctx.subprocess.run(
-                [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error', '-show_entries', 'format=duration',
+                [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error',
+                 '-protocol_whitelist', 'file,pipe',
+                 '-show_entries', 'format=duration',
                  '-of', 'default=nw=1:nk=1', str(sample)],
                 capture_output=True, text=True, timeout=10, check=True,
             )
@@ -1709,7 +1822,7 @@ def register_media_pipeline(ctx):
         except ctx.Cancelled:
             raise
         except Exception:
-            if (preview / 'process.log').is_file():
+            if not has_ephemeral and (preview / 'process.log').is_file():
                 shutil.copy2(preview / 'process.log', directory / 'preview-error.log')
             sample.unlink(missing_ok=True)
             entry_meta.unlink(missing_ok=True)
@@ -1827,13 +1940,18 @@ def register_media_pipeline(ctx):
         expired_ids = []
         with ctx.lock:
             now = ctx.time.time()
+            terminal_ttl = min(300, int(getattr(ctx, 'TTL', 3600) or 3600))
             for job_id, job in list(ctx.jobs.items()):
                 owner = job.get('owner', '')
                 if owner.startswith('member:'):
                     member_ids.add(owner.removeprefix('member:'))
                 if job_id in ctx._ephemeral_cookies and job['status'] not in ctx.ACTIVE and now - job.get('updated', 0) > 600:
                     stale_cookie_ids.append(job_id)
-                if job['status'] not in ctx.ACTIVE and not job.get('_action') and ctx.job_expired(job):
+                is_terminal_failed = (
+                    job['status'] in ('error', 'cancelled')
+                    and (now - float(job.get('updated') or 0)) >= terminal_ttl
+                )
+                if job['status'] not in ctx.ACTIVE and not job.get('_action') and (ctx.job_expired(job) or is_terminal_failed):
                     expired_ids.append(job_id)
                     del ctx.jobs[job_id]
                     ctx.state.delete(job_id)
@@ -1897,6 +2015,7 @@ def register_media_pipeline(ctx):
     def restore_jobs():
         global_max = max(120, int(getattr(ctx, 'GLOBAL_QUEUE_MAX', 160) or 160))
         ctx.work.maxsize = max(240, global_max)  # Running jobs plus full waiting queues may survive a restart.
+        _ephemeral_mod.sweep_orphaned_ephemeral_cookies(ctx.DATA)
         for zip_path in ctx.DATA.glob('akis-queue-*.zip'):
             zip_path.unlink(missing_ok=True)
         for part_path in ctx.DATA.glob('akis-oci-part-*'):
@@ -1996,6 +2115,7 @@ def register_media_pipeline(ctx):
         _process_inspect=_process_inspect,
         _process_download=_process_download,
         _upload_download=_upload_download,
+        _complete_reused_download=_complete_reused_download,
         process=process,
         prepare_audio_preview=prepare_audio_preview,
         _job_error_fields=_job_error_fields,

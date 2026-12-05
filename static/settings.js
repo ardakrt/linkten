@@ -470,6 +470,7 @@ function clearProfile() {
   if ($('recoveryCodesBox')) $('recoveryCodesBox').hidden = true;
   if ($('recoveryCodesGrid')) $('recoveryCodesGrid').replaceChildren();
   if ($('lockdownBody')) $('lockdownBody').hidden = true;
+  if ($('googleUnlinkBody')) { $('googleUnlinkBody').hidden = true; $('googleUnlinkForm')?.reset(); }
   if ($('trustedIpsClearQuestion')) $('trustedIpsClearQuestion').hidden = true;
   if ($('trustedIpsClearCancel')) $('trustedIpsClearCancel').hidden = true;
   if ($('trustedIpsList')) $('trustedIpsList').replaceChildren();
@@ -1027,6 +1028,9 @@ $('twoFactorSetupForm')?.addEventListener('submit', async event => {
       showRecoveryCodes(res.recovery_codes);
     }
     loadSecurityOverview(version, auth);
+    loadSessions();
+    clearShortcut();
+    tabLoaded.baglantilar = false;
     if (cardNotice) {
       cardNotice.textContent = res.message || (window.__t ? window.__t('js.authenticator_two_factor_authentication', 'Authenticator iki aşamalı doğrulaması etkinleştirildi.'):'Authenticator iki aşamalı doğrulaması etkinleştirildi.');
       cardNotice.dataset.state = 'saved';
@@ -1094,6 +1098,9 @@ $('twoFactorDisableForm')?.addEventListener('submit', async event => {
     showRecoveryCodes([]);
     if ($('recoveryRegenerateForm')) $('recoveryRegenerateForm').hidden = true;
     loadSecurityOverview(version, auth);
+    loadSessions();
+    clearShortcut();
+    tabLoaded.baglantilar = false;
     if (cardNotice) {
       cardNotice.textContent = res.message || (window.__t ? window.__t('js.authenticator_two_factor_authentication_2', 'Authenticator iki aşamalı doğrulaması devre dışı bırakıldı.'):'Authenticator iki aşamalı doğrulaması devre dışı bırakıldı.');
       cardNotice.dataset.state = 'saved';
@@ -1146,6 +1153,9 @@ $('initialPasswordForm')?.addEventListener('submit', async event => {
     if (res.profile) renderProfile(res.profile, 'security');
     setDisclosureOpen('passwordDisclosureToggle', false);
     loadSecurityOverview(version, auth);
+    loadSessions();
+    clearShortcut();
+    tabLoaded.baglantilar = false;
     if ($('passwordNotice')) {
       $('passwordNotice').textContent = res.message || (window.__t ? window.__t('js.password_set', 'Şifren tanımlandı.'):'Şifren tanımlandı.');
       $('passwordNotice').dataset.state = 'saved';
@@ -1390,20 +1400,107 @@ $('googleLinkBtn')?.addEventListener('click', async () => {
   }
 });
 
-$('googleUnlinkBtn')?.addEventListener('click', async () => {
+function ensureGoogleUnlinkForm() {
+  if ($('googleUnlinkBody')) return $('googleUnlinkBody');
+  const card = $('loginMethodsCard');
+  const notice = $('googleLinkNotice');
+  if (!card) return null;
+  const body = document.createElement('div');
+  body.id = 'googleUnlinkBody';
+  body.className = 'settings-disclosure-body';
+  body.hidden = true;
+
+  const form = document.createElement('form');
+  form.id = 'googleUnlinkForm';
+  form.className = 'settings-form';
+
+  const lbl = document.createElement('label');
+  lbl.htmlFor = 'googleUnlinkPassword';
+  lbl.textContent = (window.__t ? window.__t('settings.current_password', 'Mevcut şifre') : 'Mevcut şifre');
+
+  const input = document.createElement('input');
+  input.id = 'googleUnlinkPassword';
+  input.type = 'password';
+  input.autocomplete = 'current-password';
+  input.maxLength = 128;
+  input.required = true;
+
+  const actions = document.createElement('div');
+  actions.className = 'settings-action';
+
+  const confirmBtn = document.createElement('button');
+  confirmBtn.id = 'googleUnlinkConfirmBtn';
+  confirmBtn.type = 'submit';
+  confirmBtn.className = 'quiet danger-outline';
+  confirmBtn.disabled = true;
+  confirmBtn.textContent = (window.__t ? window.__t('settings.unlink', 'Bağlantıyı kaldır') : 'Bağlantıyı kaldır');
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.id = 'googleUnlinkCancelBtn';
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'quiet';
+  cancelBtn.textContent = (window.__t ? window.__t('settings.cancel', 'Vazgeç') : 'Vazgeç');
+
+  actions.append(confirmBtn, cancelBtn);
+  form.append(lbl, input, actions);
+  body.append(form);
+  if (notice && notice.parentNode === card) card.insertBefore(body, notice);
+  else card.append(body);
+
+  AkisCommon.attachPasswordToggles('#googleUnlinkForm input[type="password"]');
+
+  const syncUnlinkBtn = () => {
+    confirmBtn.disabled = !savedProfile || twoFactorBusy || !input.value;
+  };
+  input.addEventListener('input', syncUnlinkBtn);
+  cancelBtn.addEventListener('click', () => {
+    body.hidden = true;
+    form.reset();
+    AkisCommon.resetPasswordToggles(form);
+    syncUnlinkBtn();
+    $('googleUnlinkBtn')?.focus();
+  });
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!savedProfile || twoFactorBusy || !input.value) return;
+    const unlinkNotice = $('googleLinkNotice'), btn = $('googleUnlinkBtn');
+    const pw = input.value;
+    twoFactorBusy = true;
+    confirmBtn.disabled = true;
+    if (btn) btn.disabled = true;
+    if (unlinkNotice) { unlinkNotice.textContent = (window.__t ? window.__t('js.unlinking', 'Bağlantı kaldırılıyor…') : 'Bağlantı kaldırılıyor…'); unlinkNotice.dataset.state = ''; }
+    try {
+      const res = await api('security/google/unlink', { password: pw });
+      form.reset();
+      AkisCommon.resetPasswordToggles(form);
+      body.hidden = true;
+      if (res.profile) renderProfile(res.profile, 'security');
+      loadSecurityOverview();
+      if (unlinkNotice) { unlinkNotice.textContent = res.message || (window.__t ? window.__t('js.google_account_unlinked', 'Google hesap bağlantısı kaldırıldı.') : 'Google hesap bağlantısı kaldırıldı.'); unlinkNotice.dataset.state = 'saved'; }
+    } catch (error) {
+      if (unlinkNotice) { unlinkNotice.textContent = error.message; unlinkNotice.dataset.state = 'error'; }
+    } finally {
+      twoFactorBusy = false;
+      syncUnlinkBtn();
+      renderPasswordAndMethods(savedProfile);
+    }
+  });
+  return body;
+}
+
+$('googleUnlinkBtn')?.addEventListener('click', () => {
   if (!savedProfile || twoFactorBusy) return;
-  const notice = $('googleLinkNotice'), btn = $('googleUnlinkBtn');
-  btn.disabled = true;
-  if (notice) { notice.textContent = (window.__t ? window.__t('js.unlinking', 'Bağlantı kaldırılıyor…'):'Bağlantı kaldırılıyor…'); notice.dataset.state = ''; }
-  try {
-    const res = await api('security/google/unlink', {});
-    if (res.profile) renderProfile(res.profile, 'security');
-    loadSecurityOverview();
-    if (notice) { notice.textContent = res.message || (window.__t ? window.__t('js.google_account_unlinked', 'Google hesap bağlantısı kaldırıldı.'):'Google hesap bağlantısı kaldırıldı.'); notice.dataset.state = 'saved'; }
-  } catch (error) {
-    if (notice) { notice.textContent = error.message; notice.dataset.state = 'error'; }
-  } finally {
-    renderPasswordAndMethods(savedProfile);
+  const body = ensureGoogleUnlinkForm();
+  if (!body) return;
+  const open = body.hidden;
+  body.hidden = !open;
+  if ($('googleLinkNotice')) { $('googleLinkNotice').textContent = ''; $('googleLinkNotice').dataset.state = ''; }
+  if (open) {
+    $('googleUnlinkForm')?.reset();
+    AkisCommon.resetPasswordToggles($('googleUnlinkForm'));
+    if ($('googleUnlinkConfirmBtn')) $('googleUnlinkConfirmBtn').disabled = true;
+    $('googleUnlinkPassword')?.focus();
   }
 });
 

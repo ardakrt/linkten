@@ -1,11 +1,12 @@
 """SSRF-safe metadata extraction helpers for Threads media URLs."""
 
 import html
-import ipaddress
 import re
 import urllib.error
 import urllib.request
 from urllib.parse import urljoin, urlsplit
+
+from .network_guard import validate_destination as _default_validate_destination, validate_host
 
 _ALLOWED_HOSTS = frozenset({
     'threads.net', 'www.threads.net',
@@ -32,21 +33,32 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _is_safe_https_host(url, socket_mod=None):
-    parts = urlsplit(str(url or '').strip())
-    host = (parts.hostname or '').lower()
-    if parts.scheme != 'https' or not host or parts.username or parts.password or parts.port not in (None, 443):
+def _is_safe_https_host(url, socket_mod=None, *, require_allowed_host=False, validate_fn=None):
+    raw = str(url or '').strip()
+    if not raw or any(ord(ch) <= 32 or ord(ch) == 127 for ch in raw):
         return False
-    if host in _ALLOWED_HOSTS:
-        return True
+    parts = urlsplit(raw)
+    host = (parts.hostname or '').lower()
+    if (
+        parts.scheme != 'https'
+        or not host
+        or '@' in parts.netloc
+        or parts.username
+        or parts.password
+        or parts.port not in (None, 443)
+    ):
+        return False
+    if require_allowed_host and host not in _ALLOWED_HOSTS:
+        return False
     try:
-        ip = ipaddress.ip_address(host)
-        return ip.is_global
-    except ValueError:
-        pass
-    if socket_mod is not None:
-        addrs = socket_mod.getaddrinfo(host, 443, type=socket_mod.SOCK_STREAM)
-        return bool(addrs) and all(ipaddress.ip_address(a[4][0].split('%', 1)[0]).is_global for a in addrs)
+        if socket_mod is not None:
+            validate_host(host, 443, getaddrinfo_fn=socket_mod.getaddrinfo)
+        elif validate_fn is not None:
+            validate_fn(raw)
+        else:
+            _default_validate_destination(raw)
+    except (ValueError, OSError):
+        return False
     return True
 
 
@@ -56,7 +68,7 @@ def fetch_threads_metadata(url, validate_destination, *, urlopen_fn=urllib.reque
     opener = urllib.request.build_opener(_NoRedirect())
     headers = {'User-Agent': 'Mozilla/5.0 (compatible; LinktenBot/1.0)'}
     for _ in range(4):
-        if not _is_safe_https_host(current):
+        if not _is_safe_https_host(current, require_allowed_host=True, validate_fn=validate_destination):
             raise ValueError('Geçersiz Threads adresi.')
         validate_destination(current)
         req = urllib.request.Request(current, headers=headers, method='GET')
@@ -69,7 +81,12 @@ def fetch_threads_metadata(url, validate_destination, *, urlopen_fn=urllib.reque
                 loc = exc.headers.get('Location') or ''
                 nxt = urljoin(current, loc)
                 parts = urlsplit(nxt)
-                if parts.scheme != 'https' or (parts.hostname or '').lower() not in _ALLOWED_HOSTS:
+                if (
+                    parts.scheme != 'https'
+                    or (parts.hostname or '').lower() not in _ALLOWED_HOSTS
+                    or '@' in parts.netloc
+                    or parts.port not in (None, 443)
+                ):
                     raise ValueError('Threads yönlendirmesi izin verilen alan adı dışında.') from exc
                 current = nxt
                 continue
@@ -84,4 +101,7 @@ def fetch_threads_metadata(url, validate_destination, *, urlopen_fn=urllib.reque
             if m:
                 found[key] = html.unescape(m.group(1)).strip()
                 break
+    for media_key in ('video', 'image'):
+        if media_key in found and not _is_safe_https_host(found[media_key], validate_fn=validate_destination):
+            found.pop(media_key, None)
     return found

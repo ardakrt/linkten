@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import secrets
 import shutil
 import socket
 import ssl
@@ -15,9 +16,17 @@ import urllib.request
 from pathlib import Path
 from ops_alerts import publish
 
+try:
+    import grp
+except ImportError:  # pragma: no cover - Windows test environments
+    grp = None
+
 STATE_DIR = Path(os.environ.get('AKIS_OPS_STATE_DIR', '/var/lib/akis-ops'))
 STATE = STATE_DIR / 'health-state.json'
+STATE_GROUP = os.environ.get('AKIS_OPS_GROUP', 'videodl').strip() or 'videodl'
 BACKUP_STATUS = STATE_DIR / 'backup-status.json'
+HOST_LABEL = os.environ.get('AKIS_HOST_LABEL', 'oracle-ardak').strip() or 'oracle-ardak'
+SSH_TARGET = os.environ.get('AKIS_SSH_TARGET', '').strip()
 SERVICE = 'video-downloader'
 LOCAL_URL = 'http://127.0.0.1:8188/indir/api/session'
 PUBLIC_URL = os.environ.get('AKIS_PUBLIC_URL', 'https://linkten.app/api/session')
@@ -54,12 +63,46 @@ def load_json(path, default):
         return default
 
 
-def atomic(path, payload):
+def _apply_group(fd, group):
+    if not group or grp is None or not hasattr(os, 'fchown'):
+        return
+    if hasattr(os, 'geteuid') and os.geteuid() != 0:
+        return
+    try:
+        gid = grp.getgrnam(group).gr_gid
+    except KeyError:
+        return
+    os.fchown(fd, -1, gid)
+
+
+def atomic(path, payload, mode=0o640, *, group=STATE_GROUP):
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + '.tmp')
-    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
-    temp.chmod(0o600)
-    temp.replace(path)
+    body = json.dumps(payload, ensure_ascii=False, indent=2).encode('utf-8')
+    temp = path.parent / f'.{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp'
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, 'O_NOFOLLOW', 0)
+        | getattr(os, 'O_BINARY', 0)
+    )
+    fd = os.open(temp, flags, mode)
+    try:
+        if hasattr(os, 'fchmod'):
+            os.fchmod(fd, mode)
+        _apply_group(fd, group)
+        with os.fdopen(fd, 'wb') as handle:
+            fd = -1
+            handle.write(body)
+        if not hasattr(os, 'fchmod'):
+            temp.chmod(mode)
+        os.replace(temp, path)
+    except BaseException:
+        if fd != -1:
+            os.close(fd)
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def read_env(path):
@@ -164,13 +207,33 @@ def check_memory():
     return True, detail
 
 
+def check_local_warp():
+    warp_cli = os.environ.get('WARP_CLI', '/usr/bin/warp-cli')
+    if not Path(warp_cli).is_file():
+        return True, 'yerel Oracle modu · WARP kurulu değil'
+    proc = subprocess.run([warp_cli, '--accept-tos', 'status'], capture_output=True, text=True, timeout=10)
+    lines = [ln.strip() for ln in (proc.stdout or '').splitlines() if ln.strip()]
+    status_line = next((ln for ln in lines if ln.startswith('Status update:')), lines[0] if lines else '')
+    if proc.returncode != 0 or 'Connected' not in (proc.stdout or ''):
+        detail = status_line or (proc.stderr or '').strip()[:120] or 'durum alınamadı'
+        return False, f'yerel Oracle modu · WARP bağlı değil ({detail})'
+    try:
+        with socket.create_connection(('127.0.0.1', 40000), timeout=3):
+            pass
+    except OSError as exc:
+        return False, f'yerel Oracle modu · WARP 127.0.0.1:40000 erişilemiyor ({type(exc).__name__})'
+    return True, f'yerel Oracle modu · WARP {status_line}'
+
+
 def check_remote_worker():
+    env_vals = read_env('/etc/video-downloader.env')
+    base_url = (os.environ.get('AKIS_REMOTE_WORKER_URL') or env_vals.get('AKIS_REMOTE_WORKER_URL') or '').strip().rstrip('/')
+    if not base_url:
+        return check_local_warp()
     tun = subprocess.run(['systemctl', 'is-active', 'akis-worker-tunnel'], capture_output=True, text=True, timeout=10)
     tun_state = tun.stdout.strip()
     if tun_state != 'active':
         return False, f'tünel {tun_state or "bilinmiyor"}'
-    env_vals = read_env('/etc/video-downloader.env')
-    base_url = (os.environ.get('AKIS_REMOTE_WORKER_URL') or env_vals.get('AKIS_REMOTE_WORKER_URL') or 'http://127.0.0.1:18200').strip().rstrip('/')
     token = (os.environ.get('AKIS_REMOTE_WORKER_TOKEN') or env_vals.get('AKIS_REMOTE_WORKER_TOKEN') or '').strip()
     if not token:
         return False, 'worker token eksik'
@@ -295,7 +358,10 @@ def compose(checks, failed):
     for name, item in checks.items():
         lines.append(f'- {name}: {"OK" if item["ok"] else "HATA"} — {item["detail"]}')
     if failed:
-        lines += ['', 'Sunucu: opc@203.0.113.10 (oracle-ardak)', 'Log: journalctl -u akis-healthcheck -n 100']
+        ssh_target = os.environ.get('AKIS_SSH_TARGET', '').strip() or SSH_TARGET
+        host_label = os.environ.get('AKIS_HOST_LABEL', '').strip() or HOST_LABEL
+        host_line = f'Sunucu: {ssh_target} ({host_label})' if ssh_target else f'Sunucu: {host_label}'
+        lines += ['', host_line, 'Log: journalctl -u akis-healthcheck -n 100']
     return '\n'.join(lines)
 
 

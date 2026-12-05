@@ -167,6 +167,8 @@
         album: item.album || '',
         duration: item.duration || null,
         thumbnail: item.thumbnail || null,
+        sig: typeof item.sig === 'string' ? item.sig : '',
+        sig_exp: Number.isFinite(Number(item.sig_exp)) ? Number(item.sig_exp) : null,
       });
       if (typeof announce === 'function') announce(window.__t ? window.__t('js.name_added_to_selection', '{name} seçilenlere eklendi.', { name: formatTrackLabel(item) }) : `${formatTrackLabel(item)} seçilenlere eklendi.`);
     }

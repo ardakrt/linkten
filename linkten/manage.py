@@ -4,6 +4,7 @@ import argparse
 import getpass
 import json
 import os
+import sqlite3
 import sys
 import time
 from datetime import datetime
@@ -37,6 +38,30 @@ def size(value):
         if abs(value) < 1024 or unit == 'TB':
             return f'{value:.0f} {unit}' if unit == 'B' else f'{value:.1f} {unit}'
         value /= 1024
+
+
+def _revoke_member_shares(directory, member_id):
+    """Revoke all active share links owned by member_id in jobs.sqlite3 if present."""
+    jobs_db = Path(directory) / 'jobs.sqlite3'
+    if not jobs_db.is_file():
+        return 0
+    conn = sqlite3.connect(str(jobs_db), timeout=10)
+    try:
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='share_links'"
+        ).fetchone()
+        if not has_table:
+            return 0
+        with conn:
+            cur = conn.execute(
+                'UPDATE share_links SET revoked=1 WHERE owner=? AND revoked=0',
+                ('member:' + member_id,),
+            )
+            return int(cur.rowcount or 0)
+    except sqlite3.Error:
+        return 0
+    finally:
+        conn.close()
 
 
 def ask_password(args):
@@ -140,6 +165,8 @@ def main(argv=None):
             }.get(args.command, args.command)
             duration_seconds = max(0, int(round(float(getattr(args, 'hours', 0) or 0) * 3600))) if action_key == 'ban' else 0
             accounts.manage(args.member_id, action_key, reason=getattr(args, 'reason', ''), duration_seconds=duration_seconds)
+            if action_key in ('ban', 'revoke'):
+                _revoke_member_shares(directory, args.member_id)
             print({
                 'approve': 'Üyelik onaylandı.',
                 'grant': 'Video erişimi açıldı.',
@@ -163,6 +190,7 @@ def main(argv=None):
                     return 1
             accounts.manage(member_id, 'delete')
             avatar_media.delete_avatar(directory, member_id)
+            _revoke_member_shares(directory, member_id)
             print('Üyelik ve bağlı veriler silindi. Çalışan işler en geç bir dakika içinde temizlenir.')
             return 0
 

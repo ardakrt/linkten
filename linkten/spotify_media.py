@@ -1136,7 +1136,7 @@ def _ffmpeg_binary(ffmpeg_dir):
 def _append_cover_and_id3(cmd, track, cover_file, *, audio_codec_args):
     """Append audio codec, optional cover art mapping, and ID3v2.3 metadata flags to an FFmpeg command."""
     if cover_file:
-        cmd.extend(['-i', str(cover_file), '-map', '0:a:0', '-map', '1:v:0', *audio_codec_args])
+        cmd.extend(['-protocol_whitelist', 'file,pipe', '-i', str(cover_file), '-map', '0:a:0', '-map', '1:v:0', *audio_codec_args])
         # Re-encode WebP/PNG covers to baseline JPEG for universal ID3v2.3 player support; copy JPEG as-is.
         if cover_file.read_bytes().startswith(b'\xff\xd8\xff'):
             cmd.extend(['-c:v', 'copy'])
@@ -1171,7 +1171,7 @@ def _run_spotify_ffmpeg(
     )
     tmp_out = dest_mp3.with_name(tmp_name)
     try:
-        cmd = [_ffmpeg_binary(ffmpeg_dir), '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', '-v', 'error', '-i', str(source_path)]
+        cmd = [_ffmpeg_binary(ffmpeg_dir), '-nostdin', '-y', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-i', str(source_path)]
         _append_cover_and_id3(cmd, track, cover_file, audio_codec_args=audio_codec_args)
         cmd.append(str(tmp_out))
         run_process(cmd)

@@ -1,5 +1,6 @@
 """Oracle-side client for dispatching media inspection/downloads to the AWS worker."""
 from concurrent.futures import ThreadPoolExecutor
+import hmac
 import http.client
 import json
 import os
@@ -216,7 +217,8 @@ class RemoteWorkerClient:
             raise RemoteWorkerUnavailable('Remote worker not configured')
 
         with ctx.lock:
-            is_guest = str(job.get('owner') or '').startswith('guest:')
+            raw_owner = str(job.get('owner') or '')
+            is_guest = raw_owner.startswith('guest:')
             ephemeral_cookies = ctx._ephemeral_cookies.get(job_id)
             job_snapshot = {
                 k: v for k, v in job.items()
@@ -231,6 +233,10 @@ class RemoteWorkerClient:
             }
             if action == 'inspect' and job_snapshot.get('auto_prepare'):
                 job_snapshot['_oracle_auto_prepare'] = True
+
+        hmac_key = (str(getattr(getattr(ctx, 'app', None), 'secret_key', '') or '') or self.token).encode('utf-8')
+        owner_prefix = 'guest:' if is_guest else 'member:'
+        owner_tag = owner_prefix + hmac.new(hmac_key, raw_owner.encode('utf-8'), 'sha256').hexdigest()[:32]
 
         sidecars = {}
         sidecar_specs = [
@@ -257,13 +263,30 @@ class RemoteWorkerClient:
         oci_prep = None
         write_url = None
         expires = time.time() + ctx.TTL
+        raw_url = str(job_snapshot.get('url') or '')
+        sp_parsed = spotify_media.parse_spotify_url(raw_url) if job_snapshot.get('platform') == 'Spotify' else None
+        is_spotify_collection = bool(sp_parsed and sp_parsed[0] in ('playlist', 'album'))
+        is_photo_candidate = bool(
+            job_snapshot.get('photo_post')
+            or job_snapshot.get('_tiktok_is_photo')
+            or job_snapshot.get('_photo_retry_target') == 'photos'
+            or '/photo/' in urllib.parse.urlsplit(raw_url).path
+        )
         upfront_auto_chain = (
             action == 'inspect'
             and bool(job_snapshot.get('auto_prepare'))
-            and not job_snapshot.get('photo_post')
-            and not is_youtube_playlist_url(job_snapshot.get('url'))
+            and not is_photo_candidate
+            and not is_spotify_collection
+            and not job_snapshot.get('_music_search_track')
+            and not is_youtube_playlist_url(raw_url)
         )
-        if (action == 'download' or upfront_auto_chain) and ctx.oci_downloads is not None and not job_snapshot.get('media_type') == 'image':
+        oci_active = ctx.oci_downloads is not None and getattr(ctx.oci_downloads, 'enabled', lambda: True)()
+        if (
+            (action == 'download' or upfront_auto_chain)
+            and oci_active
+            and job_snapshot.get('media_type') != 'image'
+            and job_snapshot.get('_photo_retry_target') != 'photos'
+        ):
             fname = 'video.' + extension(job_snapshot)
             oci_prep = ctx.oci_downloads.prepare_remote_upload(job_id, fname, expires)
             if oci_prep:
@@ -275,6 +298,7 @@ class RemoteWorkerClient:
             'job_id': job_id,
             'action': action,
             'is_guest': is_guest,
+            'owner_tag': owner_tag,
             'job': job_snapshot,
             'sidecars': sidecars,
             'ephemeral_cookies': ephemeral_cookies,

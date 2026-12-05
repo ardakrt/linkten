@@ -14,7 +14,11 @@ from flask import Blueprint, Response, g, jsonify, request, session
 from . import avatar_media
 from . import i18n
 from . import member_data
-from .accounts import parse_ban_duration
+from .accounts import client_ip_bucket, parse_ban_duration
+
+_RESET_CODE_GENERIC_MSG = 'Eğer bu adrese ait aktif bir hesap varsa doğrulama kodu gönderildi.'
+_SEND_CODE_GLOBAL_LIMIT = 100
+_SEND_CODE_GLOBAL_WINDOW = 3600
 
 
 def _set_auth_cookie(ctx, token, max_age, response=None):
@@ -248,7 +252,17 @@ def _client_type_for_request(ctx):
     return 'web'
 
 
-def _maybe_send_security_alert(ctx, member_id, kind, title, description, ip_address=''):
+def _maybe_send_security_alert(
+    ctx,
+    member_id,
+    kind,
+    title,
+    description,
+    ip_address='',
+    *,
+    extra_emails=(),
+    force_emails=(),
+):
     fn = getattr(ctx, 'send_security_alert_email', None)
     if not callable(fn):
         return
@@ -256,23 +270,42 @@ def _maybe_send_security_alert(ctx, member_id, kind, title, description, ip_addr
         prefs = ctx.accounts.notification_prefs(member_id)
         if not prefs:
             return
+        allowed = True
         if kind == 'change' and not prefs.get('notify_security_changes', True):
-            return
+            allowed = False
         if kind == 'login' and not prefs.get('notify_new_login', False):
+            allowed = False
+        recipients = []
+        seen = set()
+
+        def _add(addr):
+            clean = str(addr or '').strip()
+            low = clean.lower()
+            if clean and low not in seen:
+                seen.add(low)
+                recipients.append(clean)
+
+        if allowed:
+            _add(prefs.get('email'))
+            for addr in extra_emails or ():
+                _add(addr)
+        for addr in force_emails or ():
+            _add(addr)
+        if not recipients:
             return
         mail_lang = i18n.normalize_lang(prefs.get('lang')) or i18n.get_request_lang()
-        to_email = prefs['email']
         translated_title = i18n.translate_backend_text(title, mail_lang)
         translated_desc = i18n.translate_backend_text(description, mail_lang)
     except Exception:
         return
 
     def _run():
-        try:
-            fn(to_email, translated_title, translated_desc, ip_address=ip_address, lang=mail_lang)
-        except Exception:
-            if getattr(ctx, 'app', None) is not None:
-                ctx.app.logger.exception('Security alert email failed')
+        for to_email in recipients:
+            try:
+                fn(to_email, translated_title, translated_desc, ip_address=ip_address, lang=mail_lang)
+            except Exception:
+                if getattr(ctx, 'app', None) is not None:
+                    ctx.app.logger.exception('Security alert email failed')
 
     threading.Thread(target=_run, daemon=True, name='akis-sec-mail').start()
 
@@ -389,7 +422,7 @@ def register_auth(ctx):
     @bp.post(base + '/api/auth/google')
     def auth_google():
         payload = request.get_json() or {}
-        if ctx.accounts.limited('oauth-ip', request.remote_addr or '', 20, 300):
+        if ctx.accounts.limited('oauth-ip', client_ip_bucket(request.remote_addr or ''), 20, 300):
             return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
         info, err_resp = _verify_google_oauth_info(payload)
         if err_resp is not None:
@@ -437,16 +470,19 @@ def register_auth(ctx):
     @bp.post(base + '/api/login')
     def login():
         payload = request.get_json()
-        if ctx.accounts.limited('login-ip', request.remote_addr or '', 20, 300):
+        client_ip = request.remote_addr or ''
+        ip_bucket = client_ip_bucket(client_ip)
+        if ctx.accounts.limited('login-ip', ip_bucket, 20, 300):
             return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
         try:
             email = ctx.email_address(payload.get('email'))
-            identity = (request.remote_addr or '') + '|' + email
+            identity = ip_bucket + '|' + email
             if ctx.accounts.limited('login-pair', identity, 10, 300):
                 return jsonify(error='Çok fazla giriş denemesi. 5 dakika sonra tekrar dene.'), 429
+            if ctx.accounts.limited('login-email', email, 25, 900):
+                return jsonify(error='Çok fazla giriş denemesi. 15 dakika sonra tekrar dene.'), 429
             if not isinstance(payload.get('remember', False), bool):
                 raise ValueError('Geçersiz giriş tercihi.')
-            client_ip = request.remote_addr or ''
             client_type = _client_type_for_request(ctx)
             if not ctx.login_slots.acquire(blocking=False):
                 return jsonify(error='Giriş servisi meşgul. Biraz sonra tekrar dene.'), 429
@@ -463,6 +499,7 @@ def register_auth(ctx):
             finally:
                 ctx.login_slots.release()
             ctx.accounts.clear_limit('login-pair', identity)
+            ctx.accounts.clear_limit('login-email', email)
         except ValueError as error:
             return jsonify(error=str(error)), 401
         except PermissionError as error:
@@ -484,21 +521,44 @@ def register_auth(ctx):
     @bp.post(base + '/api/auth/2fa/verify')
     def verify_2fa():
         payload = request.get_json() or {}
-        if ctx.accounts.limited('twofa-verify-ip', request.remote_addr or '', 25, 300):
-            return jsonify(error='Çok fazla doğrulama denemesi. 5 dakika sonra tekrar dene.'), 429
         cur_ip = request.remote_addr or ''
+        if ctx.accounts.limited('twofa-verify-ip', client_ip_bucket(cur_ip), 25, 300):
+            return jsonify(error='Çok fazla doğrulama denemesi. 5 dakika sonra tekrar dene.'), 429
         try:
             st = _verify_2fa_challenge(ctx, payload.get('challenge_token'), current_ip=cur_ip)
             member_id = st['member_id']
             email = st['email']
             remember = st['remember']
+
+            def _alert_repeated_2fa_failures():
+                if not ctx.accounts.limited('twofa-alert-mail', member_id, 1, 1800):
+                    _maybe_send_security_alert(
+                        ctx, member_id, 'change',
+                        'Çok fazla başarısız 2FA denemesi',
+                        'Hesabında kısa sürede çok sayıda hatalı iki aşamalı doğrulama kodu denendi. Bu işlem sana ait değilse şifreni değiştir.',
+                        ip_address=cur_ip,
+                    )
+
             if ctx.accounts.limited('twofa-verify-member', member_id, 10, 300):
+                _alert_repeated_2fa_failures()
                 return jsonify(error='Çok fazla doğrulama denemesi. 5 dakika sonra tekrar dene.'), 429
+            if ctx.accounts.hourly_budget_used('twofa-verify-member-hr', member_id, 3600) >= 20:
+                _alert_repeated_2fa_failures()
+                return jsonify(error='Çok fazla doğrulama denemesi. Lütfen daha sonra tekrar dene.'), 429
             code = payload.get('code', '')
             client_type = _client_type_for_request(ctx)
             verified_new_ip = False
             if st['need_email']:
-                ctx.accounts.verify_email_code(email, code, 'login-ip', consume=True, member_id=member_id)
+                try:
+                    ctx.accounts.verify_email_code(email, code, 'login-ip', consume=True, member_id=member_id)
+                except ValueError:
+                    attempts = ctx.accounts.record_2fa_challenge_failure(st['jti'], member_id, max_attempts=5)
+                    hr_exceeded = ctx.accounts.limited('twofa-verify-member-hr', member_id, 20, 3600)
+                    if hr_exceeded or ctx.accounts.hourly_budget_used('twofa-verify-member-hr', member_id, 3600) >= 20:
+                        _alert_repeated_2fa_failures()
+                    if attempts >= 5:
+                        raise ValueError('Çok fazla hatalı doğrulama denemesi yapıldı. Güvenlik için yeniden giriş yap.')
+                    raise
                 if st['need_totp']:
                     ctx.accounts.consume_2fa_challenge(st['jti'], member_id)
                     next_token = _sign_2fa_challenge(
@@ -523,7 +583,16 @@ def register_auth(ctx):
                 ctx.accounts.record_audit(member_id, 'login-ip-verified', st['ip'] or cur_ip)
                 verified_new_ip = True
             elif st['need_totp']:
-                ctx.accounts.verify_member_totp_or_recovery(member_id, code, ip=st['ip'] or cur_ip)
+                try:
+                    ctx.accounts.verify_member_totp_or_recovery(member_id, code, ip=st['ip'] or cur_ip)
+                except ValueError:
+                    attempts = ctx.accounts.record_2fa_challenge_failure(st['jti'], member_id, max_attempts=5)
+                    hr_exceeded = ctx.accounts.limited('twofa-verify-member-hr', member_id, 20, 3600)
+                    if hr_exceeded or ctx.accounts.hourly_budget_used('twofa-verify-member-hr', member_id, 3600) >= 20:
+                        _alert_repeated_2fa_failures()
+                    if attempts >= 5:
+                        raise ValueError('Çok fazla hatalı doğrulama denemesi yapıldı. Güvenlik için yeniden giriş yap.')
+                    raise
             extra_session_kwargs = {'oauth_google_sub': st['oauth_google_sub']} if st.get('oauth_google_sub') else {}
             token = ctx.accounts.issue_session(
                 member_id,
@@ -553,9 +622,9 @@ def register_auth(ctx):
     @bp.post(base + '/api/auth/2fa/resend')
     def resend_2fa():
         payload = request.get_json() or {}
-        if ctx.accounts.limited('twofa-resend-ip', request.remote_addr or '', 15, 3600):
-            return jsonify(error='Çok fazla kod isteği. Lütfen biraz sonra tekrar dene.'), 429
         cur_ip = request.remote_addr or ''
+        if ctx.accounts.limited('twofa-resend-ip', client_ip_bucket(cur_ip), 15, 3600):
+            return jsonify(error='Çok fazla kod isteği. Lütfen biraz sonra tekrar dene.'), 429
         try:
             st = _verify_2fa_challenge(ctx, payload.get('challenge_token'), current_ip=cur_ip)
             if not st['need_email']:
@@ -564,7 +633,12 @@ def register_auth(ctx):
             email = st['email']
             if ctx.accounts.limited('twofa-resend-member', member_id, 5, 3600):
                 return jsonify(error='Çok fazla kod isteği. Lütfen biraz sonra tekrar dene.'), 429
+            if ctx.accounts.hourly_budget_used('send-code-global', 'global', _SEND_CODE_GLOBAL_WINDOW) >= _SEND_CODE_GLOBAL_LIMIT:
+                return jsonify(error='Çok fazla kod isteği. Lütfen biraz sonra tekrar dene.'), 429
             code = ctx.accounts.create_email_code(email, 'login-ip', member_id=member_id)
+            if ctx.accounts.limited('send-code-global', 'global', _SEND_CODE_GLOBAL_LIMIT, _SEND_CODE_GLOBAL_WINDOW):
+                ctx.accounts.rollback_email_code(email, 'login-ip', member_id=member_id)
+                return jsonify(error='Çok fazla kod isteği. Lütfen biraz sonra tekrar dene.'), 429
             ok, _reason = ctx.send_verification_email(email, code, 'login-ip', ip_address=st['ip'] or cur_ip)
             if not ok:
                 ctx.accounts.rollback_email_code(email, 'login-ip', member_id=member_id)
@@ -615,19 +689,31 @@ def register_auth(ctx):
         if ctx.accounts.limited('twofa-toggle', member_id, 15, 300):
             return jsonify(error='Çok fazla güvenlik değişikliği. Biraz sonra tekrar dene.'), 429
         recovery_codes = None
+        current_tok = ctx.request_cookie_token()
+        supplied_pw = payload.get('password') if payload.get('password') is not None else payload.get('current_password')
+        uses_pbkdf2 = action == 'disable' and supplied_pw is not None
+        if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
+            return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             if action == 'enable':
-                profile, recovery_codes = ctx.accounts.confirm_totp_setup(member_id, payload.get('code'))
+                profile, recovery_codes = ctx.accounts.confirm_totp_setup(
+                    member_id, payload.get('code'), current_token=current_tok,
+                )
             else:
                 profile = ctx.accounts.disable_totp(
                     member_id,
                     code=payload.get('code'),
                     email_code=payload.get('email_code'),
+                    password=supplied_pw,
+                    current_token=current_tok,
                 )
         except PermissionError as error:
             return jsonify(error=str(error)), 403
         except ValueError as error:
             return jsonify(error=str(error)), 400
+        finally:
+            if uses_pbkdf2:
+                ctx.login_slots.release()
         _maybe_send_security_alert(
             ctx, member_id, 'change',
             'İki aşamalı doğrulama etkinleştirildi' if action == 'enable' else 'İki aşamalı doğrulama kapatıldı',
@@ -725,7 +811,9 @@ def register_auth(ctx):
         if not ctx.login_slots.acquire(blocking=False):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
-            profile = ctx.accounts.set_initial_password(member_id, payload.get('new_password'))
+            profile = ctx.accounts.set_initial_password(
+                member_id, payload.get('new_password'), current_token=ctx.request_cookie_token(),
+            )
         except PermissionError as error:
             return jsonify(error=str(error)), 403
         except ValueError as error:
@@ -751,12 +839,23 @@ def register_auth(ctx):
         info, err_resp = _verify_google_oauth_info(payload)
         if err_resp is not None:
             return err_resp
+        supplied_pw = payload.get('password') if payload.get('password') is not None else payload.get('current_password')
+        supplied_code = payload.get('code') if payload.get('code') is not None else payload.get('totp_code')
+        uses_pbkdf2 = isinstance(supplied_pw, str) and bool(supplied_pw)
+        if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
+            return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
-            profile = ctx.accounts.link_google(member_id, info.get('email'), info.get('sub'))
+            profile = ctx.accounts.link_google(
+                member_id, info.get('email'), info.get('sub'),
+                password=supplied_pw, totp_code=supplied_code,
+            )
         except PermissionError as error:
             return jsonify(error=str(error)), 403
         except ValueError as error:
             return jsonify(error=str(error)), 400
+        finally:
+            if uses_pbkdf2:
+                ctx.login_slots.release()
         _maybe_send_security_alert(
             ctx, member_id, 'change',
             'Google hesabı bağlandı',
@@ -772,12 +871,23 @@ def register_auth(ctx):
         member_id = g.video_user['id']
         if ctx.accounts.limited('google-unlink', member_id, 10, 300):
             return jsonify(error='Çok fazla işlem denemesi. Biraz sonra tekrar dene.'), 429
+        payload = request.get_json() or {}
+        supplied_pw = payload.get('password') if payload.get('password') is not None else payload.get('current_password')
+        supplied_code = payload.get('code') if payload.get('code') is not None else payload.get('totp_code')
+        uses_pbkdf2 = isinstance(supplied_pw, str) and bool(supplied_pw)
+        if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
+            return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
-            profile = ctx.accounts.unlink_google(member_id)
+            profile = ctx.accounts.unlink_google(
+                member_id, password=supplied_pw, totp_code=supplied_code,
+            )
         except PermissionError as error:
             return jsonify(error=str(error)), 403
         except ValueError as error:
             return jsonify(error=str(error)), 400
+        finally:
+            if uses_pbkdf2:
+                ctx.login_slots.release()
         _maybe_send_security_alert(
             ctx, member_id, 'change',
             'Google hesap bağlantısı kaldırıldı',
@@ -807,13 +917,16 @@ def register_auth(ctx):
 
     @bp.post(base + '/api/auth/send-code')
     def send_code():
-        if ctx.accounts.limited('send-code-ip', request.remote_addr or '', 15, 3600):
+        if ctx.accounts.limited('send-code-ip', client_ip_bucket(request.remote_addr or ''), 15, 3600):
             return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
         payload = request.get_json() or {}
         email = payload.get('email', '')
         purpose = payload.get('purpose', 'register')
         member_id = None
         if purpose in ('change-email', 'delete-account', '2fa-disable'):
+            non_browser_fn = getattr(ctx, 'is_non_browser_session_request', None)
+            if callable(non_browser_fn) and non_browser_fn():
+                return jsonify(error='Bu güvenlik işlemi yalnızca tarayıcı oturumuyla yapılabilir.'), 403
             if not g.video_user:
                 return jsonify(error='Bu işlem için giriş yapmalısın.'), 401
             member_id = g.video_user['id']
@@ -826,22 +939,45 @@ def register_auth(ctx):
             }[purpose]
             if ctx.accounts.limited(limit_key, member_id, 5, 3600):
                 return jsonify(error='Çok fazla kod isteği. Bir süre sonra tekrar dene.'), 429
+        if ctx.accounts.hourly_budget_used('send-code-global', 'global', _SEND_CODE_GLOBAL_WINDOW) >= _SEND_CODE_GLOBAL_LIMIT:
+            return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
+        if purpose == 'reset':
+            try:
+                clean_email = ctx.email_address(email)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            if ctx.accounts.limited('reset-code-cooldown', clean_email, 1, 60):
+                return jsonify(ok=True, message=_RESET_CODE_GENERIC_MSG)
+            try:
+                code = ctx.accounts.create_email_code(clean_email, 'reset')
+            except ValueError:
+                return jsonify(ok=True, message=_RESET_CODE_GENERIC_MSG)
+            if ctx.accounts.limited('send-code-global', 'global', _SEND_CODE_GLOBAL_LIMIT, _SEND_CODE_GLOBAL_WINDOW):
+                ctx.accounts.rollback_email_code(clean_email, 'reset')
+                ctx.accounts.clear_limit('reset-code-cooldown', clean_email)
+                return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
+            ok, _reason = ctx.send_verification_email(clean_email, code, 'reset')
+            if not ok:
+                ctx.accounts.rollback_email_code(clean_email, 'reset')
+                ctx.accounts.clear_limit('reset-code-cooldown', clean_email)
+                return jsonify(error='E-posta gönderilemedi. Lütfen sistem yöneticisi ile iletişime geç.'), 500
+            return jsonify(ok=True, message=_RESET_CODE_GENERIC_MSG)
         try:
             code = ctx.accounts.create_email_code(email, purpose, member_id=member_id)
+            if ctx.accounts.limited('send-code-global', 'global', _SEND_CODE_GLOBAL_LIMIT, _SEND_CODE_GLOBAL_WINDOW):
+                ctx.accounts.rollback_email_code(email, purpose, member_id=member_id)
+                return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
             ok, _reason = ctx.send_verification_email(email, code, purpose)
             if not ok:
                 ctx.accounts.rollback_email_code(email, purpose, member_id=member_id)
                 return jsonify(error='E-posta gönderilemedi. Lütfen sistem yöneticisi ile iletişime geç.'), 500
         except ValueError as error:
-            msg = str(error)
-            if purpose == 'reset' and ('hesap bulunamadı' in msg or 'sıfırlama işlemi yapılamıyor' in msg):
-                return jsonify(ok=True, message='Eğer bu adrese ait aktif bir hesap varsa doğrulama kodu gönderildi.')
-            return jsonify(error=msg), 400
+            return jsonify(error=str(error)), 400
         return jsonify(ok=True, message='Doğrulama kodu e-posta adresine gönderildi.')
 
     @bp.post(base + '/api/auth/reset-password')
     def reset_password():
-        if ctx.accounts.limited('reset-password-ip', request.remote_addr or '', 10, 3600):
+        if ctx.accounts.limited('reset-password-ip', client_ip_bucket(request.remote_addr or ''), 10, 3600):
             return jsonify(error='Çok fazla deneme yapıldı. Daha sonra tekrar dene.'), 429
         payload = request.get_json() or {}
         email = payload.get('email')
@@ -872,7 +1008,7 @@ def register_auth(ctx):
 
     @bp.post(base + '/api/register')
     def register():
-        if ctx.accounts.limited('register', request.remote_addr or '', 5, 3600):
+        if ctx.accounts.limited('register', client_ip_bucket(request.remote_addr or ''), 5, 3600):
             return jsonify(error='Çok fazla kayıt isteği. Daha sonra tekrar dene.'), 429
         payload = request.get_json() or {}
         code = payload.get('code')
@@ -950,6 +1086,7 @@ def register_auth(ctx):
         if ctx.accounts.limited('profile-update', member_id, 15, 300):
             return jsonify(error='Çok fazla ayar değişikliği. 5 dakika sonra tekrar dene.'), 429
         uses_pbkdf2 = action in ('email', 'password')
+        old_email = (g.video_user.get('email') or '').strip() if action == 'email' else ''
         if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
@@ -965,6 +1102,7 @@ def register_auth(ctx):
                 'Şifren değiştirildi' if action == 'password' else 'E-posta adresin değiştirildi',
                 'Hesap güvenlik bilgilerin güncellendi ve diğer cihazlardaki oturumların kapatıldı.',
                 ip_address=request.remote_addr or '',
+                force_emails=(old_email,) if (action == 'email' and old_email) else (),
             )
         return jsonify(ok=True, profile=profile)
 
@@ -1095,8 +1233,12 @@ def register_auth(ctx):
     def manage_members():
         # This path is not published by Nginx. Dashboard additionally authenticates its administrator.
         supplied = request.headers.get('X-Members-Key', '')
+        loopback = ('127.0.0.1', '::1', '::ffff:127.0.0.1')
+        peer_addr = (request.environ.get('linkten.peer_addr', request.remote_addr) or '').strip()
+        remote_addr = (request.remote_addr or '').strip()
         if (
-            request.remote_addr not in ('127.0.0.1', '::1')
+            peer_addr not in loopback
+            or remote_addr not in loopback
             or not ctx.MEMBERS_ADMIN_KEY
             or not hmac.compare_digest(supplied, ctx.MEMBERS_ADMIN_KEY)
         ):

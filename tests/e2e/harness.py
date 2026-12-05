@@ -915,7 +915,7 @@ def _serve_main(argv: list[str]) -> int:
     for tool_name in ('ffmpeg', 'ffprobe'):
         (tools_dir / tool_name).write_text('#!/bin/sh\n', encoding='utf-8')
 
-    os.environ.pop('AKIS_SKIP_WORKERS', None)
+    os.environ['AKIS_SKIP_WORKERS'] = '1'
     os.environ['DATA_DIR'] = str(data_dir)
     os.environ['SESSION_SECRET'] = secrets.token_hex(32)
     os.environ['MEMBERS_ADMIN_KEY'] = args.admin_key
@@ -938,6 +938,9 @@ def _serve_main(argv: list[str]) -> int:
     if str(WORKSPACE_ROOT) not in sys.path:
         sys.path.insert(0, str(WORKSPACE_ROOT))
 
+    # Capture real subprocess.Popen in process_runner before boundary shims wrap it.
+    import linkten.process_runner  # noqa: E402, F401
+
     _install_boundary_shims(
         boundary_http_port=http_port,
         cmd_log=cmd_log,
@@ -946,6 +949,9 @@ def _serve_main(argv: list[str]) -> int:
     )
 
     import app as linkten_app  # noqa: E402
+    linkten_app.YTDLP_WORKER_PYTHON = ''
+    os.environ.pop('AKIS_SKIP_WORKERS', None)
+    linkten_app.start_background_services()
     from werkzeug.serving import make_server  # noqa: E402
 
     server = make_server('127.0.0.1', args.port, linkten_app.app, threaded=True)

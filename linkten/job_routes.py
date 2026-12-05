@@ -3,14 +3,17 @@
 import hmac
 import html as _html
 import json
+import math
 import os
 import re
 import secrets
 import select
 import shutil
 import socket
+import struct
 import tempfile
 import threading
+import time
 from urllib.parse import quote, urlsplit
 import urllib.request
 import zipfile
@@ -18,6 +21,7 @@ import zipfile
 from flask import Blueprint, Response, g, jsonify, redirect, request, send_file, session, stream_with_context
 
 from . import i18n
+from . import subscriptions
 from .download_settings import settings as download_settings
 from .media import (
     AUDIO_FORMATS, AUDIO_QUALITIES, AUDIO_RATES,
@@ -181,8 +185,119 @@ def _find_reusable_job(ctx, owned, key, requested_quality, mode, ios_compatible,
     return None
 
 
-def _sanitize_search_track(raw_track, url, platform):
-    """Validate optional track metadata passed from music search or playlist UI."""
+_GLOBAL_JOB_LIMIT = 400
+_COMPLETE_EVICT_AGE = 300.0
+_READY_EVICT_AGE = 600.0
+_SEARCH_TRACK_TTL = 1800
+_SHARE_MAX_ACTIVE = 20
+_SHARE_MAX_DOWNLOADS = 100
+_LOOPBACK_PEERS = frozenset(('127.0.0.1', '::1', '::ffff:127.0.0.1'))
+
+
+def _search_track_canonical(url, title, artist, duration, exp):
+    dur_str = '' if duration is None else f'{round(float(duration), 3):.3f}'
+    return f'{url}|{title}|{artist}|{dur_str}|{int(exp)}'
+
+
+def _sign_search_track(item, secret_key, *, now=None):
+    """Return a copy of a music-search result dict signed with HMAC-SHA256 (30-min TTL)."""
+    if not isinstance(item, dict) or not secret_key:
+        return dict(item) if isinstance(item, dict) else item
+    now_ts = time.time() if now is None else float(now)
+    exp = int(now_ts + _SEARCH_TRACK_TTL)
+    raw_url = str(item.get('url') or '').strip()
+    sp = parse_spotify_url(raw_url)
+    url = canonical_spotify_url('track', sp[1]) if (sp and sp[0] == 'track') else raw_url
+    title = _strip_control_chars(item.get('title'))[:200]
+    artist = _strip_control_chars(item.get('artist'))[:160]
+    dur_raw = item.get('duration')
+    dur = None
+    if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and math.isfinite(float(dur_raw)) and 0 < float(dur_raw) <= 7200:
+        dur = round(float(dur_raw), 3)
+    msg = _search_track_canonical(url, title, artist, dur, exp).encode('utf-8')
+    key = secret_key.encode('utf-8') if isinstance(secret_key, str) else bytes(secret_key)
+    sig = hmac.new(key, msg, 'sha256').hexdigest()
+    signed = dict(item)
+    signed['sig'] = sig
+    signed['sig_exp'] = exp
+    return signed
+
+
+def _evict_finished_jobs(ctx, needed, *, limit=_GLOBAL_JOB_LIMIT):
+    """Evict expired/terminal/stale finished jobs under ctx.lock so they cannot trigger a 400-job global lockout.
+
+    Returns a list of (job_id, owner, oci_source_id) tuples whose disk/OCI/remote cleanup must run outside ctx.lock.
+    """
+    excess = len(ctx.jobs) + int(needed) - int(limit)
+    if excess <= 0:
+        return []
+    now = ctx.time.time()
+    tier_expired = []
+    tier_terminal = []
+    tier_complete = []
+    tier_ready = []
+    for jid, job in ctx.jobs.items():
+        status = job.get('status')
+        if status in ctx.ACTIVE or job.get('_action'):
+            continue
+        updated = float(job.get('updated') or 0)
+        if ctx.job_expired(job, now):
+            tier_expired.append((updated, jid))
+        elif status in ('error', 'cancelled'):
+            tier_terminal.append((updated, jid))
+        elif status == 'complete' and now - updated > _COMPLETE_EVICT_AGE:
+            tier_complete.append((updated, jid))
+        elif status == 'ready' and now - updated > _READY_EVICT_AGE:
+            tier_ready.append((updated, jid))
+    evicted = []
+    for bucket in (tier_expired, tier_terminal, tier_complete, tier_ready):
+        if len(evicted) >= excess:
+            break
+        bucket.sort(key=lambda pair: pair[0])
+        for _ts, jid in bucket:
+            if len(evicted) >= excess:
+                break
+            job = ctx.jobs.pop(jid, None)
+            if job is None:
+                continue
+            ctx.work.discard(jid)
+            ctx.state.delete(jid)
+            owner = job.get('owner') or ''
+            if hasattr(ctx, 'invalidate_owner_bytes') and owner:
+                ctx.invalidate_owner_bytes(owner)
+            evicted.append((jid, owner, job.get('_oci_source_job_id') or jid))
+    return evicted
+
+
+def _cleanup_evicted_jobs(ctx, evicted):
+    """Best-effort cleanup for evicted jobs after releasing ctx.lock."""
+    if not evicted:
+        return
+    remote_enabled = bool(getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled())
+    oci = getattr(ctx, 'oci_downloads', None)
+    for jid, _owner, _oci_src in evicted:
+        ctx.clear_ephemeral_cookies(jid)
+        ctx.cancel_prewarm(jid)
+        if hasattr(ctx.state, 'revoke_job_shares'):
+            try:
+                ctx.state.revoke_job_shares(jid)
+            except Exception:
+                pass
+        if oci is not None and hasattr(oci, 'revoke_read_par'):
+            try:
+                oci.revoke_read_par(jid)
+            except Exception:
+                pass
+        shutil.rmtree(ctx.DATA / jid, ignore_errors=True)
+        if remote_enabled:
+            ctx.remote_worker.cleanup_job(jid)
+
+
+def _sanitize_search_track(raw_track, url, platform, secret_key=None, *, now=None):
+    """Validate optional track metadata passed from music search or playlist UI.
+
+    HTTP routes MUST pass secret_key=(ctx.app.secret_key or '') so unsigned or tampered client payloads return None.
+    """
     if not isinstance(raw_track, dict):
         return None
     title = _strip_control_chars(raw_track.get('title'))[:200]
@@ -192,7 +307,7 @@ def _sanitize_search_track(raw_track, url, platform):
         return None
     dur_raw = raw_track.get('duration')
     dur = None
-    if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and 0 < float(dur_raw) <= 7200:
+    if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and math.isfinite(float(dur_raw)) and 0 < float(dur_raw) <= 7200:
         dur = round(float(dur_raw), 3)
     thumb = raw_track.get('thumbnail')
     if isinstance(thumb, str) and thumb.startswith('https://') and len(thumb) <= 500:
@@ -208,23 +323,56 @@ def _sanitize_search_track(raw_track, url, platform):
     ][:8]
     if not artists and artist:
         artists = [artist]
+    canonical_url = None
+    tid = ''
     if platform == 'Spotify':
         parsed = parse_spotify_url(url)
         if not parsed or parsed[0] != 'track':
             return None
         tid = parsed[1]
+        canonical_url = canonical_spotify_url('track', tid)
+    elif platform == 'YouTube':
+        canonical_url = url
+    else:
+        return None
+
+    verified = False
+    if secret_key is not None:
+        if not secret_key:
+            return None
+        sig = raw_track.get('sig')
+        raw_exp = raw_track.get('sig_exp') if raw_track.get('sig_exp') is not None else raw_track.get('exp')
+        if not isinstance(sig, str) or not sig or not isinstance(raw_exp, (int, float)) or isinstance(raw_exp, bool):
+            return None
+        if not math.isfinite(float(raw_exp)):
+            return None
+        exp = int(raw_exp)
+        now_ts = time.time() if now is None else float(now)
+        if exp <= now_ts or exp > now_ts + _SEARCH_TRACK_TTL + 60:
+            return None
+        key = secret_key.encode('utf-8') if isinstance(secret_key, str) else bytes(secret_key)
+        expected = hmac.new(
+            key,
+            _search_track_canonical(canonical_url, title, artist, dur, exp).encode('utf-8'),
+            'sha256',
+        ).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        verified = True
+
+    if platform == 'Spotify':
         return dict(
-            kind='track', id=tid, url=canonical_spotify_url('track', tid),
+            kind='track', id=tid, url=canonical_url,
             title=title, artists=artists, artist=artist, album=album,
             release_year='', duration=dur, thumbnail=thumb, isrc='',
+            verified=verified,
         )
-    if platform == 'YouTube':
-        return dict(
-            kind='track', id=_strip_control_chars(raw_track.get('id'))[:32], url=url,
-            title=title, artists=artists, artist=artist, album=album,
-            release_year='', duration=dur, thumbnail=thumb,
-        )
-    return None
+    return dict(
+        kind='track', id=_strip_control_chars(raw_track.get('id'))[:32], url=canonical_url,
+        title=title, artists=artists, artist=artist, album=album,
+        release_year='', duration=dur, thumbnail=thumb,
+        verified=verified,
+    )
 
 
 def _create_inspection_job(ctx, url, platform, *, key=None, requested_quality=None, mode='video',
@@ -327,6 +475,11 @@ def register_jobs(ctx):
             options = download_settings(body, mode=mode, platform=platform)
         except ValueError as error:
             return jsonify(error=str(error)), 400
+        allow_watermark = bool(shortcut_req and g.video_user)
+        if body.get('watermark') is True and not allow_watermark:
+            return jsonify(error='Filigran seçeneği yalnızca oturum açmış Kestirme isteklerinde kullanılabilir.'), 403
+        if not allow_watermark:
+            options.pop('watermark', None)
         try:
             selected_video = _selected_x_video(url, body.get('video_index')) if platform == 'X' else 1
         except ValueError as error:
@@ -337,63 +490,75 @@ def register_jobs(ctx):
         shortcut_auto = body.get('_shortcut_auto_mode') if shortcut_req else None
         exact_menu = bool(shortcut_req and body.get('_shortcut_exact_menu'))
         client_version = body.get('_client_version') if shortcut_req else None
-        pre_track = None if shortcut_req else _sanitize_search_track(body.get('track'), url, platform)
-        with ctx.lock:
-            owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
-            key = ctx.video_key(url, platform, selected_video if platform == 'X' else None)
-            reused = _find_reusable_job(
-                ctx, owned, key, requested_quality, mode, ios_compatible,
-                include_photos, select_opt, options, selected_video=selected_video,
-                client_version=client_version, photo_choice=photo_choice, shortcut_auto=shortcut_auto,
-            )
-            if reused is not None:
-                return reused
-            ent = ctx.owner_entitlements(session['owner'])
-            unlimited = bool(ent and ent.get('unlimited'))
-            is_plus = bool(ent and ent.get('is_plus'))
-            owned_cap = (ent['quotas']['max_owned_jobs'] if is_plus else 140) if ent else 140
-            non_sp_cap = (ent['quotas']['max_owned_non_spotify'] if is_plus else 24) if ent else 24
-            owned_non_spotify = sum(1 for j in owned if j.get('platform') != 'Spotify')
-            if (not unlimited and (len(owned) >= owned_cap or (platform != 'Spotify' and owned_non_spotify >= non_sp_cap))) or len(ctx.jobs) >= 400 or ctx.work.full():
-                if not is_plus and session['owner'].startswith('member:') and len(ctx.jobs) < 400 and not ctx.work.full():
-                    return ctx.plus_upgrade_response('Free plan işlem sınırına ulaştın. Ücretsiz Linkten+ ile daha geniş kota kullanabilirsin.')
-                return jsonify(error='İşlem sınırına ulaşıldı. Daha sonra tekrar dene.'), 429
-            try:
-                ctx.admit_work(session['owner'], spotify_audio=(platform == 'Spotify'))
-            except ctx.JoinPrompt as error:
-                return ctx.join_response(error)
-            except ctx.PlusUpgradePrompt as error:
-                return ctx.plus_upgrade_response(error)
-            except ValueError as error:
-                return jsonify(error=str(error)), 429
-            job_id = _create_inspection_job(
-                ctx, url, platform, key=key, requested_quality=requested_quality, mode=mode,
-                ios_compatible=ios_compatible, include_photos=include_photos,
-                select_quality=select_opt, selected_video=selected_video,
-                shortcut_auto_mode=shortcut_auto, client_version=client_version, options=options,
-                photo_choice=photo_choice, exact_menu=exact_menu,
-            )
-            if pre_track:
-                if platform == 'Spotify':
-                    jdir = ctx.DATA / job_id
-                    jdir.mkdir(exist_ok=True)
-                    tpath = jdir / 'spotify-track.json'
-                    tpath.write_text(json.dumps(pre_track, ensure_ascii=False), encoding='utf-8')
-                    tpath.chmod(0o600)
-                elif platform == 'YouTube' and mode == 'audio':
-                    ctx.jobs[job_id]['_music_search_track'] = pre_track
-                artist = (pre_track.get('artist') or '').strip()
-                raw_t = (pre_track.get('title') or 'Parça').strip()
-                use_artist_prefix = (platform == 'Spotify') or url.startswith('https://music.youtube.com/')
-                display = f'{artist} - {raw_t}' if use_artist_prefix and artist and artist.lower() != 'spotify' and artist.lower() not in raw_t.lower() else raw_t
-                ctx.jobs[job_id].update(
-                    title=display,
-                    duration=pre_track.get('duration'),
-                    thumbnail=pre_track.get('thumbnail'),
+        pre_track = None if shortcut_req else _sanitize_search_track(
+            body.get('track'), url, platform, secret_key=(ctx.app.secret_key or ''), now=ctx.time.time(),
+        )
+        evicted = []
+        try:
+            with ctx.lock:
+                owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
+                key = ctx.video_key(url, platform, selected_video if platform == 'X' else None)
+                reused = _find_reusable_job(
+                    ctx, owned, key, requested_quality, mode, ios_compatible,
+                    include_photos, select_opt, options, selected_video=selected_video,
+                    client_version=client_version, photo_choice=photo_choice, shortcut_auto=shortcut_auto,
                 )
-                ctx.state.save(ctx.jobs[job_id])
-            if select_opt and not shortcut_auto and not exact_menu and requested_quality is None and hasattr(ctx, 'setup_instant_menu'):
-                ctx.setup_instant_menu(ctx.jobs[job_id])
+                if reused is not None:
+                    return reused
+                if len(ctx.jobs) >= _GLOBAL_JOB_LIMIT:
+                    evicted = _evict_finished_jobs(ctx, 1)
+                    if evicted:
+                        owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
+                ent = ctx.owner_entitlements(session['owner'])
+                unlimited = bool(ent and ent.get('unlimited'))
+                is_plus = bool(ent and ent.get('is_plus'))
+                free_q = subscriptions.PLANS['free']['quotas']
+                owned_cap = (ent['quotas'].get('max_owned_jobs', free_q['max_owned_jobs'])) if ent else free_q['max_owned_jobs']
+                non_sp_cap = (ent['quotas'].get('max_owned_non_spotify', free_q['max_owned_non_spotify'])) if ent else free_q['max_owned_non_spotify']
+                owned_non_spotify = sum(1 for j in owned if j.get('platform') != 'Spotify')
+                if (not unlimited and (len(owned) >= owned_cap or (platform != 'Spotify' and owned_non_spotify >= non_sp_cap))) or len(ctx.jobs) >= _GLOBAL_JOB_LIMIT or ctx.work.full():
+                    if not is_plus and session['owner'].startswith('member:') and len(ctx.jobs) < _GLOBAL_JOB_LIMIT and not ctx.work.full():
+                        return ctx.plus_upgrade_response('Free plan işlem sınırına ulaştın. Ücretsiz Linkten+ ile daha geniş kota kullanabilirsin.')
+                    return jsonify(error='İşlem sınırına ulaşıldı. Daha sonra tekrar dene.'), 429
+                try:
+                    ctx.admit_work(session['owner'], spotify_audio=(platform == 'Spotify'))
+                except ctx.JoinPrompt as error:
+                    return ctx.join_response(error)
+                except ctx.PlusUpgradePrompt as error:
+                    return ctx.plus_upgrade_response(error)
+                except ValueError as error:
+                    return jsonify(error=str(error)), 429
+                job_id = _create_inspection_job(
+                    ctx, url, platform, key=key, requested_quality=requested_quality, mode=mode,
+                    ios_compatible=ios_compatible, include_photos=include_photos,
+                    select_quality=select_opt, selected_video=selected_video,
+                    shortcut_auto_mode=shortcut_auto, client_version=client_version, options=options,
+                    photo_choice=photo_choice, exact_menu=exact_menu,
+                )
+                if pre_track:
+                    if platform == 'Spotify':
+                        jdir = ctx.DATA / job_id
+                        jdir.mkdir(exist_ok=True)
+                        tpath = jdir / 'spotify-track.json'
+                        tpath.write_text(json.dumps(pre_track, ensure_ascii=False), encoding='utf-8')
+                        tpath.chmod(0o600)
+                    elif platform == 'YouTube' and mode == 'audio':
+                        ctx.jobs[job_id]['_music_search_track'] = pre_track
+                    artist = (pre_track.get('artist') or '').strip()
+                    raw_t = (pre_track.get('title') or 'Parça').strip()
+                    use_artist_prefix = (platform == 'Spotify') or url.startswith('https://music.youtube.com/')
+                    display = f'{artist} - {raw_t}' if use_artist_prefix and artist and artist.lower() != 'spotify' and artist.lower() not in raw_t.lower() else raw_t
+                    ctx.jobs[job_id].update(
+                        title=display,
+                        duration=pre_track.get('duration'),
+                        thumbnail=pre_track.get('thumbnail'),
+                    )
+                    ctx.state.save(ctx.jobs[job_id])
+                if select_opt and not shortcut_auto and not exact_menu and requested_quality is None and hasattr(ctx, 'setup_instant_menu'):
+                    ctx.setup_instant_menu(ctx.jobs[job_id])
+        finally:
+            if evicted:
+                _cleanup_evicted_jobs(ctx, evicted)
         return jsonify(id=job_id), 202
 
     def download(job_id, payload=None):
@@ -468,6 +633,11 @@ def register_jobs(ctx):
                 options = download_settings(payload, job.get('duration') or 0, mode=mode, platform=job.get('platform'))
             except ValueError as error:
                 return jsonify(error=str(error)), 400
+            allow_watermark = bool(getattr(g, 'shortcut_request', False) and g.video_user)
+            if payload.get('watermark') is True and not allow_watermark:
+                return jsonify(error='Filigran seçeneği yalnızca oturum açmış Kestirme isteklerinde kullanılabilir.'), 403
+            if not allow_watermark:
+                options.pop('watermark', None)
             try:
                 ctx.admit_work(
                     session['owner'],
@@ -488,7 +658,7 @@ def register_jobs(ctx):
                 'status': 'queued',
                 'quality': quality,
                 'mode': mode,
-                'watermark': bool(payload.get('watermark')),
+                'watermark': bool(allow_watermark and payload.get('watermark') is True),
                 'updated': ctx.time.time(),
                 'progress': 0,
                 'phase': 'queued',
@@ -651,6 +821,15 @@ def register_jobs(ctx):
     _SSE_OWNER_MAX = 2
     _SSE_IP_MAX = 4
     _SSE_GLOBAL_MAX = 12
+
+    def sse_stats():
+        with _sse_lock:
+            for sid, (_s_owner, s_sock, s_stop, _s_ip) in list(_sse_streams.items()):
+                if _is_sock_closed(s_sock):
+                    s_stop.set()
+                    _sse_streams.pop(sid, None)
+            active = len(_sse_streams)
+        return {'active': active, 'max': _SSE_GLOBAL_MAX}
 
     def _is_sock_closed(sock):
         if sock is None:
@@ -909,7 +1088,7 @@ def register_jobs(ctx):
             if not raw_index.isdigit():
                 raise ValueError('Geçerli bir video seç.')
             raw_index = int(raw_index)
-        idx = _parse_video_index(raw_index, maximum=max(len(entries), 1) if entries else 8)
+        idx = _parse_video_index(raw_index, maximum=len(entries) if entries else 1)
         if entries and idx > len(entries):
             raise ValueError('Listeden geçerli bir video seç.')
         return idx
@@ -953,6 +1132,12 @@ def register_jobs(ctx):
             if request.method == 'POST' and status not in ('queued', 'preparing', 'ready'):
                 if job.get('_action') or ctx.work.full():
                     return jsonify(error='Başka bir işlem sürüyor. Biraz sonra tekrar dene.'), 409
+                attempts_map = job.get('_preview_attempts')
+                if not isinstance(attempts_map, dict):
+                    attempts_map = {}
+                target_key = str(target_video)
+                if int(attempts_map.get(target_key, 0)) >= 2:
+                    return jsonify(error='Bu video için önizleme deneme sınırına ulaşıldı.'), 429
                 try:
                     ctx.admit_work(session['owner'], spotify_audio=(job.get('platform') == 'Spotify'), count_budget=False)
                 except ctx.JoinPrompt as error:
@@ -961,6 +1146,13 @@ def register_jobs(ctx):
                     return ctx.plus_upgrade_response(error)
                 except ValueError as error:
                     return jsonify(error=str(error)), 429
+                owner_key = str(session.get('owner') or '')
+                if owner_key.startswith('guest:'):
+                    owner_key = 'guest-network:' + ctx.guest_network()
+                if ctx.accounts.limited('preview', owner_key, 12, 600):
+                    return jsonify(error='Çok fazla önizleme isteği yapıldı. Biraz sonra tekrar dene.'), 429
+                attempts_map[target_key] = int(attempts_map.get(target_key, 0)) + 1
+                job['_preview_attempts'] = attempts_map
                 job.update(preview_status='queued', preview_error=None, _preview_video=target_video)
                 ctx.work.put_nowait((job_id, 'preview'))
                 status = 'queued'
@@ -1099,18 +1291,21 @@ def register_jobs(ctx):
                     continue
                 seen.add(dedupe_key)
                 entries.append((url, platform, selected_video))
-                sanitized = _sanitize_search_track(raw_track, url, platform)
+                sanitized = _sanitize_search_track(
+                    raw_track, url, platform, secret_key=(ctx.app.secret_key or ''), now=ctx.time.time(),
+                )
                 if sanitized:
                     item_tracks_by_url[url] = sanitized
         except (ValueError, TypeError, OSError):
             return jsonify(error='Listedeki tüm bağlantılar geçerli ve desteklenen bağlantılar olmalı.'), 400
+        is_lossless = (raw_audio_fmt == 'flac') or (batch_quality == 'lossless')
         all_spotify = bool(entries) and all(p == 'Spotify' for _, p, _ in entries)
         audio_search_batch = (
             bool(entries)
             and batch_mode == 'audio'
+            and not is_lossless
             and all(p in ('Spotify', 'YouTube') for _, p, _ in entries)
-            and bool(item_tracks_by_url)
-            and all(u in item_tracks_by_url for u, p, _ in entries if p == 'YouTube')
+            and all(u in item_tracks_by_url for u, _, _ in entries)
         )
         col_tracks_by_url = {}
         from_collection = False
@@ -1144,79 +1339,92 @@ def register_jobs(ctx):
                             duration=tr.get('duration'),
                             thumbnail=tr.get('thumbnail') or col_thumb,
                             isrc='',
+                            verified=True,
                         )
             if not col_tracks_by_url or not all(u in col_tracks_by_url for u, _, _ in entries):
                 return jsonify(error='Listedeki tüm bağlantılar seçilen koleksiyona ait olmalı.'), 400
             from_collection = True
-        playlist_audio = bool(entries) and (all_spotify or audio_search_batch or (from_collection and batch_mode == 'audio'))
-        if len(values) > 10 and not (all_spotify or from_collection):
-            if audio_search_batch and len(values) <= 40:
+        playlist_audio = bool(entries) and not is_lossless and (
+            all_spotify or audio_search_batch or (from_collection and batch_mode == 'audio')
+        )
+        if len(values) > 10 and (is_lossless or not (all_spotify or from_collection)):
+            if not is_lossless and audio_search_batch and len(values) <= 40:
                 pass
             else:
                 return jsonify(error='Bir defada 1–10 video bağlantısı ekle.'), 400
-        with ctx.lock:
-            ent = ctx.owner_entitlements(session['owner'])
-            unlimited = bool(ent and ent.get('unlimited'))
-            is_plus = bool(ent and ent.get('is_plus'))
-            owned_cap = (ent['quotas']['max_owned_jobs'] if is_plus else 140) if ent else 140
-            non_sp_cap = (ent['quotas']['max_owned_non_spotify'] if is_plus else 24) if ent else 24
-            owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
-            owned_non_spotify = sum(1 for j in owned if j.get('platform') != 'Spotify')
-            queue_over = ctx.work.maxsize > 0 and ctx.work.qsize() + len(entries) > ctx.work.maxsize
-            if (not unlimited and (
-                    len(owned) + len(entries) > owned_cap
-                    or (not playlist_audio and owned_non_spotify + len(entries) > non_sp_cap))) or len(ctx.jobs) + len(entries) > 400 or queue_over:
-                if not is_plus and session['owner'].startswith('member:') and len(ctx.jobs) + len(entries) <= 400 and not queue_over:
-                    return ctx.plus_upgrade_response('Free plan işlem sınırı dolu. Ücretsiz Linkten+ ile daha geniş kota kullanabilirsin.')
-                return jsonify(error='İşlem sınırı dolu. Devam eden işlemlerden sonra yeniden dene.'), 429
-            try:
-                ctx.admit_work(session['owner'], len(entries), spotify_audio=playlist_audio)
-            except ctx.JoinPrompt as error:
-                return ctx.join_response(error)
-            except ctx.PlusUpgradePrompt as error:
-                return ctx.plus_upgrade_response(error)
-            except ValueError as error:
-                return jsonify(error=str(error)), 429
-            result = []
-            for url, platform, selected_video in entries:
-                batch_options = None
-                if raw_audio_fmt and batch_mode == 'audio' and platform != 'Spotify':
-                    batch_options = download_settings({'audio_format': raw_audio_fmt}, mode='audio', platform=platform)
-                jid = _create_inspection_job(
-                    ctx, url, platform,
-                    key=ctx.video_key(url, platform, selected_video if platform == 'X' else None),
-                    requested_quality=batch_quality if batch_mode in ('audio', 'video') else None,
-                    mode='audio' if (batch_mode == 'audio' or platform == 'Spotify') else 'video',
-                    selected_video=selected_video,
-                    options=batch_options,
-                )
-                if playlist_audio and platform != 'Spotify':
-                    ctx.jobs[jid]['_collection_audio'] = True
-                pre_track = col_tracks_by_url.get(url) or item_tracks_by_url.get(url)
-                if pre_track:
-                    if platform == 'Spotify':
-                        jdir = ctx.DATA / jid
-                        jdir.mkdir(exist_ok=True)
-                        tpath = jdir / 'spotify-track.json'
-                        tpath.write_text(json.dumps(pre_track, ensure_ascii=False), encoding='utf-8')
-                        tpath.chmod(0o600)
-                    elif platform == 'YouTube' and batch_mode == 'audio':
-                        ctx.jobs[jid]['_music_search_track'] = pre_track
-                    artist = (pre_track.get('artist') or '').strip()
-                    raw_t = (pre_track.get('title') or 'Parça').strip()
-                    use_artist_prefix = (platform == 'Spotify') or url.startswith('https://music.youtube.com/')
-                    display = f'{artist} - {raw_t}' if use_artist_prefix and artist and artist.lower() != 'spotify' and artist.lower() not in raw_t.lower() else raw_t
-                    ctx.jobs[jid].update(
-                        title=display,
-                        duration=pre_track.get('duration'),
-                        thumbnail=pre_track.get('thumbnail'),
+        evicted = []
+        try:
+            with ctx.lock:
+                if len(ctx.jobs) + len(entries) > _GLOBAL_JOB_LIMIT:
+                    evicted = _evict_finished_jobs(ctx, len(entries))
+                ent = ctx.owner_entitlements(session['owner'])
+                unlimited = bool(ent and ent.get('unlimited'))
+                is_plus = bool(ent and ent.get('is_plus'))
+                free_q = subscriptions.PLANS['free']['quotas']
+                owned_cap = (ent['quotas'].get('max_owned_jobs', free_q['max_owned_jobs'])) if ent else free_q['max_owned_jobs']
+                non_sp_cap = (ent['quotas'].get('max_owned_non_spotify', free_q['max_owned_non_spotify'])) if ent else free_q['max_owned_non_spotify']
+                owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
+                owned_non_spotify = sum(1 for j in owned if j.get('platform') != 'Spotify')
+                queue_over = ctx.work.maxsize > 0 and ctx.work.qsize() + len(entries) > ctx.work.maxsize
+                if (not unlimited and (
+                        len(owned) + len(entries) > owned_cap
+                        or (not playlist_audio and owned_non_spotify + len(entries) > non_sp_cap))) or len(ctx.jobs) + len(entries) > _GLOBAL_JOB_LIMIT or queue_over:
+                    if not is_plus and session['owner'].startswith('member:') and len(ctx.jobs) + len(entries) <= _GLOBAL_JOB_LIMIT and not queue_over:
+                        return ctx.plus_upgrade_response('Free plan işlem sınırı dolu. Ücretsiz Linkten+ ile daha geniş kota kullanabilirsin.')
+                    return jsonify(error='İşlem sınırı dolu. Devam eden işlemlerden sonra yeniden dene.'), 429
+                try:
+                    ctx.admit_work(session['owner'], len(entries), spotify_audio=playlist_audio)
+                except ctx.JoinPrompt as error:
+                    return ctx.join_response(error)
+                except ctx.PlusUpgradePrompt as error:
+                    return ctx.plus_upgrade_response(error)
+                except ValueError as error:
+                    return jsonify(error=str(error)), 429
+                result = []
+                for url, platform, selected_video in entries:
+                    batch_options = None
+                    if raw_audio_fmt and batch_mode == 'audio' and platform != 'Spotify':
+                        batch_options = download_settings({'audio_format': raw_audio_fmt}, mode='audio', platform=platform)
+                    jid = _create_inspection_job(
+                        ctx, url, platform,
+                        key=ctx.video_key(url, platform, selected_video if platform == 'X' else None),
+                        requested_quality=batch_quality if batch_mode in ('audio', 'video') else None,
+                        mode='audio' if (batch_mode == 'audio' or platform == 'Spotify') else 'video',
+                        selected_video=selected_video,
+                        options=batch_options,
                     )
-                    ctx.state.save(ctx.jobs[jid])
-                result.append(dict(id=jid, url=url, video_index=selected_video))
+                    if playlist_audio and platform != 'Spotify':
+                        ctx.jobs[jid]['_collection_audio'] = True
+                    pre_track = col_tracks_by_url.get(url) or item_tracks_by_url.get(url)
+                    if pre_track:
+                        if platform == 'Spotify':
+                            jdir = ctx.DATA / jid
+                            jdir.mkdir(exist_ok=True)
+                            tpath = jdir / 'spotify-track.json'
+                            tpath.write_text(json.dumps(pre_track, ensure_ascii=False), encoding='utf-8')
+                            tpath.chmod(0o600)
+                        elif platform == 'YouTube' and batch_mode == 'audio':
+                            ctx.jobs[jid]['_music_search_track'] = pre_track
+                        artist = (pre_track.get('artist') or '').strip()
+                        raw_t = (pre_track.get('title') or 'Parça').strip()
+                        use_artist_prefix = (platform == 'Spotify') or url.startswith('https://music.youtube.com/')
+                        display = f'{artist} - {raw_t}' if use_artist_prefix and artist and artist.lower() != 'spotify' and artist.lower() not in raw_t.lower() else raw_t
+                        ctx.jobs[jid].update(
+                            title=display,
+                            duration=pre_track.get('duration'),
+                            thumbnail=pre_track.get('thumbnail'),
+                        )
+                        ctx.state.save(ctx.jobs[jid])
+                    result.append(dict(id=jid, url=url, video_index=selected_video))
+        finally:
+            if evicted:
+                _cleanup_evicted_jobs(ctx, evicted)
         return jsonify(items=result), 202
 
     _search_rate_lock = threading.Lock()
     _search_rate_buckets = {}
+    _music_search_sem = threading.BoundedSemaphore(4)
+    ctx._music_search_sem = _music_search_sem
 
     @bp.post(base + '/api/music/search')
     def music_search():
@@ -1229,27 +1437,44 @@ def register_jobs(ctx):
             source = 'all'
         if len(query) < 2:
             return jsonify(error='En az 2 karakterlik şarkı veya sanatçı adı yaz.'), 400
+        is_member = bool(g.video_user)
         ip_key = f"ip:{ctx.guest_network()}"
-        user_key = f"member:{g.video_user['id']}" if g.video_user else ip_key
         now = ctx.time.monotonic()
         with _search_rate_lock:
-            for k in [k for k, v in _search_rate_buckets.items() if not v or now - v[-1] >= 15.0]:
-                _search_rate_buckets.pop(k, None)
-            ip_hits = [t for t in _search_rate_buckets.get(ip_key, ()) if now - t < 15.0]
-            user_hits = ip_hits if user_key == ip_key else [t for t in _search_rate_buckets.get(user_key, ()) if now - t < 15.0]
-            if len(ip_hits) >= 20 or len(user_hits) >= 16:
-                return jsonify(error='Çok hızlı arama yapıldı. Birkaç saniye bekleyip tekrar dene.'), 429
-            ip_hits.append(now)
-            _search_rate_buckets[ip_key] = ip_hits
-            if user_key != ip_key:
+            if not is_member:
+                guest_key = f"guest:{ip_key}"
+                guest_hits = [t for t in _search_rate_buckets.get(guest_key, ()) if now - t < 60.0]
+                if len(guest_hits) >= 8:
+                    return jsonify(error='Çok hızlı arama yapıldı. Bir dakika sonra tekrar dene veya ücretsiz kayıt ol.'), 429
+                guest_hits.append(now)
+                _search_rate_buckets[guest_key] = guest_hits
+            else:
+                user_key = f"member:{g.video_user['id']}"
+                ip_hits = [t for t in _search_rate_buckets.get(ip_key, ()) if now - t < 15.0]
+                user_hits = [t for t in _search_rate_buckets.get(user_key, ()) if now - t < 15.0]
+                if len(ip_hits) >= 24 or len(user_hits) >= 16:
+                    return jsonify(error='Çok hızlı arama yapıldı. Birkaç saniye bekleyip tekrar dene.'), 429
+                ip_hits.append(now)
                 user_hits.append(now)
+                _search_rate_buckets[ip_key] = ip_hits
                 _search_rate_buckets[user_key] = user_hits
             if len(_search_rate_buckets) > 1024:
-                oldest = sorted(_search_rate_buckets, key=lambda k: _search_rate_buckets[k][-1])[:256]
-                for k in oldest:
+                for k in [k for k, v in _search_rate_buckets.items() if not v or now - v[-1] >= 60.0]:
                     _search_rate_buckets.pop(k, None)
-        res = search_music_tracks(query, source=source, limit=12)
-        return jsonify(items=res['items'], spotify_configured=res['spotify_configured'])
+                if len(_search_rate_buckets) > 1024:
+                    oldest = sorted(_search_rate_buckets, key=lambda k: _search_rate_buckets[k][-1])[:256]
+                    for k in oldest:
+                        _search_rate_buckets.pop(k, None)
+        if not _music_search_sem.acquire(blocking=False):
+            return jsonify(error='Arama servisi şu an yoğun. Birkaç saniye sonra tekrar dene.'), 429
+        try:
+            res = search_music_tracks(query, source=source, limit=12)
+        finally:
+            _music_search_sem.release()
+        now_wall = ctx.time.time()
+        secret = ctx.app.secret_key or ''
+        signed_items = [_sign_search_track(it, secret, now=now_wall) for it in (res.get('items') or [])]
+        return jsonify(items=signed_items, spotify_configured=res['spotify_configured'])
 
     @bp.post(base + '/api/jobs/<job_id>/cancel')
     def cancel_job(job_id):
@@ -1307,6 +1532,16 @@ def register_jobs(ctx):
         ctx.clear_ephemeral_cookies(job_id)
         if cancel_prewarm_now:
             ctx.cancel_prewarm(job_id)
+        if hasattr(ctx.state, 'revoke_job_shares'):
+            try:
+                ctx.state.revoke_job_shares(job_id)
+            except Exception:
+                pass
+        if getattr(ctx, 'oci_downloads', None) is not None and hasattr(ctx.oci_downloads, 'revoke_read_par'):
+            try:
+                ctx.oci_downloads.revoke_read_par(job_id)
+            except Exception:
+                pass
         if rmtree_dir:
             shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
         if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
@@ -1337,9 +1572,20 @@ def register_jobs(ctx):
                     ctx.state.delete(key)
                     cleared_keys.append(key)
         remote_enabled = bool(getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled())
+        oci = getattr(ctx, 'oci_downloads', None)
         for key in cleared_keys:
             ctx.clear_ephemeral_cookies(key)
             ctx.cancel_prewarm(key)
+            if hasattr(ctx.state, 'revoke_job_shares'):
+                try:
+                    ctx.state.revoke_job_shares(key)
+                except Exception:
+                    pass
+            if oci is not None and hasattr(oci, 'revoke_read_par'):
+                try:
+                    oci.revoke_read_par(key)
+                except Exception:
+                    pass
             shutil.rmtree(ctx.DATA / key, ignore_errors=True)
             if remote_enabled:
                 ctx.remote_worker.cleanup_job(key)
@@ -1488,6 +1734,9 @@ def register_jobs(ctx):
 
         owner_key = str(owner or '')
         is_guest = (not g.video_user) or owner_key.startswith('guest:')
+        archive_limit_key = f"member:{g.video_user['id']}" if g.video_user else f"guest-network:{ctx.guest_network()}"
+        if ctx.accounts.limited('queue-archive', archive_limit_key, 10, 600):
+            return jsonify(error='Çok fazla toplu ZIP isteği yapıldı. Birkaç dakika sonra tekrar dene.'), 429
         if not _archive_stream_sem.acquire(blocking=False):
             return jsonify(error='Başka bir toplu ZIP hazırlanıyor. Biraz sonra tekrar dene.'), 429
         if not _archive_build_sem.acquire(blocking=False):
@@ -1619,7 +1868,8 @@ def register_jobs(ctx):
 
         release_build(actual_zip_size=zip_size)
         started_stream = ctx.time.monotonic()
-        max_stream_s = max(120.0, min(1800.0, float(zip_size) / (64 * 1024)))
+        stream_cap = 120.0 if is_guest else 600.0
+        max_stream_s = min(stream_cap, max(60.0, float(zip_size) / (64 * 1024)))
 
         def generate():
             try:
@@ -1659,7 +1909,10 @@ def register_jobs(ctx):
 
     @bp.get('/internal/video-statistics')
     def video_statistics():
-        if (request.remote_addr not in ('127.0.0.1', '::1')
+        peer_addr = (request.environ.get('linkten.peer_addr', request.remote_addr) or '').strip()
+        remote_addr = (request.remote_addr or '').strip()
+        if (peer_addr not in _LOOPBACK_PEERS
+                or remote_addr not in _LOOPBACK_PEERS
                 or not ctx.MEMBERS_ADMIN_KEY
                 or not hmac.compare_digest(request.headers.get('X-Members-Key', ''), ctx.MEMBERS_ADMIN_KEY)):
             return jsonify(error='Forbidden'), 403
@@ -1725,6 +1978,8 @@ def register_jobs(ctx):
     def create_job_share(job_id):
         if not g.video_user:
             return jsonify(error='Paylaşım bağlantısı oluşturmak için giriş yapmalısın.'), 401
+        if ctx.accounts.limited('share-create', g.video_user['id'], 30, 3600):
+            return jsonify(error='Çok fazla paylaşım bağlantısı oluşturuldu. Biraz sonra tekrar dene.'), 429
         with ctx.lock:
             job = owned_job(job_id)
             if not job:
@@ -1733,6 +1988,19 @@ def register_jobs(ctx):
                 return jsonify(error='Yalnızca tamamlanmış ve geçerli dosyalar paylaşılabilir.'), 409
             if job.get('media_type') == 'image':
                 return jsonify(error='Fotoğraf galerileri için doğrudan ZIP indirmeyi kullan.'), 409
+            owner = session['owner']
+            if hasattr(ctx.state, 'find_active_share'):
+                existing = ctx.state.find_active_share(owner, job_id)
+                if existing:
+                    return jsonify(
+                        ok=True,
+                        token=existing['token'],
+                        url=f"{base}/s/{existing['token']}",
+                        expires_at=existing['expires_at'],
+                        reused=True,
+                    ), 200
+            if hasattr(ctx.state, 'count_active_shares') and ctx.state.count_active_shares(owner) >= _SHARE_MAX_ACTIVE:
+                return jsonify(error='En fazla 20 aktif paylaşım bağlantın olabilir. Eski bağlantıları iptal edip tekrar dene.'), 429
             ext = extension(job)
             now = ctx.time.time()
             raw_exp = float(job.get('_expires_at') or 0)
@@ -1741,7 +2009,7 @@ def register_jobs(ctx):
             ctx.state.create_share(
                 token,
                 job_id,
-                session['owner'],
+                owner,
                 title=job.get('download_name') or job.get('title') or 'Dosya',
                 platform=job.get('platform') or 'Medya',
                 media_type=job.get('media_type') or 'video',
@@ -1758,11 +2026,22 @@ def register_jobs(ctx):
             return jsonify(error='Paylaşımı iptal etmek için giriş yapmalısın.'), 401
         if not _SHARE_TOKEN_RE.fullmatch(str(token or '')):
             return jsonify(error='Paylaşım bağlantısı bulunamadı.'), 404
+        existing = ctx.state.get_share(token)
         outcome = ctx.state.revoke_share(token, session['owner'])
         if outcome == 'forbidden':
             return jsonify(error='Bu paylaşım bağlantısını iptal etme yetkin yok.'), 403
         if outcome != 'ok':
             return jsonify(error='Paylaşım bağlantısı bulunamadı.'), 404
+        if existing and getattr(ctx, 'oci_downloads', None) is not None and hasattr(ctx.oci_downloads, 'revoke_read_par'):
+            with ctx.lock:
+                job = ctx.jobs.get(existing['job_id'])
+                oci_id = (job.get('_oci_source_job_id') or existing['job_id']) if job else existing['job_id']
+            try:
+                ctx.oci_downloads.revoke_read_par(oci_id)
+                if oci_id != existing['job_id']:
+                    ctx.oci_downloads.revoke_read_par(existing['job_id'])
+            except Exception:
+                pass
         return jsonify(ok=True), 200
 
     def _resolve_share_target(token):
@@ -1803,6 +2082,93 @@ def register_jobs(ctx):
             headers={'X-Robots-Tag': 'noindex, nofollow', 'Vary': 'Cookie, Accept-Language'},
         )
 
+    _SHARE_PLATFORM_ICONS = {
+        'YouTube': (True, '<path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6Z"/>'),
+        'YouTube Music': (True, '<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2.9a7.1 7.1 0 1 0 0 14.2 7.1 7.1 0 0 0 0-14.2Zm0 1.5a5.6 5.6 0 1 0 0 11.2 5.6 5.6 0 0 0 0-11.2Zm-1.8 2.7L15.1 12l-4.9 2.9Z"/>'),
+        'X': (True, '<path fill-rule="evenodd" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>'),
+        'Instagram': (False, '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1.1" fill="currentColor" stroke="none"/>'),
+        'TikTok': (True, '<path d="M16.6 1c.4 3.2 2.2 5.1 5.4 5.3v4.1a10 10 0 0 1-5.3-1.6v7.7a7.5 7.5 0 1 1-6.4-7.4v4.2a3.4 3.4 0 1 0 2.3 3.2V1Z"/>'),
+        'Facebook': (True, '<path d="M22 12a10 10 0 1 0-11.6 9.9v-7h-2.5V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4H15c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.4v7A10 10 0 0 0 22 12Z"/>'),
+        'Spotify': (True, '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.09-.5 9.73 1.11a.62.62 0 0 1 .21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.64-1.1 8.15-.57 11.24 1.33a.78.78 0 0 1 .25 1.07Zm.11-2.84c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 1 1-.54-1.8c3.53-1.07 9.41-.86 13.12 1.34a.94.94 0 0 1-.96 1.61Z"/>'),
+        'Reddit': (False, '<circle cx="12" cy="14" r="6"/><circle cx="9.5" cy="13.5" r=".8" fill="currentColor"/><circle cx="14.5" cy="13.5" r=".8" fill="currentColor"/><path d="M12 8V4l4 1m0 0a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0"/>'),
+        'SoundCloud': (True, '<path d="M11 8.5a4.5 4.5 0 0 1 8.2 2.2A3 3 0 0 1 19 17h-8V8.5Zm-2 1.5H7.5v7H9v-7Zm-3 2H4.5v5H6v-5Zm-3 1.5H1.5v3.5H3v-3.5Z"/>'),
+        'Twitch': (False, '<path d="M4 3h16v11l-4 4h-4l-3 3H7v-3H4V3Zm11 4v4m-4-4v4"/>'),
+        'Pinterest': (False, '<circle cx="12" cy="12" r="9"/><path d="M9.5 19 11 12.5m-1.2-2.2a3.2 3.2 0 1 1 5.5 2.2c0 2-1.4 3.2-3 3.2-1 0-1.7-.5-1.9-1.2"/>'),
+        'Threads': (False, '<path d="M16.5 12a4.5 4.5 0 1 1-4.5-4.5c2.2 0 3.7 1.3 3.7 3.2 0 1.5-.8 2.6-2 2.6-1 0-1.7-.7-1.7-1.7 0-1.1.8-1.9 1.9-1.9"/><path d="M19.8 10.2A8 8 0 1 0 17.5 18"/>'),
+        'Bluesky': (True, '<path d="M12 10.8C9.8 6.6 5 3.6 3.2 5c-1.5 1.1-.8 5.9.1 7.6.8 1.5 3.1 2.2 5.4 1.9-2.8.5-5.3 2-3.4 4.9 1.8 2.8 5.2-.3 6.7-3.4 1.5 3.1 4.9 6.2 6.7 3.4 1.9-2.9-.6-4.4-3.4-4.9 2.3.3 4.6-.4 5.4-1.9.9-1.7 1.6-6.5.1-7.6-1.8-1.4-6.6 1.6-8.8 5.8Z"/>'),
+        'Vimeo': (True, '<path d="M21.5 7.4c-.1 2.2-1.6 5.2-4.6 9-3 3.9-5.6 5.8-7.7 5.8-1.3 0-2.4-1.2-3.3-3.6l-1.8-6.6c-.7-2.4-1.4-3.6-2.2-3.6-.2 0-.8.3-1.8 1L0 8.1c1.2-1 2.3-2 3.4-3C5 3.8 6.2 3.1 7 3c1.8-.2 2.9 1.1 3.3 3.8.5 3 .8 4.9 1 5.6.5 2.4 1.1 3.6 1.8 3.6.5 0 1.3-.8 2.4-2.5 1.1-1.7 1.6-3 1.7-3.9.2-1.5-.4-2.2-1.7-2.2-.6 0-1.2.1-1.9.4 1.3-4.1 3.7-6.1 7.3-6 2.6.1 3.9 1.8 3.6 5.6Z"/>'),
+    }
+
+    def _share_platform_svg(platform_name):
+        spec = _SHARE_PLATFORM_ICONS.get(platform_name)
+        if not spec:
+            return '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5Z"/></svg>'
+        is_fill, path_markup = spec
+        cls = ' class="is-fill"' if is_fill else ''
+        return f'<svg{cls} viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">{path_markup}</svg>'
+
+    def _probe_mp4_dimensions(path):
+        """Read visual track (width, height) from ISO BMFF moov/trak/tkhd without decoding media."""
+        try:
+            file_size = path.stat().st_size
+            if file_size < 32:
+                return 0, 0
+            with path.open('rb') as fh:
+                def _iter_boxes(start, end, max_boxes=64):
+                    pos = start
+                    seen = 0
+                    while pos + 8 <= end and seen < max_boxes:
+                        seen += 1
+                        fh.seek(pos)
+                        hdr = fh.read(8)
+                        if len(hdr) < 8:
+                            break
+                        size, btype = struct.unpack('>I4s', hdr)
+                        hdr_len = 8
+                        if size == 1:
+                            ext_hdr = fh.read(8)
+                            if len(ext_hdr) < 8:
+                                break
+                            size = struct.unpack('>Q', ext_hdr)[0]
+                            hdr_len = 16
+                        elif size == 0:
+                            size = end - pos
+                        if size < hdr_len or pos + size > end:
+                            break
+                        yield btype, pos + hdr_len, pos + size
+                        pos += size
+
+                for btype, m_start, m_end in _iter_boxes(0, file_size):
+                    if btype != b'moov':
+                        continue
+                    for ttype, t_start, t_end in _iter_boxes(m_start, m_end):
+                        if ttype != b'trak':
+                            continue
+                        for ktype, k_start, k_end in _iter_boxes(t_start, t_end):
+                            if ktype != b'tkhd':
+                                continue
+                            fh.seek(k_start)
+                            payload = fh.read(min(104, k_end - k_start))
+                            if len(payload) < 84:
+                                continue
+                            ver = payload[0]
+                            if ver == 0:
+                                mat_off, dim_off = 40, 76
+                            elif ver == 1 and len(payload) >= 96:
+                                mat_off, dim_off = 52, 88
+                            else:
+                                continue
+                            w_fp, h_fp = struct.unpack_from('>II', payload, dim_off)
+                            w, h = w_fp >> 16, h_fp >> 16
+                            if w > 0 and h > 0:
+                                a, b, _u, c, d = struct.unpack_from('>iiiii', payload, mat_off)
+                                if a == 0 and d == 0 and b != 0 and c != 0:
+                                    w, h = h, w
+                                return int(w), int(h)
+        except Exception:
+            pass
+        return 0, 0
+
     @bp.get(base + '/s/<token>')
     def share_page(token):
         if getattr(g, 'video_user', None) is None:
@@ -1813,7 +2179,9 @@ def register_jobs(ctx):
         if not share:
             return _share_not_found()
         title_esc = _html.escape(share['title'])
-        platform_esc = _html.escape(share['platform'])
+        platform_raw = share['platform'] or 'Medya'
+        platform_esc = _html.escape(platform_raw)
+        platform_svg = _share_platform_svg(platform_raw)
         ext_esc = _html.escape(share['ext'].upper())
         is_audio = share.get('mode') == 'audio'
         size_val = int(share['size'] or 0)
@@ -1825,6 +2193,7 @@ def register_jobs(ctx):
             size_text = ''
         size_esc = _html.escape(size_text)
 
+        expires_epoch = int(float(share.get('expires_at') or 0))
         rem_s = max(0, int(float(share.get('expires_at') or 0) - ctx.time.time()))
         share_lang = i18n.get_request_lang()
         if rem_s >= 7200:
@@ -1841,14 +2210,15 @@ def register_jobs(ctx):
         else:
             expiry_text = i18n.t('share.expiring_soon', share_lang, default='Az süre kaldı')
         expiry_esc = _html.escape(expiry_text)
+        urgent_cls = ' is-urgent' if rem_s <= 600 else ''
 
         raw_thumb = (job or {}).get('thumbnail') or ''
         thumb_esc = _html.escape(raw_thumb) if isinstance(raw_thumb, str) and raw_thumb.startswith('https://') else ''
         raw_dur = (job or {}).get('duration')
+        dur_seconds = int(round(raw_dur)) if isinstance(raw_dur, (int, float)) and raw_dur > 0 else 0
         dur_text = ''
-        if isinstance(raw_dur, (int, float)) and raw_dur > 0:
-            total_s = int(round(raw_dur))
-            h, rem = divmod(total_s, 3600)
+        if dur_seconds > 0:
+            h, rem = divmod(dur_seconds, 3600)
             m, s = divmod(rem, 60)
             dur_text = f'{h}:{m:02d}:{s:02d}' if h else f'{m}:{s:02d}'
         raw_q = (job or {}).get('quality')
@@ -1860,59 +2230,93 @@ def register_jobs(ctx):
         elif isinstance(raw_q, int):
             q_text = f'{raw_q} kbps' if is_audio else f'{raw_q}p'
 
-        fact_items = [ext_esc]
+        vid_w, vid_h = (0, 0)
+        if not is_audio and _target is not None and share['ext'].lower() in ('mp4', 'm4v', 'mov'):
+            vid_w, vid_h = _probe_mp4_dimensions(_target)
+
+        if is_audio:
+            aspect_class = 'is-audio'
+        elif vid_w > 0 and vid_h > 0:
+            if vid_h > vid_w * 1.06:
+                aspect_class = 'is-portrait'
+            elif abs(vid_w - vid_h) <= max(vid_w, vid_h) * 0.08:
+                aspect_class = 'is-square'
+            else:
+                aspect_class = 'is-landscape'
+        else:
+            raw_job_url = str((job or {}).get('url') or '').lower()
+            if platform_raw == 'TikTok' or any(seg in raw_job_url for seg in ('/shorts/', '/reel/', '/reels/')):
+                aspect_class = 'is-portrait'
+            else:
+                aspect_class = 'is-landscape'
+
+        spec_entries = []
         if q_text:
-            fact_items.insert(0, _html.escape(q_text))
+            spec_entries.append((_html.escape(q_text), ''))
+        if vid_w > 0 and vid_h > 0:
+            spec_entries.append((f'{vid_w}×{vid_h}', ' data-spec-res="true"'))
+        spec_entries.append((ext_esc, ''))
         if dur_text:
-            fact_items.append(_html.escape(dur_text))
+            spec_entries.append((_html.escape(dur_text), ''))
         if size_esc:
-            fact_items.append(size_esc)
+            spec_entries.append((size_esc, ''))
         if (job or {}).get('sponsorblock'):
-            fact_items.append('SponsorBlock')
-        facts_html = ''.join(f'<span class="share-fact">{item}</span>' for item in fact_items)
+            spec_entries.append(('SponsorBlock', ''))
+        specs_html = ''.join(f'<span class="share-spec-item"{attr}>{val}</span>' for val, attr in spec_entries)
+
+        og_parts = [platform_esc] + [val for val, _attr in spec_entries]
+        og_desc_esc = ' · '.join(og_parts)
+        og_image_meta = f'\n  <meta property="og:image" content="{thumb_esc}">' if thumb_esc else ''
+        tw_card = 'summary_large_image' if thumb_esc else 'summary'
 
         file_url = _html.escape(f'{base}/s/{token}/file')
         inline_url = _html.escape(f'{base}/s/{token}/file?inline=1')
+        video_src_url = inline_url if thumb_esc else f'{inline_url}#t=0.001'
         base_href = (base.rstrip('/') + '/') if base else '/'
-        page_ambient = (
-            f'<img class="ambient-scene is-ready" src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
-            if thumb_esc else ''
-        )
-        card_ambient = (
-            f'<div class="share-ambient-stage" aria-hidden="true"><img class="share-ambient-img" src="{thumb_esc}" alt="" referrerpolicy="no-referrer"></div>'
+        page_ambient_img = (
+            f'<img id="pageAmbientImg" class="ambient-scene is-ready" src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
             if thumb_esc else ''
         )
         if is_audio:
-            cover_html = (
-                f'<img class="share-audio-cover" src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
+            cover_inner = (
+                f'<img src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
                 if thumb_esc
-                else '<div class="share-audio-cover share-audio-cover-fallback" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>'
+                else '<svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'
             )
             media_stage = (
-                f'<div class="share-media-stage share-audio-stage">'
-                f'<div class="share-audio-head">{cover_html}'
-                f'<div class="share-audio-info"><span class="share-audio-kicker">{platform_esc} · {ext_esc}</span>'
-                f'<strong>{title_esc}</strong></div></div>'
+                f'<div class="share-audio-deck">'
+                f'<div class="share-audio-top">'
+                f'<div class="share-audio-art">{cover_inner}'
+                f'<span class="share-audio-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>'
+                f'</div>'
                 f'<audio class="share-audio-player" controls preload="metadata" src="{inline_url}"></audio>'
                 f'</div>'
             )
         else:
             poster_attr = f' poster="{thumb_esc}"' if thumb_esc else ''
+            stage_backdrop = (
+                f'<img class="share-stage-backdrop" src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
+                if thumb_esc else ''
+            )
             media_stage = (
-                f'<div class="share-media-stage share-video-stage">'
-                f'<video class="share-video-player" controls playsinline preload="metadata"{poster_attr} src="{inline_url}"></video>'
+                f'<div class="share-video-stage">'
+                f'{stage_backdrop}'
+                f'<canvas class="share-stage-canvas" width="48" height="48" aria-hidden="true" hidden></canvas>'
+                f'<video class="share-video-player" controls playsinline preload="metadata"{poster_attr} src="{video_src_url}"></video>'
                 f'</div>'
             )
 
         body_classes = 'share-page has-scene-ambient' if thumb_esc else 'share-page'
-        card_classes = 'auth-surface glass share-card has-ambient' if thumb_esc else 'auth-surface glass share-card'
+        shell_classes = f'share-cinema {aspect_class}' + (' has-ambient' if thumb_esc else '')
         size_badge = f'<span class="share-cta-size">{size_esc}</span>' if size_esc else ''
         s_share = i18n.t('share.title_badge', share_lang, default='Paylaşım')
         s_home_aria = i18n.t('share.home_aria', share_lang, default='Linkten ana sayfa')
         s_theme_aria = i18n.t('theme.to_light', share_lang, default='Açık temaya geç')
         s_dl = i18n.t('share.download_file', share_lang, default='Dosyayı indir')
+        s_copy = i18n.t('share.copy_link', share_lang, default='Bağlantıyı kopyala')
         s_go = i18n.t('share.go_home', share_lang, default='Linkten’e git')
         s_foot = i18n.t('share.footer_note', share_lang, default='Geçici paylaşım bağlantısı · Süre dolduğunda dosya otomatik silinir.')
+        s_kbd = i18n.t('share.shortcuts_hint', share_lang, default='Boşluk: Oynat · M: Ses · F: Tam ekran')
         body = f"""<!doctype html>
 <html lang="{_html.escape(share_lang)}">
 <head>
@@ -1921,23 +2325,35 @@ def register_jobs(ctx):
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#08090b">
+  <meta property="og:site_name" content="Linkten">
+  <meta property="og:type" content="{'music.song' if is_audio else 'video.other'}">
+  <meta property="og:title" content="{title_esc}">
+  <meta property="og:description" content="{og_desc_esc}">{og_image_meta}
+  <meta name="twitter:card" content="{tw_card}">
   <title>{title_esc} · {s_share} · Linkten</title>
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
   <link rel="stylesheet" href="static/style.css?v=4216288">
+  <link rel="stylesheet" href="static/share.css?v=8720210">
+  <script src="static/share.js?v=8744533" defer></script>
 </head>
 <body class="{body_classes}">
   <div class="ambient" aria-hidden="true">
-    {page_ambient}
+    {page_ambient_img}
+    <canvas id="pageAmbientCanvas" class="ambient-scene" width="48" height="48" hidden></canvas>
     <div class="ambient-halo"></div>
     <div class="ambient-arc"></div>
   </div>
-  <header>
+  <header class="share-header">
     <a class="brand" href="./" aria-label="{s_home_aria}">
       <img src="static/linkten.svg?v=1442673" width="36" height="36" alt="">Linkten
     </a>
     <div class="header-right">
+      <a class="quiet share-header-home" href="./">
+        <span>{s_go}</span>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
       <button class="quiet theme-toggle" type="button" data-theme-toggle aria-label="{s_theme_aria}" title="{s_theme_aria}">
         <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
         <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
@@ -1945,35 +2361,42 @@ def register_jobs(ctx):
     </div>
   </header>
   <main id="main" class="share-main">
-    <section class="{card_classes}" aria-labelledby="shareTitle">
-      {card_ambient}
-      <div class="share-content">
-        <div class="share-top-bar">
-          <span class="share-platform-pill">{platform_esc}</span>
-          <span class="share-expiry-pill">
-            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-            {expiry_esc}
-          </span>
-        </div>
+    <article class="{shell_classes}" aria-labelledby="shareTitle" data-share-shell data-mode="{'audio' if is_audio else 'video'}" data-expires-at="{expires_epoch}" data-duration="{dur_seconds}">
+      <div class="share-stage-col">
         {media_stage}
-        <div class="share-details">
-          <h1 id="shareTitle" class="share-title">{title_esc}</h1>
-          <div class="share-facts">{facts_html}</div>
+      </div>
+      <div class="share-deck">
+        <div class="share-deck-main">
+          <div class="share-primary-info">
+            <h1 id="shareTitle" class="share-title">{title_esc}</h1>
+            <div class="share-meta-row">
+              <span class="share-platform-pill">{platform_svg}<span>{platform_esc}</span></span>
+              <div class="share-specs" data-share-specs>{specs_html}</div>
+              <span class="share-expiry-pill{urgent_cls}" data-share-expiry>
+                <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                <span data-share-expiry-text>{expiry_esc}</span>
+              </span>
+            </div>
+          </div>
           <div class="share-actions">
             <a class="button share-download-cta" href="{file_url}" download>
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span>{s_dl}</span>
               {size_badge}
             </a>
-            <a class="quiet share-home-cta" href="./">
-              <span>{s_go}</span>
-              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </a>
+            <button class="quiet share-copy-btn" type="button" data-share-copy aria-label="{s_copy}">
+              <svg class="icon-copy" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <svg class="icon-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7"/></svg>
+              <span data-share-copy-label>{s_copy}</span>
+            </button>
           </div>
+        </div>
+        <div class="share-foot-row">
           <p class="share-footnote">{s_foot}</p>
+          <p class="share-kbd-hint" aria-hidden="true">{s_kbd}</p>
         </div>
       </div>
-    </section>
+    </article>
   </main>
 </body>
 </html>"""
@@ -1982,9 +2405,17 @@ def register_jobs(ctx):
 
     @bp.route(base + '/s/<token>/file', methods=['GET', 'HEAD'])
     def share_file(token):
+        if ctx.accounts.limited('share-file-ip', ctx.guest_network(), 30, 600):
+            return jsonify(error='Çok fazla indirme isteği yapıldı. Biraz sonra tekrar dene.'), 429
         share, target, job = _resolve_share_target(token)
         if not share:
             return jsonify(error='Paylaşım bağlantısı geçersiz veya süresi dolmuş.'), 404
+        if request.method == 'HEAD':
+            if int(share.get('downloads') or 0) >= _SHARE_MAX_DOWNLOADS:
+                return jsonify(error='Bu paylaşım bağlantısının indirme sınırına ulaşıldı.'), 429
+        elif hasattr(ctx.state, 'increment_share_downloads'):
+            if ctx.state.increment_share_downloads(token, limit=_SHARE_MAX_DOWNLOADS) is None:
+                return jsonify(error='Bu paylaşım bağlantısının indirme sınırına ulaşıldı.'), 429
         inline = request.args.get('inline') == '1'
         fake_job = {
             'id': share['job_id'],
@@ -1996,20 +2427,31 @@ def register_jobs(ctx):
         mime, filename, disposition = download_details(fake_job, inline=inline)
         has_oci = bool(job and ctx.oci_downloads is not None and job.get('_oci_ready'))
         if target is not None and (inline or not has_oci or request.method != 'GET'):
-            return send_media_file(
+            resp = send_media_file(
                 ctx, f'/_video_files/{share["job_id"]}/video.{share["ext"]}', target, mime, inline, filename,
                 disposition=disposition,
             )
+            resp.headers['Cross-Origin-Resource-Policy'] = 'same-origin'
+            return resp
         oci_id = (job.get('_oci_source_job_id') or share['job_id']) if job else share['job_id']
         expires = (job.get('_expires_at') if job else None) or share['expires_at']
-        location = ctx.oci_downloads.download_url(oci_id, expires) if ctx.oci_downloads else None
+        location = None
+        if ctx.oci_downloads is not None:
+            if hasattr(ctx.oci_downloads, 'share_download_url'):
+                location = ctx.oci_downloads.share_download_url(oci_id, expires, ttl_s=300)
+            else:
+                location = ctx.oci_downloads.download_url(oci_id, expires)
         if location:
-            return redirect(location)
+            resp = redirect(location)
+            resp.headers['Cross-Origin-Resource-Policy'] = 'same-origin'
+            return resp
         if target is not None:
-            return send_media_file(
+            resp = send_media_file(
                 ctx, f'/_video_files/{share["job_id"]}/video.{share["ext"]}', target, mime, inline, filename,
                 disposition=disposition,
             )
+            resp.headers['Cross-Origin-Resource-Policy'] = 'same-origin'
+            return resp
         return jsonify(error='Dosya artık mevcut değil.'), 404
 
     @bp.get(base + '/api/jobs/<job_id>/file')
@@ -2049,4 +2491,5 @@ def register_jobs(ctx):
     ctx.download_job = download
     ctx.start_mixed_photos_download = start_mixed_photos_download
     ctx.serve_job_file = serve_job_file
+    ctx.sse_stats = sse_stats
     ctx.app.register_blueprint(bp)
