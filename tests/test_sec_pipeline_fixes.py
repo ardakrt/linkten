@@ -637,7 +637,7 @@ class FFmpegWhitelistGuestCapsAndPipelineTests(unittest.TestCase):
             data = Path(tmp)
             ctx = MagicMock()
             ctx.DATA = data
-            ctx.SPOTIFY_CACHE_DIR = None
+            ctx.SPOTIFY_CACHE_DIR = data
             ctx.FFMPEG = '/tools'
             ctx.YTDLP = '/usr/bin/yt-dlp'
             ctx.DENO = '/usr/bin/deno'
@@ -744,6 +744,26 @@ class FFmpegWhitelistGuestCapsAndPipelineTests(unittest.TestCase):
                  patch.object(spotify_media, 'download_spotify_cover', return_value=None):
                 ctx._process_download(j4, sp_verified_id, d4, time.monotonic())
             self.assertIsNotNone(spotify_media.get_cached_match(data, 'verifiedTrackId0001'))
+
+            # Unconfigured MagicMock SPOTIFY_CACHE_DIR falls back to ctx.DATA instead of creating MagicMock/
+            ctx.SPOTIFY_CACHE_DIR = MagicMock(name='mock.SPOTIFY_CACHE_DIR')
+            try:
+                sp_guard_id = '8' * 32
+                d8 = data / sp_guard_id
+                d8.mkdir()
+                (d8 / 'spotify-track.json').write_text(json.dumps({
+                    'kind': 'track', 'id': 'verifiedGuardId0001', 'title': 'Guard', 'artist': 'Artist', 'duration': 100, 'verified': True,
+                }), encoding='utf-8')
+                j8 = dict(j3, id=sp_guard_id, url='https://open.spotify.com/track/verifiedGuardId0001', timings={})
+                ctx.jobs[sp_guard_id] = j8
+                with patch.object(spotify_media, 'match_spotify_candidates', return_value=[{'youtube_id': 'dQw4w9WgXcQ', 'url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'title': 'Guard'}]), \
+                     patch.object(spotify_media, 'spotify_source', return_value={'title': 'Guard', 'url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'}), \
+                     patch.object(spotify_media, 'download_spotify_cover', return_value=None):
+                    ctx._process_download(j8, sp_guard_id, d8, time.monotonic())
+                self.assertIsNotNone(spotify_media.get_cached_match(data, 'verifiedGuardId0001'))
+                self.assertFalse(Path('MagicMock').exists())
+            finally:
+                ctx.SPOTIFY_CACHE_DIR = data
 
             # --- Contract B2: Guest job with spoofed short duration is still caught by guard_probe ffprobe ---
             g_id = '5' * 32

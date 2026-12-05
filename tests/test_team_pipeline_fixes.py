@@ -564,6 +564,7 @@ class ProcessRunnerAndPipelineFixTests(unittest.TestCase):
             jdir.mkdir()
             ctx = MagicMock()
             ctx.DATA = data
+            ctx.SPOTIFY_CACHE_DIR = data
             ctx.TTL = 3600
             ctx.WORKER_COUNT = 2
             ctx.GUEST_DISK_BYTES = 300 * 1024 * 1024

@@ -197,7 +197,8 @@ def register_media_pipeline(ctx):
         return args[:split_at] + ['--extractor-args', 'youtube:player_client=visionos'] + args[split_at:]
 
     def _spotify_cache_dir():
-        return getattr(ctx, 'SPOTIFY_CACHE_DIR', None) or ctx.DATA
+        cache_dir = getattr(ctx, 'SPOTIFY_CACHE_DIR', None)
+        return cache_dir if isinstance(cache_dir, (str, Path)) and cache_dir else ctx.DATA
 
     def _find_raw_audio(directory):
         return next(
@@ -1854,12 +1855,12 @@ def register_media_pipeline(ctx):
                     ctx.state.save(job)
                 return
             except ctx.RemoteWorkerUnavailable as exc:
-                if getattr(ctx, 'REMOTE_WORKER_FALLBACK', True):
-                    ctx.app.logger.warning('Remote worker preview fallback for %s (%s)', job_id, exc)
-                with ctx.lock:
-                    job.update(preview_status='error', preview_error='Ses örneği sunucusu şu an erişilemiyor.')
-                    ctx.state.save(job)
-                return
+                if not getattr(ctx, 'REMOTE_WORKER_FALLBACK', True):
+                    with ctx.lock:
+                        job.update(preview_status='error', preview_error='Ses örneği sunucusu şu an erişilemiyor.')
+                        ctx.state.save(job)
+                    return
+                ctx.app.logger.warning('Remote worker preview fallback for %s (%s)', job_id, exc)
             except Exception:
                 ctx.app.logger.exception('Remote worker preview failed unexpectedly for %s', job_id)
                 with ctx.lock:

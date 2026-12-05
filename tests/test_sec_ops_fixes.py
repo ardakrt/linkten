@@ -84,9 +84,10 @@ class DeployHardeningTests(unittest.TestCase):
                     f'{path.name} has unbalanced braces',
                 )
 
-    def test_video_downloader_conf_is_clean_308_redirect_without_proxy(self):
+    def test_video_downloader_conf_is_clean_444_drop_without_proxy(self):
         conf = (DEPLOY / 'video-downloader.conf').read_text(encoding='utf-8')
-        self.assertIn('return 308 https://linkten.app$request_uri;', conf)
+        self.assertIn('return 444;', conf)
+        self.assertIn('access_log off;', conf)
         self.assertIn('server_tokens off;', conf)
         self.assertNotIn('proxy_pass', conf)
         self.assertNotIn('127.0.0.1:8188', conf)

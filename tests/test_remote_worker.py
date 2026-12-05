@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import MagicMock, patch
 
 os.environ.setdefault('SESSION_SECRET', 'test-secret-remote-worker-0123456789')
 if not os.environ.get('DATA_DIR'):
@@ -321,6 +322,70 @@ class RemoteWorkerIntegrationTests(unittest.TestCase):
         dl_res = self.client.get(f'/indir/api/shortcut/jobs/{jid}/file', headers={'Authorization': 'Bearer ' + sc_tok})
         self.assertEqual(dl_res.status_code, 302)
         self.assertIn(f'/put/{jid}/video.mp4', dl_res.headers['Location'])
+
+    def test_prepare_audio_preview_remote_fallback(self):
+        fake_rw = MagicMock()
+        fake_rw.enabled.return_value = True
+        fake_rw.run_job.side_effect = video_app.RemoteWorkerUnavailable('worker unreachable')
+        video_app.remote_worker = fake_rw
+
+        # 1) REMOTE_WORKER_FALLBACK=True falls through to local preview generation
+        video_app.REMOTE_WORKER_FALLBACK = True
+        jid_ok = 'e' * 32
+        (self.oracle_data / jid_ok).mkdir()
+        job_ok = {
+            'id': jid_ok,
+            'owner': 'member:' + self.mid,
+            'url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'platform': 'YouTube',
+            'status': 'ready',
+            'selected_video': 1,
+            'audio_available': True,
+            'timings': {},
+            'updated': 1800000000.0,
+        }
+        video_app.jobs[jid_ok] = job_ok
+
+        def fake_run_process(args, directory, *rest):
+            (directory / 'source.m4a').write_bytes(b'audio-source')
+            return ''
+
+        def fake_subproc_run(cmd, **kw):
+            if Path(cmd[0]).name == 'ffmpeg':
+                Path(cmd[-1]).write_bytes(b'ID3-local-preview')
+                return MagicMock(returncode=0, stdout='', stderr='')
+            return MagicMock(returncode=0, stdout='15.0\n', stderr='')
+
+        with patch.object(video_app, 'run_process', side_effect=fake_run_process) as run_proc, \
+             patch.object(video_app.subprocess, 'run', side_effect=fake_subproc_run) as sub_run:
+            video_app.prepare_audio_preview(jid_ok)
+
+        fake_rw.run_job.assert_called_once_with(video_app, job_ok, jid_ok, self.oracle_data / jid_ok, 'preview')
+        run_proc.assert_called_once()
+        self.assertEqual(sub_run.call_count, 2)
+        self.assertEqual(job_ok['preview_status'], 'ready')
+        self.assertIsNone(job_ok['preview_error'])
+        self.assertIn(1, job_ok.get('_ready_previews') or [])
+        self.assertTrue((self.oracle_data / jid_ok / 'preview' / 'sample.mp3').is_file())
+
+        # 2) REMOTE_WORKER_FALLBACK=False marks preview as error without running local preparation
+        fake_rw.run_job.reset_mock()
+        video_app.REMOTE_WORKER_FALLBACK = False
+        jid_err = 'f' * 32
+        (self.oracle_data / jid_err).mkdir()
+        job_err = dict(job_ok, id=jid_err, preview_status='queued', preview_error=None, _ready_previews=[])
+        video_app.jobs[jid_err] = job_err
+
+        with patch.object(video_app, 'run_process') as run_proc_disabled, \
+             patch.object(video_app.subprocess, 'run') as sub_run_disabled:
+            video_app.prepare_audio_preview(jid_err)
+
+        fake_rw.run_job.assert_called_once_with(video_app, job_err, jid_err, self.oracle_data / jid_err, 'preview')
+        run_proc_disabled.assert_not_called()
+        sub_run_disabled.assert_not_called()
+        self.assertEqual(job_err['preview_status'], 'error')
+        self.assertEqual(job_err['preview_error'], 'Ses örneği sunucusu şu an erişilemiyor.')
+        self.assertFalse((self.oracle_data / jid_err / 'preview' / 'sample.mp3').exists())
 
     def test_member_duration_limit_45_minutes(self):
         self.assertEqual(video_app.MEMBER_MAX_DURATION, 2700)

@@ -12,6 +12,7 @@ if not os.environ.get('DATA_DIR'):
     os.environ['DATA_DIR'] = _test_data_dir
     atexit.register(shutil.rmtree, _test_data_dir, ignore_errors=True)
 os.environ.setdefault('AKIS_SKIP_WORKERS', '1')
+import linkten.accounts as accounts_mod
 import linkten.app as main_app
 import linkten.i18n as i18n
 import linkten.mailer as mailer
@@ -36,6 +37,9 @@ class I18nEngineTests(unittest.TestCase):
             self.assertIn(expected, codes)
         self.assertEqual(codes[:2], ['tr', 'en'])
         self.assertEqual(i18n.supported_codes()[:2], ('tr', 'en'))
+        self.assertEqual(accounts_mod.LANG_CHOICES, ('auto',) + i18n.supported_codes())
+        for expected in ('auto', 'tr', 'en', 'de', 'es', 'fr', 'pt'):
+            self.assertIn(expected, accounts_mod.LANG_CHOICES)
 
         self.assertEqual(i18n.normalize_lang('EN-us'), 'en')
         self.assertEqual(i18n.normalize_lang('tr_TR'), 'tr')
@@ -128,18 +132,33 @@ class I18nEngineTests(unittest.TestCase):
             ),
             'tr',
         )
-        # English-only visitor in Turkey or zero-weighted Turkish stays English.
+        # Incognito / anti-fingerprinting reduced English-only Accept-Language from Turkey prefers Turkish.
         self.assertEqual(
             i18n.resolve_lang(
                 accept_lang='en-US,en;q=0.9',
+                country='TR',
+            ),
+            'tr',
+        )
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='en-US',
+                country='TR',
+            ),
+            'tr',
+        )
+        # Explicitly rejected Turkish (q=0) or English-only outside TR stays English.
+        self.assertEqual(
+            i18n.resolve_lang(
+                accept_lang='en-US,en;q=0.9,tr;q=0',
                 country='TR',
             ),
             'en',
         )
         self.assertEqual(
             i18n.resolve_lang(
-                accept_lang='en-US,en;q=0.9,tr;q=0',
-                country='TR',
+                accept_lang='en-US,en;q=0.9',
+                country='DE',
             ),
             'en',
         )
@@ -291,6 +310,21 @@ class I18nHttpAndTemplatesTests(unittest.TestCase):
         self.assertEqual(prof_res.status_code, 200)
         self.assertEqual(prof_res.get_json()['profile']['preferences']['lang'], 'tr')
 
+        for locale in ('de', 'es', 'fr', 'pt'):
+            loc_res = self.client.post(
+                '/indir/api/profile',
+                json={'action': 'preferences', 'lang': locale},
+            )
+            self.assertEqual(loc_res.status_code, 200)
+            self.assertEqual(loc_res.get_json()['profile']['preferences']['lang'], locale)
+            lang_res = self.client.post('/indir/api/language', json={'lang': locale})
+            self.assertEqual(lang_res.status_code, 200)
+            self.assertEqual(lang_res.get_json()['lang'], locale)
+            self.assertEqual(lang_res.get_json()['lang_preference'], locale)
+
+        with self.assertRaises(ValueError):
+            main_app.accounts.update_preferences(self.member, {'lang': 'xx'})
+
     def test_ssr_pages_render_tr_and_en_html(self):
         tr_home = self.guest.get('/indir/')
         self.assertEqual(tr_home.status_code, 200)
@@ -330,6 +364,18 @@ class I18nHttpAndTemplatesTests(unittest.TestCase):
         tr_bi_html = tr_bilingual_home.get_data(as_text=True)
         self.assertIn('<html lang="tr"', tr_bi_html)
         self.assertEqual(_extract_i18n_payload(tr_bi_html)['lang'], 'tr')
+
+        tr_incog_home = self.guest.get(
+            '/indir/',
+            headers={
+                'Accept-Language': 'en-US',
+                'CF-IPCountry': 'TR',
+            },
+        )
+        self.assertEqual(tr_incog_home.status_code, 200)
+        tr_incog_html = tr_incog_home.get_data(as_text=True)
+        self.assertIn('<html lang="tr"', tr_incog_html)
+        self.assertEqual(_extract_i18n_payload(tr_incog_html)['lang'], 'tr')
 
         res_auto_bi = self.guest.post(
             '/indir/api/language',
