@@ -24,6 +24,15 @@ let pendingTwoFactor = null;
 let currentCollectionItems = [];
 let selectedCollectionUrls = new Set();
 let lastGlintUrl = '';
+let musicSearchSource = 'all';
+let musicSearchTimer = null;
+let musicSearchSeq = 0;
+const musicSearchCache = new Map();
+const shareUrlCache = new Map();
+let shareResetTimer = null;
+let photoBlobUrls = [];
+let recentHistoryItems = [];
+let lastHistoryRefreshedJobId = '';
 const stage1AttemptedJobs = new Set();
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
 
@@ -70,8 +79,8 @@ const EXT_STRINGS = {
     verify: 'Doğrula',
     back: 'Geri',
     resendCode: 'Kodu yeniden gönder',
-    pastePh: 'Bağlantıyı yapıştır…',
-    emptyHint: 'Bağlantıyı yapıştırdığında video bilgileri ve kalite seçenekleri otomatik yüklenir.',
+    pastePh: 'Bağlantı yapıştır veya şarkı ara…',
+    emptyHint: 'Bağlantı yapıştırarak medyayı hazırla veya doğrudan şarkı adı yazarak ara.',
     cancel: 'İptal',
     download: 'İndir',
     retry: 'Yeniden dene',
@@ -118,7 +127,25 @@ const EXT_STRINGS = {
     phaseMerge: 'Birleştiriliyor',
     phaseConvert: 'Dönüştürülüyor',
     phaseVerify: 'Kontrol ediliyor',
-    phaseRetry: 'Yeniden deneniyor'
+    phaseRetry: 'Yeniden deneniyor',
+    srcAll: 'Tümü',
+    searchingMusic: 'Şarkılar aranıyor…',
+    noMusicFound: 'Eşleşen şarkı bulunamadı.',
+    tracksFound: '{n} sonuç',
+    quickMp3: '320k ↓',
+    share: 'Paylaş',
+    copied: 'Kopyalandı ✓',
+    recentDownloads: 'Son indirilenler',
+    viewAll: 'Tümü ↗',
+    prepareAgain: 'Hazırla ↻',
+    photoOptionTitle: 'Fotoğraf',
+    photoOptionSub: '{n} JPG · Izgara & ZIP',
+    photoSingleSub: 'Tek fotoğraf · JPG',
+    photoVideoMusicSub: 'Arkadaki müzikle MP4',
+    photoVideoSlideSub: 'Fotoğraftan MP4',
+    photoAudioMusicSub: 'Arkadaki müzik · 320k',
+    preparingPhotos: 'Fotoğraflar hazırlanıyor…',
+    downloadAllZip: 'Tümünü İndir (ZIP)'
   },
   en: {
     openWeb: 'Panel ↗',
@@ -133,8 +160,8 @@ const EXT_STRINGS = {
     verify: 'Verify',
     back: 'Back',
     resendCode: 'Resend code',
-    pastePh: 'Paste media link…',
-    emptyHint: 'Paste any supported link to load media details and quality choices automatically.',
+    pastePh: 'Paste link or search song…',
+    emptyHint: 'Paste any supported link or type a song/artist name to search.',
     cancel: 'Cancel',
     download: 'Download',
     retry: 'Try again',
@@ -181,7 +208,25 @@ const EXT_STRINGS = {
     phaseMerge: 'Merging',
     phaseConvert: 'Converting',
     phaseVerify: 'Verifying',
-    phaseRetry: 'Retrying'
+    phaseRetry: 'Retrying',
+    srcAll: 'All',
+    searchingMusic: 'Searching songs…',
+    noMusicFound: 'No matching tracks found.',
+    tracksFound: '{n} results',
+    quickMp3: '320k ↓',
+    share: 'Share',
+    copied: 'Copied ✓',
+    recentDownloads: 'Recent downloads',
+    viewAll: 'All ↗',
+    prepareAgain: 'Prepare ↻',
+    photoOptionTitle: 'Photos',
+    photoOptionSub: '{n} JPG · Grid & ZIP',
+    photoSingleSub: 'Single photo · JPG',
+    photoVideoMusicSub: 'MP4 with music',
+    photoVideoSlideSub: 'Slideshow MP4',
+    photoAudioMusicSub: 'Original sound · 320k',
+    preparingPhotos: 'Preparing photos…',
+    downloadAllZip: 'Download All (ZIP)'
   },
   de: {
     openWeb: 'Panel ↗',
@@ -196,8 +241,8 @@ const EXT_STRINGS = {
     verify: 'Bestätigen',
     back: 'Zurück',
     resendCode: 'Code erneut senden',
-    pastePh: 'Link einfügen…',
-    emptyHint: 'Füge einen Link ein – Details und Qualitätsoptionen laden automatisch.',
+    pastePh: 'Link einfügen oder Song suchen…',
+    emptyHint: 'Füge einen Link ein oder tippe einen Song-/Künstlernamen zur Suche.',
     cancel: 'Abbrechen',
     download: 'Herunterladen',
     retry: 'Erneut versuchen',
@@ -244,7 +289,25 @@ const EXT_STRINGS = {
     phaseMerge: 'Führt zusammen',
     phaseConvert: 'Konvertiert',
     phaseVerify: 'Prüft',
-    phaseRetry: 'Versucht erneut'
+    phaseRetry: 'Versucht erneut',
+    srcAll: 'Alle',
+    searchingMusic: 'Songs werden gesucht…',
+    noMusicFound: 'Keine passenden Titel gefunden.',
+    tracksFound: '{n} Treffer',
+    quickMp3: '320k ↓',
+    share: 'Teilen',
+    copied: 'Kopiert ✓',
+    recentDownloads: 'Zuletzt geladen',
+    viewAll: 'Alle ↗',
+    prepareAgain: 'Neu laden ↻',
+    photoOptionTitle: 'Fotos',
+    photoOptionSub: '{n} JPG · Galerie & ZIP',
+    photoSingleSub: 'Einzelfoto · JPG',
+    photoVideoMusicSub: 'MP4 mit Musik',
+    photoVideoSlideSub: 'Slideshow MP4',
+    photoAudioMusicSub: 'Originalton · 320k',
+    preparingPhotos: 'Fotos werden vorbereitet…',
+    downloadAllZip: 'Alle laden (ZIP)'
   },
   es: {
     openWeb: 'Panel ↗',
@@ -259,8 +322,8 @@ const EXT_STRINGS = {
     verify: 'Verificar',
     back: 'Atrás',
     resendCode: 'Reenviar código',
-    pastePh: 'Pega el enlace…',
-    emptyHint: 'Al pegar un enlace compatible se cargarán las calidades automáticamente.',
+    pastePh: 'Pega un enlace o busca canción…',
+    emptyHint: 'Pega un enlace compatible o escribe el nombre de una canción para buscar.',
     cancel: 'Cancelar',
     download: 'Descargar',
     retry: 'Reintentar',
@@ -307,7 +370,25 @@ const EXT_STRINGS = {
     phaseMerge: 'Uniendo',
     phaseConvert: 'Convirtiendo',
     phaseVerify: 'Verificando',
-    phaseRetry: 'Reintentando'
+    phaseRetry: 'Reintentando',
+    srcAll: 'Todo',
+    searchingMusic: 'Buscando canciones…',
+    noMusicFound: 'No se encontraron canciones.',
+    tracksFound: '{n} resultados',
+    quickMp3: '320k ↓',
+    share: 'Compartir',
+    copied: 'Copiado ✓',
+    recentDownloads: 'Descargas recientes',
+    viewAll: 'Ver todo ↗',
+    prepareAgain: 'Preparar ↻',
+    photoOptionTitle: 'Fotos',
+    photoOptionSub: '{n} JPG · Cuadrícula y ZIP',
+    photoSingleSub: 'Foto única · JPG',
+    photoVideoMusicSub: 'MP4 con música',
+    photoVideoSlideSub: 'Presentación MP4',
+    photoAudioMusicSub: 'Audio original · 320k',
+    preparingPhotos: 'Preparando fotos…',
+    downloadAllZip: 'Descargar todo (ZIP)'
   },
   fr: {
     openWeb: 'Panneau ↗',
@@ -322,8 +403,8 @@ const EXT_STRINGS = {
     verify: 'Vérifier',
     back: 'Retour',
     resendCode: 'Renvoyer le code',
-    pastePh: 'Collez le lien…',
-    emptyHint: 'Collez un lien pris en charge pour charger automatiquement les qualités.',
+    pastePh: 'Collez un lien ou cherchez un titre…',
+    emptyHint: 'Collez un lien pris en charge ou tapez le nom d’un titre pour rechercher.',
     cancel: 'Annuler',
     download: 'Télécharger',
     retry: 'Réessayer',
@@ -370,7 +451,25 @@ const EXT_STRINGS = {
     phaseMerge: 'Fusion',
     phaseConvert: 'Conversion',
     phaseVerify: 'Vérification',
-    phaseRetry: 'Nouvel essai'
+    phaseRetry: 'Nouvel essai',
+    srcAll: 'Tout',
+    searchingMusic: 'Recherche de titres…',
+    noMusicFound: 'Aucun titre correspondant trouvé.',
+    tracksFound: '{n} résultats',
+    quickMp3: '320k ↓',
+    share: 'Partager',
+    copied: 'Copié ✓',
+    recentDownloads: 'Téléchargements récents',
+    viewAll: 'Tout ↗',
+    prepareAgain: 'Préparer ↻',
+    photoOptionTitle: 'Photos',
+    photoOptionSub: '{n} JPG · Grille & ZIP',
+    photoSingleSub: 'Photo unique · JPG',
+    photoVideoMusicSub: 'MP4 avec musique',
+    photoVideoSlideSub: 'Diaporama MP4',
+    photoAudioMusicSub: 'Son original · 320k',
+    preparingPhotos: 'Préparation des photos…',
+    downloadAllZip: 'Tout télécharger (ZIP)'
   },
   pt: {
     openWeb: 'Painel ↗',
@@ -385,8 +484,8 @@ const EXT_STRINGS = {
     verify: 'Verificar',
     back: 'Voltar',
     resendCode: 'Reenviar código',
-    pastePh: 'Cole o link…',
-    emptyHint: 'Cole um link compatível para carregar as opções de qualidade automaticamente.',
+    pastePh: 'Cole um link ou busque música…',
+    emptyHint: 'Cole um link compatível ou digite o nome de uma música para buscar.',
     cancel: 'Cancelar',
     download: 'Baixar',
     retry: 'Tentar novamente',
@@ -433,7 +532,25 @@ const EXT_STRINGS = {
     phaseMerge: 'Mesclando',
     phaseConvert: 'Convertendo',
     phaseVerify: 'Verificando',
-    phaseRetry: 'Tentando novamente'
+    phaseRetry: 'Tentando novamente',
+    srcAll: 'Tudo',
+    searchingMusic: 'Buscando músicas…',
+    noMusicFound: 'Nenhuma música encontrada.',
+    tracksFound: '{n} resultados',
+    quickMp3: '320k ↓',
+    share: 'Compartilhar',
+    copied: 'Copiado ✓',
+    recentDownloads: 'Downloads recentes',
+    viewAll: 'Todos ↗',
+    prepareAgain: 'Preparar ↻',
+    photoOptionTitle: 'Fotos',
+    photoOptionSub: '{n} JPG · Grade e ZIP',
+    photoSingleSub: 'Foto única · JPG',
+    photoVideoMusicSub: 'MP4 com música',
+    photoVideoSlideSub: 'Vídeo MP4',
+    photoAudioMusicSub: 'Áudio original · 320k',
+    preparingPhotos: 'Preparando fotos…',
+    downloadAllZip: 'Baixar tudo (ZIP)'
   }
 };
 
@@ -477,7 +594,7 @@ function normalizeVideoUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
   try {
     const u = new URL(raw.trim());
-    if (u.protocol !== 'https:') return null;
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
     const host = u.hostname.toLowerCase();
     const path = u.pathname.replace(/\/+$/, '');
 
@@ -514,7 +631,7 @@ function normalizeVideoUrl(raw) {
 
     if (['x.com', 'www.x.com', 'mobile.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host)) {
       const xm = path.match(/^\/(?:i\/web\/status|[A-Za-z0-9_]{1,30}\/status)\/(\d{5,25})(?:\/(?:video|photo)\/\d+)?$/);
-      return xm ? { url: u.origin + path, platform: 'X' } : null;
+      return xm ? { url: `https://${host}${path}`, platform: 'X' } : null;
     }
 
     if (['instagram.com', 'www.instagram.com', 'm.instagram.com'].includes(host)) {
@@ -568,39 +685,39 @@ function normalizeVideoUrl(raw) {
     }
 
     if (host === 'v.redd.it' && /^\/[A-Za-z0-9]+$/.test(path)) {
-      return { url: raw.trim(), platform: 'Reddit' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Reddit' };
     }
     if (['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'np.reddit.com'].includes(host)
       && /^\/(?:r\/[^/]+\/(?:comments|s)|user\/[^/]+\/comments|comments)\/[A-Za-z0-9]+(?:\/[^/]+)*$/.test(path)) {
-      return { url: raw.trim(), platform: 'Reddit' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Reddit' };
     }
     if ((host === 'on.soundcloud.com' && /^\/[A-Za-z0-9_-]+$/.test(path))
       || (['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(host)
         && /^\/[A-Za-z0-9_.-]+\/(?:sets\/)?[A-Za-z0-9_.-]+$/.test(path))) {
-      return { url: raw.trim(), platform: 'SoundCloud' };
+      return { url: `https://${host}${u.pathname}`, platform: 'SoundCloud' };
     }
     if ((host === 'clips.twitch.tv' && /^\/[A-Za-z0-9_-]+$/.test(path))
       || (['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(host)
         && /^\/(?:[A-Za-z0-9_]+\/clip\/[A-Za-z0-9_-]+|videos\/\d+)$/.test(path))) {
-      return { url: raw.trim(), platform: 'Twitch' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Twitch' };
     }
     if ((host === 'pin.it' && /^\/[A-Za-z0-9_-]+$/.test(path))
       || ((host === 'pinterest.com' || /^[a-z0-9-]+\.pinterest\.com$/.test(host))
         && /^\/pin\/[A-Za-z0-9_-]+$/.test(path))) {
-      return { url: raw.trim(), platform: 'Pinterest' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Pinterest' };
     }
     if (['threads.net', 'www.threads.net', 'threads.com', 'www.threads.com'].includes(host)
       && /^\/(?:@[^/]+\/post\/[A-Za-z0-9_-]+(?:\/media)?|t\/[A-Za-z0-9_-]+)$/.test(path)) {
-      return { url: raw.trim(), platform: 'Threads' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Threads' };
     }
     if (['bsky.app', 'www.bsky.app'].includes(host)
       && /^\/profile\/[^/]+\/post\/[A-Za-z0-9_-]+$/.test(path)) {
-      return { url: raw.trim(), platform: 'Bluesky' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Bluesky' };
     }
     if ((host === 'player.vimeo.com' && /^\/video\/\d+$/.test(path))
       || (['vimeo.com', 'www.vimeo.com'].includes(host)
         && /^\/(?:\d+(?:\/[A-Za-z0-9]+)?|channels\/[^/]+\/\d+)$/.test(path))) {
-      return { url: raw.trim(), platform: 'Vimeo' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Vimeo' };
     }
 
     return null;
@@ -703,6 +820,8 @@ async function api(path, body) {
   if (!response.ok) {
     if (response.status === 401 && path !== 'login' && !path.startsWith('auth/2fa/')) {
       sessionToken = '';
+      tokenLoaded = true;
+      sendBg({ type: 'AKIS_CLEAR_TOKEN' }).catch(() => {});
       showAuth(false);
     }
     const err = new Error(data.error || 'İşlem tamamlanamadı. Tekrar dene.');
@@ -864,10 +983,10 @@ function applyAccountHeader(sessionData) {
   if (chip) chip.hidden = false;
 
   if (avatarEl) {
-    const rawAvatar = user.avatar_url || '';
-    const avatarSrc = rawAvatar.startsWith('https://')
+    const rawAvatar = String(user.avatar_url || '').trim();
+    const avatarSrc = /^https:\/\/[a-z0-9.-]+\//i.test(rawAvatar)
       ? rawAvatar
-      : rawAvatar
+      : /^(?:\/?(?:indir\/)?)?(?:api\/profile\/avatar\b|@[a-z0-9._-]+\/avatar\b)/i.test(rawAvatar)
         ? `${BASE_URL}/${rawAvatar.replace(/^\/+/, '')}`
         : '';
     const initial = (displayName || user.username || user.email || 'L').replace(/^@/, '').trim().slice(0, 1).toUpperCase() || 'L';
@@ -1053,6 +1172,8 @@ function renderVideoEntries(job) {
 }
 
 function renderQualities(values, estimatesOverride = null) {
+  $('qualityOptions')?.classList?.remove('is-photo-choices');
+  if ($('fineOptions')) $('fineOptions').hidden = false;
   const heights = [...new Set((values || []).filter((v) => typeof v === 'number'))].sort((a, b) => b - a);
   const options = outputMode === 'audio'
     ? (audioFormat === 'flac' ? ['lossless'] : [320, 192, 128])
@@ -1088,6 +1209,475 @@ function renderQualities(values, estimatesOverride = null) {
       return btn;
     })
   );
+}
+
+function renderPhotoPostChoices(job) {
+  const box = $('qualityOptions');
+  if (!box || typeof box.replaceChildren !== 'function') return;
+  if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
+  if ($('formatControls')) $('formatControls').hidden = true;
+  if ($('audioFormatBar')) $('audioFormatBar').hidden = true;
+  if ($('fineOptions')) $('fineOptions').hidden = true;
+  box.classList?.add('is-photo-choices');
+
+  const count = Number(job.mixed_photo_count || job.image_count || 1);
+  const cards = [];
+
+  const makeChoice = (choiceKey, pressed, titleText, subText, onClick) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'quality-option';
+    btn.dataset.photoChoice = choiceKey;
+    btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+    const title = document.createElement('strong');
+    title.textContent = titleText;
+    const sub = document.createElement('span');
+    sub.className = 'quality-size';
+    sub.textContent = subText;
+    btn.append(title, sub);
+    btn.addEventListener('click', onClick);
+    return btn;
+  };
+
+  cards.push(
+    makeChoice(
+      'photos',
+      true,
+      tr('photoOptionTitle'),
+      count > 1 ? tr('photoOptionSub', { n: count }) : tr('photoSingleSub'),
+      () => startPhotoDownload()
+    )
+  );
+  cards.push(
+    makeChoice(
+      'video',
+      false,
+      `${tr('modeVideo')} · MP4`,
+      job.photo_music ? tr('photoVideoMusicSub') : tr('photoVideoSlideSub'),
+      () => {
+        outputMode = 'video';
+        startDownload('best', 'video');
+      }
+    )
+  );
+  if (job.photo_music || job.audio_available) {
+    cards.push(
+      makeChoice(
+        'audio',
+        false,
+        `${tr('modeAudio')} · MP3`,
+        tr('photoAudioMusicSub'),
+        () => {
+          outputMode = 'audio';
+          audioFormat = 'mp3';
+          startDownload(320, 'audio');
+        }
+      )
+    );
+  }
+  box.replaceChildren(...cards);
+  $('qualitySettings').hidden = false;
+}
+
+function clearPhotoGrid() {
+  for (const u of photoBlobUrls) {
+    try { URL.revokeObjectURL?.(u); } catch {}
+  }
+  photoBlobUrls = [];
+  const grid = $('photoGrid');
+  if (grid) {
+    if (typeof grid.replaceChildren === 'function') grid.replaceChildren();
+    grid.hidden = true;
+  }
+}
+
+async function loadPhotoCellThumb(imgEl, jobId, idx, token) {
+  try {
+    await ensureSessionToken(false);
+    const headers = { 'X-Linkten-Client': 'chrome-extension' };
+    if (sessionToken) headers['X-Linkten-Session'] = sessionToken;
+    const resp = await fetch(`${API_BASE}jobs/${encodeURIComponent(jobId)}/items/${idx}/file?inline=1`, {
+      method: 'GET',
+      headers,
+      credentials: 'include'
+    });
+    if (token !== generation || !resp?.ok || typeof resp.blob !== 'function' || typeof URL?.createObjectURL !== 'function') {
+      return;
+    }
+    const blob = await resp.blob();
+    if (token !== generation || !blob) return;
+    const objUrl = URL.createObjectURL(blob);
+    photoBlobUrls.push(objUrl);
+    imgEl.src = objUrl;
+    imgEl.hidden = false;
+  } catch {}
+}
+
+function renderPhotoGrid(jobId, items, token) {
+  clearPhotoGrid();
+  const grid = $('photoGrid');
+  if (!grid || typeof grid.replaceChildren !== 'function' || !Array.isArray(items) || items.length === 0) {
+    return;
+  }
+  const cells = items.slice(0, 35).map((item, i) => {
+    const idx = Number.isInteger(item?.index) ? item.index : i;
+    const cell = document.createElement('div');
+    cell.className = 'photo-cell';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.hidden = true;
+    loadPhotoCellThumb(img, jobId, idx, token);
+    const badge = document.createElement('span');
+    badge.className = 'photo-cell-badge';
+    badge.textContent = `#${i + 1}`;
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = 'photo-cell-dl';
+    dlBtn.dataset.itemIndex = String(idx);
+    dlBtn.title = tr('download');
+    dlBtn.textContent = '↓';
+    dlBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation?.();
+      sendBg({ type: 'AKIS_DOWNLOAD_FILE', jobId, kind: 'item', itemIndex: idx });
+    });
+    cell.append(img, badge, dlBtn);
+    return cell;
+  });
+  grid.replaceChildren(...cells);
+  grid.hidden = false;
+}
+
+function isLikelyUrlInput(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return false;
+  if (normalizeVideoUrl(val)) return true;
+  return /^(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|net|org|app|tv|be|it|ly|co|me|io)(?:\/|$))/i.test(val);
+}
+
+function updateRecentVisibility() {
+  const box = $('recentHistoryBox');
+  if (!box) return;
+  const resultOpen = Boolean($('result') && !$('result').hidden);
+  const searchOpen = Boolean($('musicSearchBox') && !$('musicSearchBox').hidden);
+  box.hidden = recentHistoryItems.length === 0 || resultOpen || searchOpen;
+}
+
+function hideMusicSearch() {
+  clearTimeout(musicSearchTimer);
+  musicSearchSeq++;
+  const box = $('musicSearchBox');
+  if (box) box.hidden = true;
+  updateRecentVisibility();
+}
+
+async function startMusicTrack(track, { autoMp3 = false } = {}) {
+  if (!track || typeof track.url !== 'string' || !/^https:\/\//.test(track.url)) return;
+  hideMusicSearch();
+  clearPhotoGrid();
+  hideRecoveryCard();
+  showMessage('');
+  clearTimeout(pollTimer);
+  clearTimeout(autoInputTimer);
+  const token = ++generation;
+  const trackUrl = track.url.trim();
+  lastInspectedUrl = trackUrl;
+  if ($('url')) $('url').value = trackUrl;
+  updateDetectedPlatformBadge();
+  currentJobMediaType = 'audio';
+  inspectedJob = null;
+  activeEntry = null;
+  selectedVideoIndex = 1;
+  currentCollectionItems = [];
+  outputMode = 'audio';
+  audioFormat = 'mp3';
+  if ($('audioMode')) $('audioMode').checked = true;
+
+  const trackPlatform = track.platform || (track.source === 'spotify' ? 'Spotify' : 'YouTube Music');
+  setPlatformAura(trackPlatform, trackUrl);
+  if (track.thumbnail && /^https:\/\//.test(track.thumbnail)) {
+    setAmbientThumb(track.thumbnail);
+  }
+
+  $('result').hidden = false;
+  $('busy').hidden = false;
+  $('completed').hidden = true;
+  $('qualitySettings').hidden = true;
+  if ($('videoEntries')) $('videoEntries').hidden = true;
+  if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
+  if ($('collectionBox')) $('collectionBox').hidden = true;
+  $('retryButton').hidden = true;
+  $('cancelButton').hidden = false;
+  $('cancelButton').disabled = true;
+  $('statusText').textContent = autoMp3 ? tr('preparingAudio') : tr('fetchingInfo');
+  $('transferDetails').textContent = '';
+  setProgress(null);
+  updateRecentVisibility();
+
+  const displayTitle = track.artist && track.title
+    ? `${track.artist} — ${track.title}`
+    : (track.title || track.name || '');
+  if (displayTitle) {
+    $('video').hidden = false;
+    $('video').classList?.toggle('is-square-cover', trackPlatform === 'Spotify');
+    $('title').textContent = displayTitle;
+    renderPlatformPill($('resultPlatformBadge'), trackPlatform, trackUrl, 12);
+    $('metaSub').textContent = durationLabel(track.duration);
+    if (track.thumbnail && /^https:\/\//.test(track.thumbnail)) {
+      $('thumbnail').src = track.thumbnail;
+      $('thumbnail').hidden = false;
+    }
+  }
+
+  try {
+    const inspectPayload = autoMp3
+      ? { url: trackUrl, mode: 'audio', quality: 320, track }
+      : { url: trackUrl, mode: 'audio', track };
+    const res = await api('inspect', inspectPayload);
+    if (token !== generation) return;
+    currentJobId = res.id;
+    $('cancelButton').disabled = false;
+    if (autoMp3) {
+      await sendBg({
+        type: 'AKIS_TRACK_JOB',
+        jobId: currentJobId,
+        tabId: activeTabId,
+        autoDownload: true,
+        url: trackUrl,
+        title: displayTitle,
+        platform: trackPlatform,
+        mode: 'audio'
+      });
+    }
+    pollJob(token);
+  } catch (err) {
+    if (token !== generation) return;
+    lastInspectedUrl = '';
+    $('busy').hidden = true;
+    showMessage(err.message);
+  }
+}
+
+async function runMusicSearch(rawQuery) {
+  const query = String(rawQuery || '').trim();
+  if (query.length < 2 || isLikelyUrlInput(query)) {
+    hideMusicSearch();
+    return;
+  }
+  const box = $('musicSearchBox');
+  const listEl = $('musicSearchList');
+  if (!box || !listEl || typeof listEl.replaceChildren !== 'function') return;
+
+  showMessage('');
+  box.hidden = false;
+  updateRecentVisibility();
+  const seq = ++musicSearchSeq;
+  const cacheKey = `${musicSearchSource}|${query.toLowerCase()}`;
+  const now = typeof Date?.now === 'function' ? Date.now() : 0;
+  const cached = musicSearchCache.get(cacheKey);
+
+  let items;
+  if (cached && now - cached.ts < 60000) {
+    items = cached.items;
+  } else {
+    if ($('musicSearchMeta')) $('musicSearchMeta').textContent = tr('searchingMusic');
+    try {
+      const data = await api('music/search', { query, source: musicSearchSource });
+      if (seq !== musicSearchSeq) return;
+      items = Array.isArray(data?.items) ? data.items : [];
+      musicSearchCache.set(cacheKey, { ts: now, items });
+    } catch (err) {
+      if (seq !== musicSearchSeq) return;
+      if ($('musicSearchMeta')) $('musicSearchMeta').textContent = '';
+      listEl.replaceChildren();
+      showMessage(err.message);
+      return;
+    }
+  }
+
+  if (seq !== musicSearchSeq) return;
+  if (items.length === 0) {
+    if ($('musicSearchMeta')) $('musicSearchMeta').textContent = tr('noMusicFound');
+    listEl.replaceChildren();
+    return;
+  }
+  if ($('musicSearchMeta')) $('musicSearchMeta').textContent = tr('tracksFound', { n: items.length });
+  listEl.replaceChildren(
+    ...items.slice(0, 8).map((item) => {
+      const row = document.createElement('div');
+      row.className = 'music-track-row';
+      const cover = document.createElement('div');
+      cover.className = 'music-track-cover';
+      if (item.thumbnail && /^https:\/\//.test(item.thumbnail)) {
+        const img = document.createElement('img');
+        img.src = item.thumbnail;
+        img.alt = '';
+        img.setAttribute?.('referrerpolicy', 'no-referrer');
+        img.addEventListener?.('error', () => { cover.textContent = '♪'; });
+        cover.append(img);
+      } else {
+        cover.textContent = '♪';
+      }
+      const copy = document.createElement('div');
+      copy.className = 'music-track-copy';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'music-track-title';
+      titleEl.textContent = item.title || item.name || '';
+      const subEl = document.createElement('div');
+      subEl.className = 'music-track-sub';
+      const dot = document.createElement('span');
+      const isSpotify = item.source === 'spotify' || item.platform === 'Spotify';
+      dot.className = isSpotify ? 'music-src-dot is-spotify' : 'music-src-dot';
+      const subText = [item.artist || item.uploader, durationLabel(item.duration)].filter(Boolean).join(' · ');
+      subEl.append(dot, document.createTextNode ? document.createTextNode(subText) : subText);
+      copy.append(titleEl, subEl);
+
+      const quickBtn = document.createElement('button');
+      quickBtn.type = 'button';
+      quickBtn.className = 'music-quick-dl';
+      quickBtn.textContent = tr('quickMp3');
+      quickBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation?.();
+        startMusicTrack(item, { autoMp3: true });
+      });
+
+      row.append(cover, copy, quickBtn);
+      row.addEventListener('click', () => startMusicTrack(item, { autoMp3: false }));
+      return row;
+    })
+  );
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator?.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body?.appendChild?.(area);
+    area.focus?.();
+    area.select?.();
+    document.execCommand?.('copy');
+    area.remove?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function refreshRecentHistory() {
+  const listEl = $('recentHistoryList');
+  if (!listEl || typeof listEl.replaceChildren !== 'function') return;
+  try {
+    const data = await api('history');
+    const rawItems = Array.isArray(data?.items) ? data.items : [];
+    recentHistoryItems = rawItems.filter((it) => it && it.job_id).slice(0, 4);
+    listEl.replaceChildren(
+      ...recentHistoryItems.map((item) => {
+        const row = document.createElement('div');
+        row.className = 'recent-row';
+        const thumbWrap = document.createElement('div');
+        thumbWrap.className = 'recent-thumb';
+        if (item.thumbnail && /^https:\/\//.test(item.thumbnail)) {
+          const img = document.createElement('img');
+          img.src = item.thumbnail;
+          img.alt = '';
+          img.setAttribute?.('referrerpolicy', 'no-referrer');
+          img.addEventListener?.('error', () => { thumbWrap.textContent = '♪'; });
+          thumbWrap.append(img);
+        } else {
+          thumbWrap.textContent = item.mode === 'audio' ? '♪' : '▶';
+        }
+        const copy = document.createElement('div');
+        copy.className = 'recent-copy';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'recent-title';
+        titleEl.textContent = item.title || item.platform || item.url || 'Medya';
+        const subEl = document.createElement('div');
+        subEl.className = 'recent-sub';
+        const fmt = item.media_type === 'image'
+          ? 'ZIP'
+          : item.mode === 'audio'
+            ? 'MP3'
+            : item.quality === 'best'
+              ? tr('source')
+              : item.quality
+                ? `${item.quality}p`
+                : 'MP4';
+        subEl.textContent = [item.platform, fmt].filter(Boolean).join(' · ');
+        copy.append(titleEl, subEl);
+
+        const actBtn = document.createElement('button');
+        actBtn.type = 'button';
+        actBtn.className = 'quiet recent-act-btn';
+        actBtn.dataset.jobId = String(item.job_id);
+        if (item.available) {
+          actBtn.textContent = `${tr('download')} ↓`;
+          actBtn.addEventListener('click', () => {
+            sendBg({
+              type: 'AKIS_DOWNLOAD_FILE',
+              jobId: item.job_id,
+              kind: item.media_type === 'image' ? 'archive' : 'file'
+            });
+          });
+        } else {
+          actBtn.textContent = tr('prepareAgain');
+          actBtn.addEventListener('click', async () => {
+            actBtn.disabled = true;
+            showMessage('');
+            try {
+              const prep = await api(`history/${encodeURIComponent(item.job_id)}/prepare`, {});
+              if (!prep?.id) return;
+              const token = ++generation;
+              currentJobId = prep.id;
+              currentJobMediaType = item.media_type || null;
+              if (item.url && $('url')) {
+                $('url').value = item.url;
+                lastInspectedUrl = item.url;
+                updateDetectedPlatformBadge();
+              }
+              if (item.thumbnail && /^https:\/\//.test(item.thumbnail)) {
+                setAmbientThumb(item.thumbnail);
+              }
+              hideMusicSearch();
+              clearPhotoGrid();
+              $('result').hidden = false;
+              $('busy').hidden = false;
+              $('completed').hidden = true;
+              $('qualitySettings').hidden = true;
+              $('cancelButton').hidden = false;
+              $('cancelButton').disabled = false;
+              $('statusText').textContent = item.mode === 'audio' ? tr('preparingAudio') : tr('preparingVideo');
+              updateRecentVisibility();
+              await sendBg({
+                type: 'AKIS_TRACK_JOB',
+                jobId: prep.id,
+                tabId: activeTabId,
+                autoDownload: true,
+                url: item.url || '',
+                title: item.title || '',
+                platform: item.platform || '',
+                mode: item.mode || 'video'
+              });
+              pollJob(token);
+            } catch (err) {
+              showMessage(err.message);
+            } finally {
+              actBtn.disabled = false;
+            }
+          });
+        }
+        row.append(thumbWrap, copy, actBtn);
+        return row;
+      })
+    );
+    updateRecentVisibility();
+  } catch {}
 }
 
 function renderCollection(items, collectionTitle = '', platform = 'Spotify') {
@@ -1175,8 +1765,11 @@ async function refreshActiveBackgroundQueue() {
           lastInspectedUrl = item.url;
           updateDetectedPlatformBadge();
         }
+        hideMusicSearch();
+        clearPhotoGrid();
         $('result').hidden = false;
         $('busy').hidden = false;
+        updateRecentVisibility();
         pollJob(++generation);
         refreshActiveBackgroundQueue();
       });
@@ -1267,10 +1860,20 @@ async function handleRecoverableError(job, token) {
     if (token !== generation) return;
   }
 
+  const cookieDomains = {
+    YouTube: 'youtube.com',
+    X: 'x.com / twitter.com',
+    Instagram: 'instagram.com',
+    Facebook: 'facebook.com',
+    TikTok: 'tiktok.com'
+  };
+  const cookieDomainLabel = cookieDomains[job.platform] || '';
   const streams = Array.isArray(cap?.streams) ? cap.streams : [];
   if (streams.length > 0 && streamsBox && typeof streamsBox.replaceChildren === 'function') {
     $('recoveryTitle').textContent = 'Tarayıcıda oynatılan akış bulundu';
-    $('recoveryDesc').textContent = 'Çerez göndermeden doğrudan bu sekmeden indirebilirsin. MP3 veya farklı işlem için tek seferlik oturum izni verebilirsin.';
+    $('recoveryDesc').textContent = cookieDomainLabel
+      ? `Çerez göndermeden doğrudan bu sekmeden indirebilirsin. MP3 veya farklı işlem için tek seferlik (${cookieDomainLabel}) oturum izni verebilirsin.`
+      : 'Çerez göndermeden doğrudan bu sekmeden indirebilirsin.';
     streamsBox.replaceChildren(
       ...streams.slice(0, 4).map((stream) => {
         const btn = document.createElement('button');
@@ -1304,13 +1907,17 @@ async function handleRecoverableError(job, token) {
       })
     );
     streamsBox.hidden = false;
-    if (actionsBox) actionsBox.hidden = false;
+    if (actionsBox) actionsBox.hidden = !cookieDomainLabel;
     card.hidden = false;
     return;
   }
 
+  if (!cookieDomainLabel) {
+    hideRecoveryCard();
+    return;
+  }
   $('recoveryTitle').textContent = 'Doğrudan akış bulunamadı';
-  $('recoveryDesc').textContent = 'Onaylarsan bu tarayıcıdaki aktif oturum çerezlerin tek seferlik okunur; sunucuda ve veritabanında saklanmaz, işlem bitince anında silinir.';
+  $('recoveryDesc').textContent = `Onaylarsan bu tarayıcıdaki aktif ${cookieDomainLabel} oturum çerezlerin tek seferlik okunur; sunucuda ve veritabanında saklanmaz, işlem bitince anında silinir.`;
   if (actionsBox) actionsBox.hidden = false;
   card.hidden = false;
 }
@@ -1350,6 +1957,8 @@ async function startInspect(urlOverride, { force = false } = {}) {
   // Instant cover preview for YouTube/YT Music at t=0ms
   const predictedThumb = predictThumbnailUrl(raw);
   setAmbientThumb(predictedThumb);
+  hideMusicSearch();
+  clearPhotoGrid();
 
   $('result').hidden = false;
   $('busy').hidden = false;
@@ -1365,6 +1974,7 @@ async function startInspect(urlOverride, { force = false } = {}) {
   $('statusText').textContent = tr('fetchingInfo');
   $('transferDetails').textContent = '';
   setProgress(null);
+  updateRecentVisibility();
 
   try {
     if (normalized.platform === 'YouTube' && normalized.url.includes('/playlist?list=')) {
@@ -1396,11 +2006,47 @@ async function startInspect(urlOverride, { force = false } = {}) {
   }
 }
 
+async function startPhotoDownload() {
+  if (!currentJobId) return;
+  const token = ++generation;
+  showMessage('');
+  hideRecoveryCard();
+  clearPhotoGrid();
+  if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
+  $('qualitySettings').hidden = true;
+  $('busy').hidden = false;
+  $('cancelButton').hidden = false;
+  $('cancelButton').disabled = false;
+  $('statusText').textContent = tr('preparingPhotos');
+  setProgress(null);
+  try {
+    await api(`jobs/${currentJobId}/download`, { mode: 'photos' });
+    if (token !== generation) return;
+    await sendBg({
+      type: 'AKIS_TRACK_JOB',
+      jobId: currentJobId,
+      tabId: activeTabId,
+      autoDownload: true,
+      url: $('url')?.value || '',
+      title: $('title')?.textContent || '',
+      platform: inspectedJob?.platform || '',
+      mode: 'photos'
+    });
+    pollJob(token);
+  } catch (err) {
+    if (token !== generation) return;
+    $('busy').hidden = true;
+    $('qualitySettings').hidden = false;
+    showMessage(err.message);
+  }
+}
+
 async function startDownload(quality, mode = outputMode) {
   if (!currentJobId) return;
   const token = ++generation;
   showMessage('');
   hideRecoveryCard();
+  clearPhotoGrid();
   if ($('videoEntries')) $('videoEntries').hidden = true;
   if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
   $('qualitySettings').hidden = true;
@@ -1499,15 +2145,11 @@ async function applyJobPayload(job, token) {
       return true;
     }
 
-    if ($('photoReadyRow')) {
-      if (job.photo_post) {
-        const pCount = job.mixed_photo_count || 1;
-        if ($('photoReadyLabel')) $('photoReadyLabel').textContent = `${pCount} ${tr('photosWord')}`;
-        $('photoReadyRow').hidden = false;
-      } else {
-        $('photoReadyRow').hidden = true;
-      }
+    if (job.photo_post) {
+      renderPhotoPostChoices(job);
+      return true;
     }
+    if ($('photoReadyRow')) $('photoReadyRow').hidden = true;
 
     const rawQualities = Array.isArray(job.qualities)
       ? job.qualities
@@ -1553,7 +2195,25 @@ async function applyJobPayload(job, token) {
     $('size').textContent = isImage
       ? `${tr('readyLabel')} · ${photoCount || 1} ${tr('photosWord')} · ${mb} MB (ZIP)`
       : `${tr('readyLabel')} · ${mb} MB (${fmtTag})`;
+    if ($('downloadFileBtn')?.children?.[0]) {
+      $('downloadFileBtn').children[0].textContent = isImage ? tr('downloadAllZip') : tr('download');
+    }
+    if ($('shareJobBtn')) {
+      $('shareJobBtn').hidden = isImage;
+      $('shareJobBtn').disabled = false;
+      $('shareJobBtn').classList?.remove('is-copied');
+      if ($('shareJobLabel')) $('shareJobLabel').textContent = tr('share');
+    }
+    if (isImage && Array.isArray(job.items) && job.items.length > 0) {
+      renderPhotoGrid(currentJobId, job.items, token);
+    } else {
+      clearPhotoGrid();
+    }
     refreshActiveBackgroundQueue();
+    if (currentJobId && lastHistoryRefreshedJobId !== currentJobId) {
+      lastHistoryRefreshedJobId = currentJobId;
+      refreshRecentHistory();
+    }
     return true;
   }
 
@@ -1655,8 +2315,10 @@ async function detectActiveTab() {
       $('busy').hidden = false;
       $('cancelButton').hidden = false;
       $('cancelButton').disabled = false;
+      updateRecentVisibility();
       pollJob(++generation);
       refreshActiveBackgroundQueue();
+      refreshRecentHistory();
       return;
     }
 
@@ -1666,6 +2328,7 @@ async function detectActiveTab() {
       startInspect(tab.url);
     }
     refreshActiveBackgroundQueue();
+    refreshRecentHistory();
   } catch {
     // Ignore
   }
@@ -1924,23 +2587,60 @@ $('logoutButton').addEventListener('click', async () => {
   sessionToken = '';
   tokenLoaded = true;
   lastInspectedUrl = '';
+  recentHistoryItems = [];
+  shareUrlCache.clear();
+  musicSearchCache.clear();
+  clearPhotoGrid();
+  hideMusicSearch();
   setAmbientThumb('');
   setPlatformAura('', '');
   showAuth(false);
 });
 
-/* Instant Auto-Inspect on Paste & Supported URL Input (matches linkten.app) */
+$('recentViewAllBtn')?.addEventListener('click', () => {
+  chrome.tabs.create({ url: `${BASE_URL}/gecmis` });
+});
+
+$('musicSourceBar')?.addEventListener('click', (e) => {
+  const pill = e.target?.closest?.('[data-music-src]');
+  if (!pill) return;
+  const nextSrc = pill.dataset.musicSrc || 'all';
+  if (nextSrc === musicSearchSource) return;
+  musicSearchSource = nextSrc;
+  if (typeof $('musicSourceBar').querySelectorAll === 'function') {
+    for (const el of $('musicSourceBar').querySelectorAll('[data-music-src]')) {
+      el.classList.toggle('is-active', el.dataset.musicSrc === musicSearchSource);
+    }
+  }
+  const val = ($('url')?.value || '').trim();
+  if (val.length >= 2 && !isLikelyUrlInput(val)) {
+    runMusicSearch(val);
+  }
+});
+
+/* Instant Auto-Inspect on Paste & Supported URL Input + Omnibox Song Search */
 $('url').addEventListener('input', () => {
   clearTimeout(autoInputTimer);
+  clearTimeout(musicSearchTimer);
   updateDetectedPlatformBadge();
   const val = ($('url').value || '').trim();
   if (!val) {
     lastInspectedUrl = '';
+    hideMusicSearch();
     return;
   }
   const norm = normalizeVideoUrl(val);
-  if (norm && norm.url !== lastInspectedUrl) {
-    autoInputTimer = setTimeout(() => startInspect(val), 110);
+  if (norm) {
+    hideMusicSearch();
+    if (norm.url !== lastInspectedUrl) {
+      autoInputTimer = setTimeout(() => startInspect(val), 110);
+    }
+    return;
+  }
+  if (!isLikelyUrlInput(val) && val.length >= 2) {
+    musicSearchTimer = setTimeout(() => runMusicSearch(val), 300);
+  } else {
+    hideMusicSearch();
   }
 });
 
@@ -1960,13 +2660,16 @@ $('url').addEventListener('paste', (e) => {
 $('clearUrlBtn')?.addEventListener('click', () => {
   clearTimeout(pollTimer);
   clearTimeout(autoInputTimer);
+  clearTimeout(musicSearchTimer);
   generation++;
   currentJobId = null;
   inspectedJob = null;
   lastInspectedUrl = '';
   $('url').value = '';
   updateDetectedPlatformBadge();
+  clearPhotoGrid();
   $('result').hidden = true;
+  hideMusicSearch();
   showMessage('');
   hideRecoveryCard();
   setAmbientThumb('');
@@ -1978,6 +2681,12 @@ $('clearUrlBtn')?.addEventListener('click', () => {
 $('linkForm').addEventListener('submit', (e) => {
   e.preventDefault();
   clearTimeout(autoInputTimer);
+  clearTimeout(musicSearchTimer);
+  const val = ($('url').value || '').trim();
+  if (val.length >= 2 && !isLikelyUrlInput(val)) {
+    runMusicSearch(val);
+    return;
+  }
   startInspect(undefined, { force: true });
 });
 
@@ -1990,8 +2699,13 @@ $('pasteButton').addEventListener('click', async () => {
     return;
   }
   clearTimeout(autoInputTimer);
+  clearTimeout(musicSearchTimer);
   $('url').value = text;
   updateDetectedPlatformBadge();
+  if (text.length >= 2 && !isLikelyUrlInput(text)) {
+    runMusicSearch(text);
+    return;
+  }
   startInspect(text, { force: true });
 });
 
@@ -2034,26 +2748,8 @@ $('extTrimClearBtn')?.addEventListener('click', () => {
   updateFineBadge();
 });
 
-$('preparePhotosBtn')?.addEventListener('click', async () => {
-  if (!currentJobId) return;
-  $('preparePhotosBtn').disabled = true;
-  try {
-    await api(`jobs/${currentJobId}/photos`, {});
-    $('photoReadyRow').hidden = true;
-    $('qualitySettings').hidden = true;
-    $('busy').hidden = false;
-    await sendBg({
-      type: 'AKIS_TRACK_JOB',
-      jobId: currentJobId,
-      tabId: activeTabId,
-      autoDownload: true
-    });
-    pollJob(++generation);
-  } catch (err) {
-    showMessage(err.message);
-  } finally {
-    $('preparePhotosBtn').disabled = false;
-  }
+$('preparePhotosBtn')?.addEventListener('click', () => {
+  startPhotoDownload();
 });
 
 $('collectionToggleAllBtn')?.addEventListener('click', () => {
@@ -2106,6 +2802,36 @@ $('collectionQueueBtn')?.addEventListener('click', async () => {
     refreshActiveBackgroundQueue();
   } catch (err) {
     showMessage(err.message);
+    btn.disabled = false;
+  }
+});
+
+$('shareJobBtn')?.addEventListener('click', async () => {
+  if (!currentJobId || currentJobMediaType === 'image') return;
+  const btn = $('shareJobBtn');
+  btn.disabled = true;
+  showMessage('');
+  try {
+    let shareUrl = shareUrlCache.get(currentJobId);
+    if (!shareUrl) {
+      const res = await api(`jobs/${currentJobId}/share`, {});
+      const tok = typeof res?.token === 'string' ? res.token.trim() : '';
+      shareUrl = tok
+        ? `${BASE_URL}/s/${encodeURIComponent(tok)}`
+        : `${BASE_URL}/${String(res?.url || '').replace(/^\/?(?:indir\/)?/, '')}`;
+      shareUrlCache.set(currentJobId, shareUrl);
+    }
+    await copyTextToClipboard(shareUrl);
+    clearTimeout(shareResetTimer);
+    btn.classList?.add('is-copied');
+    if ($('shareJobLabel')) $('shareJobLabel').textContent = tr('copied');
+    shareResetTimer = setTimeout(() => {
+      btn.classList?.remove('is-copied');
+      if ($('shareJobLabel')) $('shareJobLabel').textContent = tr('share');
+    }, 2500);
+  } catch (err) {
+    showMessage(err.message);
+  } finally {
     btn.disabled = false;
   }
 });

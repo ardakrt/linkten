@@ -443,7 +443,7 @@ def register_auth(ctx):
         name = info.get('name') or info.get('given_name') or ''
         client_ip = request.remote_addr or ''
         client_type = _client_type_for_request(ctx)
-        if not ctx.login_slots.acquire(blocking=False):
+        if not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Giriş servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             result = ctx.accounts.login_oauth(
@@ -702,7 +702,7 @@ def register_auth(ctx):
         current_tok = ctx.request_cookie_token()
         supplied_pw = payload.get('password') if payload.get('password') is not None else payload.get('current_password')
         uses_pbkdf2 = action == 'disable' and supplied_pw is not None
-        if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
+        if uses_pbkdf2 and not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             if action == 'enable':
@@ -818,7 +818,7 @@ def register_auth(ctx):
         member_id = g.video_user['id']
         if ctx.accounts.limited('security-password', member_id, 10, 300):
             return jsonify(error='Çok fazla şifre denemesi. Biraz sonra tekrar dene.'), 429
-        if not ctx.login_slots.acquire(blocking=False):
+        if not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             profile = ctx.accounts.set_initial_password(
@@ -852,12 +852,13 @@ def register_auth(ctx):
         supplied_pw = payload.get('password') if payload.get('password') is not None else payload.get('current_password')
         supplied_code = payload.get('code') if payload.get('code') is not None else payload.get('totp_code')
         uses_pbkdf2 = isinstance(supplied_pw, str) and bool(supplied_pw)
-        if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
+        if uses_pbkdf2 and not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             profile = ctx.accounts.link_google(
                 member_id, info.get('email'), info.get('sub'),
                 password=supplied_pw, totp_code=supplied_code,
+                current_token=ctx.request_cookie_token(),
             )
         except PermissionError as error:
             return jsonify(error=str(error)), 403
@@ -885,7 +886,7 @@ def register_auth(ctx):
         supplied_pw = payload.get('password') if payload.get('password') is not None else payload.get('current_password')
         supplied_code = payload.get('code') if payload.get('code') is not None else payload.get('totp_code')
         uses_pbkdf2 = isinstance(supplied_pw, str) and bool(supplied_pw)
-        if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
+        if uses_pbkdf2 and not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             profile = ctx.accounts.unlink_google(
@@ -995,7 +996,7 @@ def register_auth(ctx):
         new_password = payload.get('new_password')
         if not email or not code or not new_password:
             return jsonify(error='Tüm alanları doldurmalısın.'), 400
-        if not ctx.login_slots.acquire(blocking=False):
+        if not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Servis meşgul. Biraz sonra tekrar dene.'), 429
         try:
             ctx.accounts.reset_password(email, code, new_password)
@@ -1024,7 +1025,7 @@ def register_auth(ctx):
         code = payload.get('code')
         if not code:
             return jsonify(error='E-posta doğrulama kodu gerekli.'), 400
-        if not ctx.login_slots.acquire(blocking=False):
+        if not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Kayıt servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             member_id = ctx.accounts.create(
@@ -1041,7 +1042,13 @@ def register_auth(ctx):
         remember = payload.get('remember', True)
         remember = True if not isinstance(remember, bool) else remember
         ctx.accounts.logout(ctx.request_cookie_token())
-        token = ctx.accounts.issue_session(member_id, remember=remember, device=request.user_agent.string)
+        token = ctx.accounts.issue_session(
+            member_id,
+            remember=remember,
+            device=request.user_agent.string,
+            ip=request.remote_addr or '',
+            client_type=_client_type_for_request(ctx),
+        )
         max_age = ctx.COOKIE_DAYS * 86400 if remember else None
         session.clear()
         body = dict(ok=True, authenticated=True, message='Hesabın oluşturuldu ve giriş yapıldı.')
@@ -1097,7 +1104,7 @@ def register_auth(ctx):
             return jsonify(error='Çok fazla ayar değişikliği. 5 dakika sonra tekrar dene.'), 429
         uses_pbkdf2 = action in ('email', 'password')
         old_email = (g.video_user.get('email') or '').strip() if action == 'email' else ''
-        if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
+        if uses_pbkdf2 and not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
         try:
             profile = ctx.accounts.update_profile(member_id, ctx.request_cookie_token(), payload)
@@ -1221,7 +1228,7 @@ def register_auth(ctx):
                 return jsonify(error='Google kimliği mevcut hesapla eşleşmiyor.'), 403
             oauth_verified = True
         uses_pbkdf2 = not oauth_verified and not (payload.get('code') is not None and str(payload.get('code')).strip())
-        if uses_pbkdf2 and not ctx.login_slots.acquire(blocking=False):
+        if uses_pbkdf2 and not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Servis meşgul. Biraz sonra tekrar dene.'), 429
         try:
             ctx.accounts.delete_self(

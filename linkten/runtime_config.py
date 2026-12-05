@@ -52,7 +52,10 @@ def init_runtime(ctx):
 
     flask_app = Flask(__name__, static_folder=str(root / 'static'), static_url_path=base + '/static')
     flask_app.wsgi_app = _LoopbackProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1)
-    flask_app.secret_key = os.environ['SESSION_SECRET']
+    raw_secret = os.environ['SESSION_SECRET']
+    if not raw_secret or not raw_secret.strip():
+        raise RuntimeError('SESSION_SECRET boş olamaz.')
+    flask_app.secret_key = raw_secret
     flask_app.config.update(
         MAX_CONTENT_LENGTH=6 * 1024 * 1024,
         SESSION_COOKIE_NAME='video_panel',
@@ -164,7 +167,7 @@ def init_runtime(ctx):
         RemoteWorkerUnavailable=RemoteWorkerUnavailable,
         REMOTE_WORKER_FALLBACK=os.environ.get('AKIS_REMOTE_WORKER_FALLBACK', '1') == '1',
         work=work,
-        login_slots=threading.BoundedSemaphore(2),
+        login_slots=threading.BoundedSemaphore(4),
         _prewarms={},
         _ephemeral_cookies={},
         last_maintenance=0,

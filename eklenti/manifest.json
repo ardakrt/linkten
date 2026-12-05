@@ -3,7 +3,7 @@
   "default_locale": "tr",
   "name": "__MSG_extName__",
   "short_name": "Linkten",
-  "version": "2.1.0",
+  "version": "2.3.0",
   "description": "__MSG_extDescription__",
   "icons": {
     "16": "icons/icon-16.png",
@@ -26,7 +26,6 @@
   },
   "permissions": [
     "activeTab",
-    "tabs",
     "cookies",
     "storage",
     "alarms",
@@ -34,6 +33,9 @@
     "contextMenus",
     "scripting"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none';"
+  },
   "host_permissions": [
     "https://linkten.app/*",
     "https://*.youtube.com/*",

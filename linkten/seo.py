@@ -93,7 +93,12 @@ def og_locale_alternates_html(active_lang: str) -> str:
 
 
 def _jsonld_script(data: dict) -> str:
-    raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('</', r'<\/')
+    raw = (
+        json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+        .replace('&', r'\u0026')
+        .replace('<', r'\u003c')
+        .replace('>', r'\u003e')
+    )
     return f'  <script type="application/ld+json">{raw}</script>'
 
 

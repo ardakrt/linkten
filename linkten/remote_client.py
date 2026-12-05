@@ -111,7 +111,11 @@ class RemoteWorkerClient:
             try:
                 conn.request(method, target_path, body=data, headers=headers)
                 resp = conn.getresponse()
-                raw = resp.read()
+                max_json_resp = 16 * 1024 * 1024
+                raw = resp.read(max_json_resp + 1)
+                if len(raw) > max_json_resp:
+                    conn.close()
+                    raise RemoteWorkerUnavailable('Remote worker JSON response exceeded 16 MiB')
                 status = resp.status
                 will_close = resp.will_close
                 if will_close:
@@ -160,11 +164,17 @@ class RemoteWorkerClient:
                     else:
                         self._return_conn(conn)
                     raise RemoteWorkerUnavailable(f'Remote artifact failed ({resp.status})')
+                max_artifact_bytes = 2 * 1024 * 1024 * 1024 + 32 * 1024 * 1024
+                written_bytes = 0
                 with tmp.open('wb') as out:
                     while True:
                         chunk = resp.read(256 * 1024)
                         if not chunk:
                             break
+                        written_bytes += len(chunk)
+                        if written_bytes > max_artifact_bytes:
+                            conn.close()
+                            raise RemoteWorkerUnavailable('Remote artifact exceeded maximum allowed size')
                         out.write(chunk)
                 if resp.will_close:
                     conn.close()
@@ -451,9 +461,15 @@ class RemoteWorkerClient:
                 raise ctx.TransientError(err_msg, err_code)
             raise ctx.DownloadError(err_msg, err_code)
 
-        # Sync any Spotify YouTube match discovered by AWS back into Oracle's cache
+        # Sync any Spotify YouTube match discovered by AWS back into Oracle's cache ONLY when metadata is verified
         sp_track_local = _read_optional_json(directory / 'spotify-track.json') or (remote.get('sidecars') or {}).get('spotify_track')
-        if isinstance(sp_track_local, dict) and sp_track_local.get('id') and remote.get('_matched_youtube_id'):
+        if (
+            isinstance(sp_track_local, dict)
+            and sp_track_local.get('verified') is True
+            and sp_track_local.get('id')
+            and remote.get('_matched_youtube_id')
+            and re.fullmatch(r'[A-Za-z0-9_-]{11}', str(remote.get('_matched_youtube_id') or ''))
+        ):
             spotify_media.save_cached_match(
                 ctx.DATA,
                 sp_track_local['id'],
@@ -500,6 +516,32 @@ class RemoteWorkerClient:
                 downloaded_files.append(dest)
         if downloaded_files:
             ctx._grant_nginx_access(directory, *downloaded_files)
+
+        # Validate structured fields returned from remote worker before merging into Oracle job state
+        if isinstance(remote, dict):
+            res_yt = remote.get('_resolved_youtube_url')
+            if res_yt is not None and (
+                not isinstance(res_yt, str)
+                or not re.fullmatch(r'https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}', res_yt)
+            ):
+                remote.pop('_resolved_youtube_url', None)
+            matched_yt = remote.get('_matched_youtube_id')
+            if matched_yt is not None and (
+                not isinstance(matched_yt, str)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{11}', matched_yt)
+            ):
+                remote.pop('_matched_youtube_id', None)
+            raw_items = remote.get('items')
+            if raw_items is not None:
+                if isinstance(raw_items, list):
+                    remote['items'] = [
+                        it for it in raw_items[:20]
+                        if isinstance(it, dict)
+                        and type(it.get('index')) is int
+                        and 0 <= it['index'] < 20
+                    ]
+                else:
+                    remote.pop('items', None)
 
         # Apply updated metadata fields
         sync_fields = (

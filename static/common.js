@@ -428,8 +428,15 @@
       slot.classList.add('has-photo');
     }, { once: true });
     img.addEventListener('error', () => img.remove(), { once: true });
+    const safeAvatarUrl = String(avatarUrl || '').trim();
+    const isAllowedAvatar = /^https:\/\//i.test(safeAvatarUrl)
+      || /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(safeAvatarUrl)
+      || /^(?:\/?(?:indir\/)?)?(?:api\/profile\/avatar\b|@[a-z0-9._-]+\/avatar\b)/i.test(safeAvatarUrl);
+    if (!isAllowedAvatar) {
+      return;
+    }
     slot.append(img);
-    img.src = avatarUrl;
+    img.src = safeAvatarUrl;
   }
 
   let lastRenderedAccount = undefined;

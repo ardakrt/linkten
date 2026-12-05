@@ -117,7 +117,7 @@
     if (!raw || typeof raw !== 'string') return null;
     try {
       const u = new URL(raw.trim());
-      if (u.protocol !== 'https:') return null;
+      if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
       const host = u.hostname.toLowerCase();
       const path = u.pathname.replace(/\/+$/, '');
 
@@ -202,39 +202,39 @@
         return vm ? { url: `https://${host}/${vm[1]}`, platform: 'TikTok' } : null;
       }
       if (host === 'v.redd.it' && /^\/[A-Za-z0-9]+$/.test(path)) {
-        return { url: raw.trim(), platform: 'Reddit' };
+        return { url: `https://${host}${u.pathname}`, platform: 'Reddit' };
       }
       if (['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'np.reddit.com'].includes(host)
         && /^\/(?:r\/[^/]+\/(?:comments|s)|user\/[^/]+\/comments|comments)\/[A-Za-z0-9]+(?:\/[^/]+)*$/.test(path)) {
-        return { url: raw.trim(), platform: 'Reddit' };
+        return { url: `https://${host}${u.pathname}`, platform: 'Reddit' };
       }
       if ((host === 'on.soundcloud.com' && /^\/[A-Za-z0-9_-]+$/.test(path))
         || (['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(host)
           && /^\/[A-Za-z0-9_.-]+\/(?:sets\/)?[A-Za-z0-9_.-]+$/.test(path))) {
-        return { url: raw.trim(), platform: 'SoundCloud', audioOnly: true, isCollection: path.includes('/sets/') };
+        return { url: `https://${host}${u.pathname}`, platform: 'SoundCloud', audioOnly: true, isCollection: path.includes('/sets/') };
       }
       if ((host === 'clips.twitch.tv' && /^\/[A-Za-z0-9_-]+$/.test(path))
         || (['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(host)
           && /^\/(?:[A-Za-z0-9_]+\/clip\/[A-Za-z0-9_-]+|videos\/\d+)$/.test(path))) {
-        return { url: raw.trim(), platform: 'Twitch' };
+        return { url: `https://${host}${u.pathname}`, platform: 'Twitch' };
       }
       if ((host === 'pin.it' && /^\/[A-Za-z0-9_-]+$/.test(path))
         || ((host === 'pinterest.com' || /^[a-z0-9-]+\.pinterest\.com$/.test(host))
           && /^\/pin\/[A-Za-z0-9_-]+$/.test(path))) {
-        return { url: raw.trim(), platform: 'Pinterest' };
+        return { url: `https://${host}${u.pathname}`, platform: 'Pinterest' };
       }
       if (['threads.net', 'www.threads.net', 'threads.com', 'www.threads.com'].includes(host)
         && /^\/(?:@[^/]+\/post\/[A-Za-z0-9_-]+(?:\/media)?|t\/[A-Za-z0-9_-]+)$/.test(path)) {
-        return { url: raw.trim(), platform: 'Threads' };
+        return { url: `https://${host}${u.pathname}`, platform: 'Threads' };
       }
       if (['bsky.app', 'www.bsky.app'].includes(host)
         && /^\/profile\/[^/]+\/post\/[A-Za-z0-9_-]+$/.test(path)) {
-        return { url: raw.trim(), platform: 'Bluesky' };
+        return { url: `https://${host}${u.pathname}`, platform: 'Bluesky' };
       }
       if ((host === 'player.vimeo.com' && /^\/video\/\d+$/.test(path))
         || (['vimeo.com', 'www.vimeo.com'].includes(host)
           && /^\/(?:\d+(?:\/[A-Za-z0-9]+)?|channels\/[^/]+\/\d+)$/.test(path))) {
-        return { url: raw.trim(), platform: 'Vimeo' };
+        return { url: `https://${host}${u.pathname}`, platform: 'Vimeo' };
       }
       return null;
     } catch {
@@ -247,7 +247,7 @@
     const copy = getCopy();
     hostEl = document.createElement('div');
     hostEl.id = 'akis-quick-host';
-    shadow = hostEl.attachShadow({ mode: 'open' });
+    shadow = hostEl.attachShadow({ mode: 'closed' });
 
     const style = document.createElement('style');
     style.textContent = `
@@ -395,9 +395,16 @@
     const btnMp3 = shadow.getElementById('btnMp3');
     const btnDismiss = shadow.getElementById('btnDismiss');
 
-    btnMp4.addEventListener('click', () => triggerQuick('video', 'best'));
-    btnMp3.addEventListener('click', () => triggerQuick('audio', 320));
-    btnDismiss.addEventListener('click', () => {
+    btnMp4.addEventListener('click', (e) => {
+      if (e && e.isTrusted === false) return;
+      triggerQuick('video', 'best');
+    });
+    btnMp3.addEventListener('click', (e) => {
+      if (e && e.isTrusted === false) return;
+      triggerQuick('audio', 320);
+    });
+    btnDismiss.addEventListener('click', (e) => {
+      if (e && e.isTrusted === false) return;
       dismissedForUrl = lastCanonicalUrl;
       dock.hidden = true;
     });

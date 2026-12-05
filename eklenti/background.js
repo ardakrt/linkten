@@ -5,20 +5,21 @@ const COOKIE_NAME = 'video_auth';
 const LEGACY_COOKIE_NAME = 'video_member';
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
 
+const ALLOWED_MEDIA_HOST_RE = /(?:^|\.)(?:video\.twimg\.com|twimg\.com|fbcdn\.net|cdninstagram\.com|tiktokcdn(?:-[a-z0-9]+)?\.com|tiktokcdn\.com|tiktokv\.com|musical\.ly)$/i;
+
 const PLATFORM_COOKIE_DOMAINS = {
   YouTube: ['youtube.com'],
   X: ['x.com', 'twitter.com'],
   Instagram: ['instagram.com'],
   Facebook: ['facebook.com', 'fb.com'],
-  TikTok: ['tiktok.com'],
-  Reddit: ['reddit.com'],
-  SoundCloud: ['soundcloud.com'],
-  Twitch: ['twitch.tv'],
-  Pinterest: ['pinterest.com'],
-  Threads: ['threads.net', 'threads.com', 'instagram.com'],
-  Bluesky: ['bsky.app'],
-  Vimeo: ['vimeo.com']
+  TikTok: ['tiktok.com']
 };
+
+try {
+  chrome?.storage?.session?.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
+} catch {
+  // Ignore in unit mocks
+}
 
 const PLATFORM_HOSTS = {
   YouTube: ['youtube.com', 'youtu.be'],
@@ -147,7 +148,7 @@ function normalizeVideoUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
   try {
     const u = new URL(raw.trim());
-    if (u.protocol !== 'https:') return null;
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
     const host = u.hostname.toLowerCase();
     const path = u.pathname.replace(/\/+$/, '');
 
@@ -246,39 +247,39 @@ function normalizeVideoUrl(raw) {
     }
 
     if (host === 'v.redd.it' && /^\/[A-Za-z0-9]+$/.test(path)) {
-      return { url: raw.trim(), platform: 'Reddit' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Reddit' };
     }
     if (['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'np.reddit.com'].includes(host)
       && /^\/(?:r\/[^/]+\/(?:comments|s)|user\/[^/]+\/comments|comments)\/[A-Za-z0-9]+(?:\/[^/]+)*$/.test(path)) {
-      return { url: raw.trim(), platform: 'Reddit' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Reddit' };
     }
     if ((host === 'on.soundcloud.com' && /^\/[A-Za-z0-9_-]+$/.test(path))
       || (['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(host)
         && /^\/[A-Za-z0-9_.-]+\/(?:sets\/)?[A-Za-z0-9_.-]+$/.test(path))) {
-      return { url: raw.trim(), platform: 'SoundCloud' };
+      return { url: `https://${host}${u.pathname}`, platform: 'SoundCloud' };
     }
     if ((host === 'clips.twitch.tv' && /^\/[A-Za-z0-9_-]+$/.test(path))
       || (['twitch.tv', 'www.twitch.tv', 'm.twitch.tv'].includes(host)
         && /^\/(?:[A-Za-z0-9_]+\/clip\/[A-Za-z0-9_-]+|videos\/\d+)$/.test(path))) {
-      return { url: raw.trim(), platform: 'Twitch' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Twitch' };
     }
     if ((host === 'pin.it' && /^\/[A-Za-z0-9_-]+$/.test(path))
       || ((host === 'pinterest.com' || /^[a-z0-9-]+\.pinterest\.com$/.test(host))
         && /^\/pin\/[A-Za-z0-9_-]+$/.test(path))) {
-      return { url: raw.trim(), platform: 'Pinterest' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Pinterest' };
     }
     if (['threads.net', 'www.threads.net', 'threads.com', 'www.threads.com'].includes(host)
       && /^\/(?:@[^/]+\/post\/[A-Za-z0-9_-]+(?:\/media)?|t\/[A-Za-z0-9_-]+)$/.test(path)) {
-      return { url: raw.trim(), platform: 'Threads' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Threads' };
     }
     if (['bsky.app', 'www.bsky.app'].includes(host)
       && /^\/profile\/[^/]+\/post\/[A-Za-z0-9_-]+$/.test(path)) {
-      return { url: raw.trim(), platform: 'Bluesky' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Bluesky' };
     }
     if ((host === 'player.vimeo.com' && /^\/video\/\d+$/.test(path))
       || (['vimeo.com', 'www.vimeo.com'].includes(host)
         && /^\/(?:\d+(?:\/[A-Za-z0-9]+)?|channels\/[^/]+\/\d+)$/.test(path))) {
-      return { url: raw.trim(), platform: 'Vimeo' };
+      return { url: `https://${host}${u.pathname}`, platform: 'Vimeo' };
     }
 
     return null;
@@ -327,7 +328,7 @@ async function syncBrowserCookie(token, remember = true) {
   if (!token) return;
   try { await chrome.storage.local.remove(['sessionToken']); } catch {}
   if (chrome.storage.session) {
-    try { await chrome.storage.session.set({ sessionToken: token }); } catch {}
+    try { await chrome.storage.session.set({ sessionToken: token, sessionRemember: Boolean(remember) }); } catch {}
   }
   try {
     const details = {
@@ -350,7 +351,7 @@ async function syncBrowserCookie(token, remember = true) {
 
 async function clearSessionToken() {
   await chrome.storage.local.remove(['sessionToken']);
-  try { await chrome.storage.session?.remove?.(['sessionToken']); } catch {}
+  try { await chrome.storage.session?.remove?.(['sessionToken', 'sessionRemember']); } catch {}
   const removals = [];
   for (const url of [BASE_URL + '/', BASE_URL + '/indir']) {
     for (const name of [COOKIE_NAME, LEGACY_COOKIE_NAME]) {
@@ -410,13 +411,34 @@ async function setGlobalBadge(text, color = '#262830') {
   }
 }
 
-async function triggerFileDownload(jobId, kind = 'file') {
+async function triggerFileDownload(jobId, kind = 'file', itemIndex = 0) {
+  const safeId = assertValidJobId(jobId);
   const token = await getSessionToken();
   if (token) {
-    await syncBrowserCookie(token, true);
+    let existing = null;
+    try {
+      existing = await chrome.cookies.get({ url: BASE_URL + '/', name: COOKIE_NAME });
+    } catch {}
+    if (!existing || existing.value !== token) {
+      let remember = false;
+      try {
+        const sess = await chrome.storage?.session?.get?.(['sessionRemember']);
+        remember = Boolean(sess?.sessionRemember);
+      } catch {}
+      await syncBrowserCookie(token, remember);
+    }
   }
-  const suffix = kind === 'archive' ? 'archive' : kind === 'subtitle' ? 'subtitle' : 'file';
-  const fileUrl = `${API_BASE}jobs/${jobId}/${suffix}`;
+  let fileUrl;
+  if (kind === 'item') {
+    const idx = Number.parseInt(itemIndex, 10);
+    if (!Number.isFinite(idx) || idx < 0 || idx >= 50) {
+      throw new Error('Geçersiz fotoğraf sırası.');
+    }
+    fileUrl = `${API_BASE}jobs/${safeId}/items/${idx}/file`;
+  } else {
+    const suffix = kind === 'archive' ? 'archive' : kind === 'subtitle' ? 'subtitles' : 'file';
+    fileUrl = `${API_BASE}jobs/${safeId}/${suffix}`;
+  }
   await chrome.downloads.download({
     url: fileUrl,
     saveAs: false
@@ -432,18 +454,37 @@ function sanitizeDownloadFilename(rawTitle) {
   return (cleaned || 'linkten-video') + '.mp4';
 }
 
-async function downloadDirectStream(url, title) {
+function parseTrustedDirectStreamUrl(rawUrl) {
   let parsed;
   try {
-    parsed = new URL(String(url || '').trim());
+    parsed = new URL(String(rawUrl || '').trim());
   } catch {
-    throw new Error('Doğrudan video adresi geçerli değil.');
+    return null;
   }
-  if (parsed.protocol !== 'https:') {
-    throw new Error('Yalnızca HTTPS medya akışları indirilebilir.');
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
+    return null;
+  }
+  if (!ALLOWED_MEDIA_HOST_RE.test(parsed.hostname)) {
+    return null;
+  }
+  const lower = parsed.href.toLowerCase();
+  if (lower.includes('.m3u8') || lower.includes('.mpd') || /[?&](?:bytestart|byteend|range)=/i.test(parsed.search)) {
+    return null;
+  }
+  if (!/\.mp4(?:$|[?#])/i.test(parsed.href) && parsed.searchParams.get('mime_type') !== 'video_mp4') {
+    return null;
+  }
+  parsed.hash = '';
+  return parsed.href;
+}
+
+async function downloadDirectStream(url, title) {
+  const safeHref = parseTrustedDirectStreamUrl(url);
+  if (!safeHref) {
+    throw new Error('Yalnızca doğrulanmış HTTPS medya CDN akışları indirilebilir.');
   }
   await chrome.downloads.download({
-    url: parsed.href,
+    url: safeHref,
     filename: sanitizeDownloadFilename(title),
     saveAs: false
   });
@@ -470,38 +511,57 @@ async function captureTabMedia({ tabId, expectedUrl, platform }) {
     return { matchedTab: false, ok: false, streams: [] };
   }
   const expectedNorm = normalizeVideoUrl(expectedUrl);
-  const resolvedPlatform = platform || expectedNorm?.platform;
-  if (tabUrl.protocol !== 'https:' || (resolvedPlatform && !hostMatchesPlatform(tabUrl.hostname, resolvedPlatform))) {
+  const tabNorm = normalizeVideoUrl(tab.url);
+  const resolvedPlatform = expectedNorm?.platform || platform;
+  if (
+    tabUrl.protocol !== 'https:'
+    || (resolvedPlatform && !hostMatchesPlatform(tabUrl.hostname, resolvedPlatform))
+    || (expectedNorm && (!tabNorm || tabNorm.url !== expectedNorm.url))
+  ) {
     return { matchedTab: false, ok: false, streams: [] };
   }
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    world: 'MAIN',
-    files: ['capture.js']
-  });
   const results = await chrome.scripting.executeScript({
     target: { tabId },
     world: 'MAIN',
-    func: (url) => (typeof globalThis.__akisCollectPageMedia === 'function' ? globalThis.__akisCollectPageMedia(url) : null),
-    args: [expectedNorm?.url || expectedUrl || '']
+    files: ['capture.js']
   });
   const payload = results?.[0]?.result;
   if (!payload || !Array.isArray(payload.streams)) {
     return { matchedTab: true, ok: false, streams: [] };
   }
-  return { matchedTab: true, ...payload };
+  const safeStreams = [];
+  for (const item of payload.streams.slice(0, 8)) {
+    if (!item || typeof item !== 'object') continue;
+    const safeUrl = parseTrustedDirectStreamUrl(item.url);
+    if (!safeUrl) continue;
+    safeStreams.push({
+      index: safeStreams.length + 1,
+      url: safeUrl,
+      ext: 'mp4',
+      mime: 'video/mp4',
+      label: typeof item.label === 'string' ? item.label.slice(0, 32) : 'MP4',
+      source: typeof item.source === 'string' ? item.source.slice(0, 32) : 'stream'
+    });
+  }
+  return {
+    matchedTab: true,
+    ok: safeStreams.length > 0,
+    title: typeof payload.title === 'string' ? payload.title.slice(0, 200) : '',
+    streams: safeStreams
+  };
 }
 
-async function collectNetscapeCookies(platform) {
+async function collectNetscapeCookies(platform, storeId = undefined) {
   const domains = PLATFORM_COOKIE_DOMAINS[platform];
   if (!domains || !chrome.cookies?.getAll) {
-    throw new Error('Bu platform için tarayıcı çerezleri okunamadı.');
+    throw new Error('Bu platform için tarayıcı çerezleri desteklenmiyor.');
   }
   const seen = new Set();
   const lines = ['# Netscape HTTP Cookie File'];
   let totalBytes = lines[0].length + 1;
   for (const domain of domains) {
-    const list = await chrome.cookies.getAll({ domain });
+    const query = storeId ? { domain, storeId } : { domain };
+    const list = await chrome.cookies.getAll(query);
     for (const item of list || []) {
       const dom = String(item.domain || '').trim();
       const name = String(item.name || '').replace(/[\r\n\t\x00]/g, '');
@@ -650,11 +710,14 @@ async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', ta
     await chrome.tabs.create({ url: `${BASE_URL}/?auth=1#url=${encodeURIComponent(normalized.url)}` });
     return { openedPanel: true };
   }
+  const allowedVideoQualities = new Set(['best', 360, 480, 720, 1080, 1440, 2160, '360', '480', '720', '1080', '1440', '2160']);
+  const allowedAudioQualities = new Set([128, 192, 320, '128', '192', '320']);
   const forceAudio = normalized.platform === 'Spotify' || normalized.platform === 'SoundCloud';
-  const effectiveMode = forceAudio ? 'audio' : mode;
+  const safeMode = mode === 'audio' ? 'audio' : 'video';
+  const effectiveMode = forceAudio ? 'audio' : safeMode;
   const effectiveQuality = effectiveMode === 'audio'
-    ? (typeof quality === 'number' ? quality : 320)
-    : (quality || 'best');
+    ? (allowedAudioQualities.has(quality) ? Number(quality) : 320)
+    : (allowedVideoQualities.has(quality) ? (quality === 'best' ? 'best' : Number(quality)) : 'best');
   const inspectBody = {
     url: normalized.url,
     mode: effectiveMode,
@@ -662,7 +725,8 @@ async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', ta
     ...(effectiveMode === 'video' ? { include_photos: true } : {})
   };
   const result = await apiRequest('inspect', inspectBody);
-  trackedJobs.set(result.id, {
+  const validJobId = assertValidJobId(result.id);
+  trackedJobs.set(validJobId, {
     tabId,
     autoDownload: true,
     url: normalized.url,
@@ -673,8 +737,8 @@ async function startQuickDownload({ rawUrl, mode = 'video', quality = 'best', ta
   await saveTrackedJobs();
   await armTrackedJobsAlarm();
   await setGlobalBadge('…', '#262830');
-  pollTrackedJob(result.id);
-  return { id: result.id, platform: normalized.platform, url: normalized.url };
+  pollTrackedJob(validJobId);
+  return { id: validJobId, platform: normalized.platform, url: normalized.url };
 }
 
 let contextMenuSetupRunning = false;
@@ -808,11 +872,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
     if (msg.type === 'AKIS_QUICK_DOWNLOAD') {
+      if (sender.frameId !== undefined && sender.frameId !== 0) {
+        throw new Error('Hızlı indirme yalnızca ana sekmeden başlatılabilir.');
+      }
+      const senderUrl = sender.url || sender.tab?.url || '';
+      if (senderUrl) {
+        const senderNorm = normalizeVideoUrl(senderUrl);
+        const requestedNorm = normalizeVideoUrl(msg.url);
+        if (!senderNorm || !requestedNorm || senderNorm.url !== requestedNorm.url) {
+          throw new Error('İstek bağlantısı aktif sekmeyle eşleşmiyor.');
+        }
+      }
+      const safeMode = msg.mode === 'audio' ? 'audio' : 'video';
       const data = await startQuickDownload({
         rawUrl: msg.url,
-        mode: msg.mode || 'video',
-        quality: msg.quality || (msg.mode === 'audio' ? 320 : 'best'),
-        tabId: sender.tab ? sender.tab.id : msg.tabId || null
+        mode: safeMode,
+        quality: msg.quality || (safeMode === 'audio' ? 320 : 'best'),
+        tabId: sender.tab ? sender.tab.id : null
       });
       sendResponse({ ok: true, ...data });
       return;
@@ -870,8 +946,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'AKIS_DOWNLOAD_FILE') {
       const jobId = assertValidJobId(msg.jobId);
-      const kind = msg.kind === 'archive' ? 'archive' : msg.kind === 'subtitle' ? 'subtitle' : 'file';
-      await triggerFileDownload(jobId, kind);
+      const kind = msg.kind === 'archive'
+        ? 'archive'
+        : msg.kind === 'subtitle'
+          ? 'subtitle'
+          : msg.kind === 'item'
+            ? 'item'
+            : 'file';
+      await triggerFileDownload(jobId, kind, msg.itemIndex);
       sendResponse({ ok: true });
       return;
     }
@@ -894,7 +976,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         throw new Error('Çerez paylaşımı için onay gerekiyor.');
       }
       const jobId = assertValidJobId(msg.jobId);
-      const ephemeralCookies = await collectNetscapeCookies(msg.platform);
+      const urlNorm = msg.url ? normalizeVideoUrl(msg.url) : null;
+      const targetPlatform = urlNorm?.platform || String(msg.platform || '').trim();
+      if (urlNorm && msg.platform && urlNorm.platform !== msg.platform) {
+        throw new Error('Platform bilgisi bağlantıyla uyuşmuyor.');
+      }
+      let storeId;
+      if (msg.tabId && chrome.tabs?.get) {
+        const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
+        if (tab?.cookieStoreId) storeId = tab.cookieStoreId;
+      }
+      const ephemeralCookies = await collectNetscapeCookies(targetPlatform, storeId);
       await apiRequest(`jobs/${jobId}/retry`, {
         ephemeral_cookies: ephemeralCookies,
         ephemeral_confirm: true
@@ -903,8 +995,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         trackedJobs.set(jobId, {
           tabId: msg.tabId || null,
           autoDownload: true,
-          url: msg.url || '',
-          platform: msg.platform || ''
+          url: urlNorm?.url || msg.url || '',
+          platform: targetPlatform
         });
         await saveTrackedJobs();
         await armTrackedJobsAlarm();

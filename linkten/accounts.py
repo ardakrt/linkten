@@ -24,7 +24,7 @@ SESSION_ACTIVITY_INTERVAL = 300
 SHORTCUT_MODES = ('ask', 'exact', 'smart', 'best', 'fast', '720')
 THEME_CHOICES = ('dark', 'light', 'system')
 MODE_CHOICES = ('video', 'audio')
-LANG_CHOICES = ('auto', 'tr', 'en')
+LANG_CHOICES = ('auto',) + i18n.supported_codes()
 VIDEO_QUALITY_CHOICES = ('', 'best', '360', '480', '720', '1080', '1440', '2160')
 AUDIO_QUALITY_CHOICES = ('', '128', '192', '320')
 LATEST_SHORTCUT_VERSION = 16
@@ -1727,7 +1727,7 @@ class Accounts:
             if cached is not None and cached[0] <= now < cached[0] + 5.0 and (cached[1] is None or cached[1] > now):
                 return dict(cached[2])
         with self.db(invalidate_cache=False) as db:
-            row = db.execute('''SELECT m.id,m.email,m.display_name,m.is_vip,m.is_admin,m.two_factor_enabled,m.pref_lang,s.remember,s.expires,s.last_seen FROM browser_sessions s
+            row = db.execute('''SELECT m.id,m.email,m.display_name,m.is_vip,m.is_admin,m.two_factor_enabled,m.pref_lang,s.remember,s.expires,s.last_seen,s.client_type FROM browser_sessions s
                 JOIN members m ON m.id=s.member_id WHERE s.token_hash=? AND m.approved=1 AND m.video_access=1 AND m.is_banned=0
                 AND (s.expires IS NULL OR s.expires>?)''', (token_hash, now)).fetchone()
         # Track activity without writing SQLite on every polling request, using an explicit write tx only when due.
@@ -1744,6 +1744,7 @@ class Accounts:
             is_vip=bool(row['is_vip']), is_admin=bool(row['is_admin']),
             two_factor_enabled=bool(row['two_factor_enabled']), remember=row['remember'],
             lang=i18n.normalize_lang_choice(row['pref_lang']),
+            client_type=(row['client_type'] or 'web'),
         )
         with self._cache_lock:
             self._cache_put(self._auth_cache, token_hash, (now, row['expires'], user), now)
@@ -2680,7 +2681,7 @@ class Accounts:
         self._invalidate_member_caches(member_id)
         return self.profile(member_id)
 
-    def link_google(self, member_id, google_email, subject, *, password=None, totp_code=None):
+    def link_google(self, member_id, google_email, subject, *, password=None, totp_code=None, current_token=None):
         clean_email = email_address(google_email)
         if not isinstance(subject, str) or not subject or len(subject) > 255:
             raise ValueError('Geçersiz Google kullanıcı kimliği.')
@@ -2750,6 +2751,16 @@ class Accounts:
                     "INSERT INTO oauth_identities(provider,subject,member_id) VALUES ('google',?,?)",
                     (subject, member_id),
                 )
+                if not same_email:
+                    if current_token:
+                        db.execute(
+                            'DELETE FROM browser_sessions WHERE member_id=? AND token_hash<>?',
+                            (member_id, self.digest(current_token)),
+                        )
+                    else:
+                        db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
+                    db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
+                    db.execute('DELETE FROM twofa_challenges WHERE member_id=?', (member_id,))
                 db.execute(
                     'INSERT INTO membership_audit(member_id,action,created,detail) VALUES (?,?,?,?)',
                     (member_id, 'oauth-link', now, clean_email[:120]),

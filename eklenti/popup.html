@@ -92,7 +92,7 @@
           <div id="inputRow" class="input-row">
             <svg class="link-glyph" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m10 13 4-4m-7 7-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 1 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(1 0)"/></svg>
             <span id="detectedPlatform" class="detected-platform" hidden></span>
-            <input id="url" type="url" inputmode="url" placeholder="Bağlantıyı yapıştır…" data-i18n-ph="pastePh" autocomplete="off" spellcheck="false">
+            <input id="url" type="text" inputmode="url" placeholder="Bağlantı yapıştır veya şarkı ara…" data-i18n-ph="pastePh" autocomplete="off" spellcheck="false">
             <div class="link-actions">
               <button id="clearUrlBtn" class="quiet icon-btn clear-btn" type="button" title="Temizle" aria-label="Temizle" hidden>
                 <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -107,7 +107,19 @@
           </div>
         </form>
 
-        <p id="emptyStateHint" class="empty-hint" data-i18n="emptyHint">Bağlantıyı yapıştırdığında video bilgileri ve kalite seçenekleri otomatik yüklenir.</p>
+        <div id="musicSearchBox" class="music-search-box" hidden>
+          <div class="music-search-head">
+            <div id="musicSourceBar" class="music-source-bar" role="tablist">
+              <button type="button" class="music-src-pill is-active" data-music-src="all" data-i18n="srcAll">Tümü</button>
+              <button type="button" class="music-src-pill" data-music-src="spotify">Spotify</button>
+              <button type="button" class="music-src-pill" data-music-src="ytm">YT Music</button>
+            </div>
+            <span id="musicSearchMeta" class="hint music-search-meta"></span>
+          </div>
+          <div id="musicSearchList" class="music-search-list"></div>
+        </div>
+
+        <p id="emptyStateHint" class="empty-hint" data-i18n="emptyHint">Bağlantı yapıştırarak medyayı hazırla veya doğrudan şarkı adı yazarak ara.</p>
       </div>
 
       <!-- Card 2: Frosted Cover-Ambient Media Card (matches #result on linkten.app) -->
@@ -146,11 +158,19 @@
             <span class="ready-dot" aria-hidden="true">✓</span>
             <p id="size" class="completed-meta"></p>
           </div>
-          <button id="downloadFileBtn" type="button" class="download-cta">
-            <span data-i18n="download">İndir</span>
-            <span aria-hidden="true">↓</span>
-          </button>
+          <div class="completed-actions">
+            <button id="shareJobBtn" type="button" class="quiet share-cta" title="Paylaşım bağlantısını kopyala" hidden>
+              <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.4 4.5"/><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L12.6 19.5"/></svg>
+              <span id="shareJobLabel" data-i18n="share">Paylaş</span>
+            </button>
+            <button id="downloadFileBtn" type="button" class="download-cta">
+              <span data-i18n="download">İndir</span>
+              <span aria-hidden="true">↓</span>
+            </button>
+          </div>
         </div>
+
+        <div id="photoGrid" class="photo-grid" hidden></div>
 
         <button id="retryButton" class="quiet retry-btn" type="button" data-i18n="retry" hidden>Yeniden dene</button>
 
@@ -235,6 +255,15 @@
             </div>
           </details>
         </fieldset>
+      </div>
+
+      <!-- Recent Downloads Mini-Drawer (idle view) -->
+      <div id="recentHistoryBox" class="surface glass recent-history" hidden>
+        <div class="recent-history-head">
+          <span class="recent-history-title" data-i18n="recentDownloads">Son indirilenler</span>
+          <button id="recentViewAllBtn" type="button" class="quiet recent-all-btn" data-i18n="viewAll">Tümü ↗</button>
+        </div>
+        <div id="recentHistoryList" class="recent-history-list"></div>
       </div>
 
       <!-- Active Background Transfers Card -->

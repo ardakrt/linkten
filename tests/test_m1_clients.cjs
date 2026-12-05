@@ -123,7 +123,11 @@ function buildPopupHarness({ onFetch, onSendMessage, activeTabUrl = null } = {})
     'extChapterList',
     'extSubtitleRow',
     'extAudioFlags',
-    'activeJobsBox'
+    'activeJobsBox',
+    'musicSearchBox',
+    'shareJobBtn',
+    'photoGrid',
+    'recentHistoryBox'
   ]) {
     getEl(hiddenId).hidden = true;
   }
@@ -389,7 +393,7 @@ test('Group 1: Chrome extension uses video_auth on path=/, restricts privileged 
   const badJobRes = await sendMsg({ type: 'AKIS_DOWNLOAD_FILE', jobId: '../admin' });
   assert.equal(badJobRes.ok, false);
 
-  // AKIS_DOWNLOAD_FILE supports both file and archive kinds
+  // AKIS_DOWNLOAD_FILE supports file, archive, and individual photo item kinds
   const dlRes = await sendMsg({ type: 'AKIS_DOWNLOAD_FILE', jobId: 'a'.repeat(32) });
   assert.equal(dlRes.ok, true);
   assert.equal(downloads[0].url, `https://linkten.app/api/jobs/${'a'.repeat(32)}/file`);
@@ -397,6 +401,13 @@ test('Group 1: Chrome extension uses video_auth on path=/, restricts privileged 
   const dlZipRes = await sendMsg({ type: 'AKIS_DOWNLOAD_FILE', jobId: 'b'.repeat(32), kind: 'archive' });
   assert.equal(dlZipRes.ok, true);
   assert.equal(downloads[1].url, `https://linkten.app/api/jobs/${'b'.repeat(32)}/archive`);
+
+  const dlItemRes = await sendMsg({ type: 'AKIS_DOWNLOAD_FILE', jobId: 'c'.repeat(32), kind: 'item', itemIndex: 2 });
+  assert.equal(dlItemRes.ok, true);
+  assert.equal(downloads[2].url, `https://linkten.app/api/jobs/${'c'.repeat(32)}/items/2/file`);
+
+  const badItemIdxRes = await sendMsg({ type: 'AKIS_DOWNLOAD_FILE', jobId: 'c'.repeat(32), kind: 'item', itemIndex: 99 });
+  assert.equal(badItemIdxRes.ok, false);
 
   // MV3 persistence in startQuickDownload + cleanup on completion
   fetchQueue.push(
@@ -1027,4 +1038,184 @@ test('Group 5: v2.0 Studio upgrades — 6 locales, 14-platform permissions, incl
     mode: 'audio',
     quality: 320
   });
+});
+
+test('Group 6: v2.3 Studio features — omnibox song search, 1-click share link, photo choice/grid, and recent downloads drawer', async () => {
+  const apiCalls = [];
+  const bgMessages = [];
+  const copiedTexts = [];
+  let jobState = {};
+
+  const signedTrack = {
+    source: 'ytm',
+    platform: 'YouTube Music',
+    title: 'Veridis Quo',
+    artist: 'Daft Punk',
+    duration: 345,
+    url: 'https://music.youtube.com/watch?v=TCd6PfxOy0Y',
+    thumbnail: 'https://i.ytimg.com/vi/TCd6PfxOy0Y/hqdefault.jpg',
+    sig: 'hmac_sig_demo',
+    sig_exp: 9999999999
+  };
+
+  const { sandbox, getEl } = buildPopupHarness({
+    async onFetch(url, opts = {}) {
+      const endpoint = url.replace('https://linkten.app/api/', '');
+      const body = opts.body ? JSON.parse(opts.body) : undefined;
+      apiCalls.push({ endpoint, body });
+      if (endpoint === 'session') {
+        return { ok: true, status: 200, json: async () => ({ authenticated: true, display_name: 'Arda' }) };
+      }
+      if (endpoint === 'history') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [
+              { job_id: 'hist_avail_1', title: 'Ready Song', platform: 'Spotify', mode: 'audio', available: true, thumbnail: 'https://i.scdn.co/image/ab67616d0000b2731111' },
+              { job_id: 'hist_exp_2', title: 'Expired Clip', platform: 'YouTube', mode: 'video', quality: 1080, available: false, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }
+            ]
+          })
+        };
+      }
+      if (endpoint === 'history/hist_exp_2/prepare') {
+        jobState = { id: 'reprepared_job_2', status: 'complete', media_type: 'video', mode: 'video', size: 8388608 };
+        return { ok: true, status: 202, json: async () => ({ id: 'reprepared_job_2' }) };
+      }
+      if (endpoint === 'music/search') {
+        return { ok: true, status: 200, json: async () => ({ items: [signedTrack], spotify_configured: true }) };
+      }
+      if (endpoint === 'inspect') {
+        if (body?.track) {
+          jobState = { id: 'job_music_320', status: 'complete', media_type: 'audio', mode: 'audio', audio_format: 'mp3', size: 6291456, title: 'Daft Punk - Veridis Quo' };
+          return { ok: true, status: 200, json: async () => ({ id: 'job_music_320' }) };
+        }
+        jobState = {
+          id: 'job_photo_choice_1',
+          status: 'ready',
+          photo_post: true,
+          photo_music: true,
+          mixed_photo_count: 3,
+          title: 'TikTok Carousel',
+          platform: 'TikTok'
+        };
+        return { ok: true, status: 200, json: async () => ({ id: 'job_photo_choice_1' }) };
+      }
+      if (endpoint === 'jobs/job_photo_choice_1/download') {
+        jobState = {
+          id: 'job_photo_choice_1',
+          status: 'complete',
+          media_type: 'image',
+          size: 3145728,
+          items: [{ index: 0 }, { index: 1 }, { index: 2 }]
+        };
+        return { ok: true, status: 202, json: async () => ({ ok: true }) };
+      }
+      if (endpoint === 'jobs/job_music_320/share') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, token: 'shr_abc123', url: '/indir/s/shr_abc123' }) };
+      }
+      if (endpoint.startsWith('jobs/')) {
+        return { ok: true, status: 200, json: async () => jobState };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    async onSendMessage(payload) {
+      bgMessages.push(payload);
+      if (payload.type === 'AKIS_GET_TOKEN') return { ok: true, token: 'tok-v23' };
+      if (payload.type === 'AKIS_GET_TRACKED_JOBS') return { ok: true, jobs: {} };
+      return { ok: true };
+    }
+  });
+  sandbox.navigator.clipboard.writeText = async (txt) => {
+    copiedTexts.push(txt);
+  };
+
+  // Verify 6-locale dictionary parity inside popup.js
+  const dict = vm.runInContext('EXT_STRINGS', sandbox);
+  const trKeys = Object.keys(dict.tr).sort();
+  for (const lang of ['en', 'de', 'es', 'fr', 'pt']) {
+    assert.deepEqual(Object.keys(dict[lang]).sort(), trKeys, `EXT_STRINGS.${lang} keys mismatch with tr`);
+  }
+
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  // 1. Recent History Drawer renders in idle view with İndir ↓ and Hazırla ↻
+  assert.equal(getEl('recentHistoryBox').hidden, false);
+  assert.equal(getEl('recentHistoryList').children.length, 2);
+  const [availRow, expRow] = getEl('recentHistoryList').children;
+  const availBtn = availRow.children[2];
+  const expBtn = expRow.children[2];
+  assert.match(availBtn.textContent, /İndir/);
+  assert.match(expBtn.textContent, /Hazırla/);
+
+  await availBtn.dispatch('click');
+  assert.ok(bgMessages.some((m) => m.type === 'AKIS_DOWNLOAD_FILE' && m.jobId === 'hist_avail_1' && m.kind === 'file'));
+
+  // 2. Omnibox Music Search & 1-Click 320k MP3 Download (preserves exact HMAC-signed URL)
+  getEl('url').value = 'Daft Punk Veridis Quo';
+  await getEl('linkForm').dispatch('submit');
+  await new Promise((r) => setImmediate(r));
+
+  const searchCall = apiCalls.find((c) => c.endpoint === 'music/search');
+  assert.deepEqual(plain(searchCall.body), { query: 'Daft Punk Veridis Quo', source: 'all' });
+  assert.equal(getEl('musicSearchBox').hidden, false);
+  assert.equal(getEl('recentHistoryBox').hidden, true, 'Recent history must hide while search results are open');
+  assert.equal(getEl('musicSearchList').children.length, 1);
+
+  const trackRow = getEl('musicSearchList').children[0];
+  const quickMp3Btn = trackRow.children[2];
+  await quickMp3Btn.dispatch('click', { stopPropagation() {} });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  const musicInspect = apiCalls.find((c) => c.endpoint === 'inspect' && c.body?.track);
+  assert.equal(musicInspect.body.url, 'https://music.youtube.com/watch?v=TCd6PfxOy0Y', 'Must preserve signed YTM URL');
+  assert.equal(musicInspect.body.mode, 'audio');
+  assert.equal(musicInspect.body.quality, 320);
+
+  // 3. 1-Click 24h Share Link on completed audio/video job
+  assert.equal(getEl('completed').hidden, false);
+  assert.equal(getEl('shareJobBtn').hidden, false);
+  await getEl('shareJobBtn').dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(copiedTexts, ['https://linkten.app/s/shr_abc123']);
+  assert.equal(getEl('shareJobLabel').textContent, 'Kopyalandı ✓');
+
+  // 4. Photo Post Choice Cards -> mode='photos' -> Interactive #photoGrid + individual item download
+  getEl('url').value = 'https://www.tiktok.com/@creator/photo/7399887766554433221';
+  await getEl('linkForm').dispatch('submit');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(getEl('qualitySettings').hidden, false);
+  const choiceBtns = getEl('qualityOptions').children;
+  assert.equal(choiceBtns.length, 3, 'Photo post with music must show Photos, Video MP4, and Audio MP3 cards');
+  assert.equal(choiceBtns[0].dataset.photoChoice, 'photos');
+  assert.equal(choiceBtns[1].dataset.photoChoice, 'video');
+  assert.equal(choiceBtns[2].dataset.photoChoice, 'audio');
+
+  await choiceBtns[0].dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  const photoDlApi = apiCalls.find((c) => c.endpoint === 'jobs/job_photo_choice_1/download');
+  assert.deepEqual(plain(photoDlApi.body), { mode: 'photos' });
+  assert.equal(getEl('shareJobBtn').hidden, true, 'Image gallery must hide share link button');
+  assert.equal(getEl('photoGrid').hidden, false);
+  assert.equal(getEl('photoGrid').children.length, 3);
+
+  const secondTileDlBtn = getEl('photoGrid').children[1].children[2];
+  await secondTileDlBtn.dispatch('click', { stopPropagation() {} });
+  assert.ok(
+    bgMessages.some((m) => m.type === 'AKIS_DOWNLOAD_FILE' && m.jobId === 'job_photo_choice_1' && m.kind === 'item' && m.itemIndex === 1),
+    'Clicking individual photo tile download must request kind=item with itemIndex=1'
+  );
+
+  // 5. Clicking Hazırla ↻ on expired recent item calls POST /api/history/<id>/prepare
+  await getEl('clearUrlBtn').dispatch('click');
+  assert.equal(getEl('recentHistoryBox').hidden, false);
+  await expBtn.dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  assert.ok(apiCalls.some((c) => c.endpoint === 'history/hist_exp_2/prepare'), 'Expired history row must trigger /prepare');
 });

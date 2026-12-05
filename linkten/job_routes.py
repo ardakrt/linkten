@@ -595,6 +595,8 @@ def register_jobs(ctx):
                 return jsonify(error='Çalma listesinden veya albümden indirmek istediğin içerikleri seç.'), 400
             if job.get('platform') == 'Spotify' and mode != 'audio':
                 return jsonify(error='Spotify şarkıları yalnızca ses olarak indirilebilir.'), 400
+            if job.get('_collection_audio') and mode != 'audio':
+                return jsonify(error='Toplu ses listesindeki içerikler yalnızca ses olarak indirilebilir.'), 400
             if req_video is not None and req_video != job.get('selected_video', 1):
                 entries = job.get('video_entries') or []
                 if not entries or req_video > len(entries):
@@ -925,7 +927,7 @@ def register_jobs(ctx):
     _sse_streams = {}  # stream_id -> (owner, sock, stop_event, client_ip)
     _SSE_OWNER_MAX = 2
     _SSE_IP_MAX = 4
-    _SSE_GLOBAL_MAX = 12
+    _SSE_GLOBAL_MAX = 20
 
     def sse_stats():
         with _sse_lock:
@@ -1104,6 +1106,8 @@ def register_jobs(ctx):
         if raw_cookies is not None:
             if getattr(g, 'shortcut_request', False) or not ctx.is_extension_request():
                 return jsonify(error='Geçici tarayıcı çerezleri yalnızca Linkten Chrome eklentisinden kabul edilir.'), 403
+            if not getattr(g, 'video_user', None):
+                return jsonify(error='Geçici tarayıcı çerezi kullanımı için giriş yapmalısın.'), 401
             if body.get('ephemeral_confirm') is not True:
                 return jsonify(error='Geçici tarayıcı çerezi kullanımı için kullanıcı onayı gerekir.'), 400
         with ctx.lock:
@@ -1627,7 +1631,10 @@ def register_jobs(ctx):
         if rmtree_dir:
             shutil.rmtree(ctx.DATA / job_id, ignore_errors=True)
         if getattr(ctx, 'remote_worker', None) and ctx.remote_worker.enabled():
-            ctx.remote_worker.cancel_job(job_id)
+            if rmtree_dir:
+                ctx.remote_worker.cleanup_job(job_id)
+            else:
+                ctx.remote_worker.cancel_job(job_id)
         return jsonify(ok=True), 202
 
     @bp.post(base + '/api/jobs/<job_id>/dismiss')

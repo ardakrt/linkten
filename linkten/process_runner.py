@@ -117,12 +117,21 @@ def register_process_runner(ctx):
             args = args[:-2] + ['--cookies', str(ctx.YOUTUBE_COOKIES)] + args[-2:]
         return args
 
+    _SENSITIVE_ENV_KEYS = frozenset({
+        'SESSION_SECRET', 'TOTP_ENCRYPTION_KEY', 'AKIS_REMOTE_WORKER_TOKEN',
+        'AKIS_WORKER_TOKEN', 'MEMBERS_ADMIN_KEY', 'SPOTIFY_CLIENT_SECRET',
+        'ODESLI_API_KEY', 'SMTP_PASSWORD', 'PANEL_PASSWORD_SHA256',
+    })
+
+    def _child_env():
+        return {k: v for k, v in os.environ.items() if k not in _SENSITIVE_ENV_KEYS}
+
     def _start_extractor_proc():
         worker_py = _resolve_worker_python() or sys.executable
         return ctx.subprocess.Popen(
             [worker_py, '-u', str(ctx.ROOT / 'extractor_worker.py')],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            start_new_session=True,
+            start_new_session=True, env=_child_env(),
         )
 
     def _kill_proc(proc, close_pipes=True):
@@ -425,7 +434,7 @@ def register_process_runner(ctx):
         if not persistent:
             return ctx.subprocess.Popen(
                 args, stdout=out, stderr=subprocess.STDOUT,
-                cwd=directory, start_new_session=True,
+                cwd=directory, start_new_session=True, env=_child_env(),
             )
         reused_proc = False
         if primary_persistent:
@@ -688,6 +697,8 @@ def register_process_runner(ctx):
             if captured_output is not None:
                 text = captured_output
             elif logfile.is_file():
+                if logfile.stat().st_size > 16 * 1024 * 1024:
+                    raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
                 text = logfile.read_text(errors='replace')
             else:
                 text = ''

@@ -430,6 +430,7 @@ class RemoteWorkerContext:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 start_new_session=(os.name != 'nt'),
+                env={k: v for k, v in os.environ.items() if k not in ('AKIS_WORKER_TOKEN', 'SESSION_SECRET')},
             )
             if proc.stdin is not None:
                 proc.stdin.write(curl_cfg.encode('utf-8'))
@@ -502,6 +503,10 @@ class RemoteWorkerContext:
             self.cancel_prewarm(jid)
             self.clear_ephemeral_cookies(jid)
             shutil.rmtree(self.DATA / jid, ignore_errors=True)
+        with self.lock:
+            orphan_cookie_ids = [cid for cid in self._ephemeral_cookies if cid not in self.jobs]
+        for cid in orphan_cookie_ids:
+            self.clear_ephemeral_cookies(cid)
         if self.DATA.is_dir():
             for path in self.DATA.iterdir():
                 try:
@@ -918,6 +923,7 @@ def make_handler(ctx, token):
                         job['cancel_requested'] = True
                         ctx.job_cv.notify_all()
                 ctx.cancel_prewarm(jid)
+                ctx.clear_ephemeral_cookies(jid)
                 self._send_json(HTTPStatus.OK, {'ok': True})
                 return
 

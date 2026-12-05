@@ -80,11 +80,14 @@ def register_web(ctx):
         """Return True when the request uses extension, shortcut, or header session auth instead of a browser cookie."""
         raw_origin = request.headers.get('Origin', '')
         has_header_session = bool(request.headers.get('X-Linkten-Session') or request.headers.get('X-Akis-Session'))
+        user = getattr(g, 'video_user', None) or {}
+        token_client = user.get('client_type') if isinstance(user, dict) else None
         return bool(
             getattr(g, 'shortcut_request', False)
             or is_extension_request()
             or raw_origin.startswith('chrome-extension://')
             or has_header_session
+            or token_client in ('extension', 'shortcut')
         )
 
     def _generic_html_404():
@@ -173,7 +176,7 @@ def register_web(ctx):
             return None
         token = request.cookies.get(ctx.COOKIE, '')
         user = ctx.accounts.authenticate(token)
-        if not user or not user.get('is_admin'):
+        if not user or not user.get('is_admin') or user.get('client_type') in ('extension', 'shortcut'):
             return None
         return user
 
@@ -217,6 +220,16 @@ def register_web(ctx):
                     or parsed_origin.scheme != request.scheme
                 ):
                     return jsonify(error='Geçersiz istek kaynağı.'), 403
+            elif not origin and not ext_origin:
+                referer = request.headers.get('Referer', '').strip()
+                if referer:
+                    parsed_ref = urlsplit(referer)
+                    if (
+                        parsed_ref.scheme not in ('http', 'https')
+                        or parsed_ref.netloc != request.host
+                        or parsed_ref.scheme != request.scheme
+                    ):
+                        return jsonify(error='Geçersiz istek kaynağı.'), 403
             if not ext_origin and request.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
                 return jsonify(error='Geçersiz istek kaynağı.'), 403
             is_avatar_upload = request.method == 'POST' and request.path == base + '/api/profile/avatar'

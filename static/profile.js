@@ -311,8 +311,14 @@ function renderSummary(data) {
   const cover = $('ownerSocialCover');
   const coverImg = $('ownerCoverAmbientImg');
   if (cover && coverImg) {
-    if (profile.avatar_url) {
-      if (coverImg.getAttribute('src') !== profile.avatar_url) coverImg.setAttribute('src', profile.avatar_url);
+    const rawAvatarUrl = String(profile.avatar_url || '').trim();
+    const safeAvatarUrl = (/^https:\/\//i.test(rawAvatarUrl)
+      || /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(rawAvatarUrl)
+      || /^(?:\/?(?:indir\/)?)?(?:api\/profile\/avatar\b|@[a-z0-9._-]+\/avatar\b)/i.test(rawAvatarUrl))
+      ? rawAvatarUrl
+      : '';
+    if (safeAvatarUrl) {
+      if (coverImg.getAttribute('src') !== safeAvatarUrl) coverImg.setAttribute('src', safeAvatarUrl);
       coverImg.hidden = false;
       cover.classList.add('has-ambient');
     } else {

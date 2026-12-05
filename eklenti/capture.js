@@ -5,7 +5,7 @@
     if (!raw || typeof raw !== 'string') return false;
     try {
       const u = new URL(raw.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&').trim());
-      if (u.protocol !== 'https:') return false;
+      if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
       if (!ALLOWED_MEDIA_HOST_RE.test(u.hostname)) return false;
       const lower = u.href.toLowerCase();
       if (lower.includes('.m3u8') || lower.includes('.mpd')) return false;
@@ -199,8 +199,5 @@
     };
   }
 
-  if (typeof globalThis !== 'undefined') {
-    globalThis.__akisCollectPageMedia = collectPageMedia;
-  }
-  return collectPageMedia();
+  return collectPageMedia(location.href);
 })();

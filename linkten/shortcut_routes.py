@@ -155,7 +155,8 @@ def register_shortcuts(ctx):
 
     @bp.post(base + '/api/shortcut/inspect')
     def shortcut_inspect():
-        body = dict(request.get_json() or {})
+        raw_body = request.get_json() or {}
+        body = {k: v for k, v in raw_body.items() if isinstance(k, str) and not k.startswith('_')}
         inline_state = body.pop('inline_state', None) is True
         raw_ver = body.pop('client_version', None)
         try:

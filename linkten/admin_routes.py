@@ -34,6 +34,8 @@ _TOOLS_CACHE_LOCK = threading.Lock()
 _TOOLS_CACHE = {'ts': 0.0, 'key': None, 'data': None}
 _WARP_CACHE_LOCK = threading.Lock()
 _WARP_CACHE = {'ts': 0.0, 'key': None, 'data': None}
+_STORAGE_CACHE_LOCK = threading.Lock()
+_STORAGE_CACHE = {'ts': 0.0, 'key': None, 'data': None}
 
 _FFMPEG_VER_RE = re.compile(r'ffmpeg\s+version\s+(\S+)', re.IGNORECASE)
 _LOG_SCRUB_RULES = (
@@ -43,6 +45,7 @@ _LOG_SCRUB_RULES = (
     (re.compile(r'(?i)\b((?:https?|socks5h?)://)[^:@/\s]+:[^@/\s]+@'), r'\1[REDACTED]@'),
     (re.compile(r'(/p/)[^/\s]+(/n/)'), r'\1[REDACTED]\2'),
     (re.compile(r'(?i)(--cookies(?:=|\s+))(?:"[^"]+"|\'[^\']+\'|\S+)'), r'\1[REDACTED_PATH]'),
+    (re.compile(r'(?i)(--proxy(?:=|\s+))(?:"[^"]+"|\'[^\']+\'|\S+)'), r'\1[REDACTED_PROXY]'),
     (re.compile(r'(?i)((?:^|[\s?&;,\[\(\{"\'])[A-Za-z0-9_.-]*(?:token|secret|passwd|password|apikey|api_key|session_?id|signature|csrftoken|sapisid|sid_tt)\s*=\s*)([^\s&\'";,\])\}]+)'), r'\1[REDACTED]'),
     (re.compile(r'(?i)((?:^|[\s?&;,\[\(\{"\'])(?:[A-Za-z0-9.-]+_)?_*(?:sig|lsig|auth|pwd|key|client_secret|ct0|xs|c_user|ds_user_id)\s*=\s*)([^\s&\'";,\])\}]+)'), r'\1[REDACTED]'),
     (re.compile(r'(?i)(?:[A-Za-z]:\\|/)?[^\s\'"]*cookies[^\s\'"]*\.(?:txt|sqlite3?|db|json)\b'), '[REDACTED_COOKIES_PATH]'),
@@ -712,9 +715,14 @@ def _read_job_log_tail(log_path, max_lines=40, max_bytes=65536):
     return [_scrub_log_line(ln) for ln in lines], truncated
 
 
-def _scan_storage(ctx):
+def _scan_storage(ctx, *, force=False):
     data_dir = Path(ctx.DATA)
     now = time.time()
+    cache_key = str(data_dir)
+    if not force:
+        with _STORAGE_CACHE_LOCK:
+            if _STORAGE_CACHE['key'] == cache_key and _STORAGE_CACHE['data'] is not None and (now - _STORAGE_CACHE['ts']) < 15.0:
+                return dict(_STORAGE_CACHE['data'])
     job_dirs = 0
     job_bytes = 0
     expired_dirs = 0
@@ -763,7 +771,7 @@ def _scan_storage(ctx):
                     avatars_bytes += item.stat().st_size
         except OSError:
             pass
-    return {
+    result = {
         'job_dirs': job_dirs,
         'job_bytes': job_bytes,
         'expired_dirs': expired_dirs,
@@ -771,6 +779,9 @@ def _scan_storage(ctx):
         'avatars_bytes': avatars_bytes,
         'oci_enabled': bool(getattr(ctx, 'oci_downloads', None)),
     }
+    with _STORAGE_CACHE_LOCK:
+        _STORAGE_CACHE.update(ts=now, key=cache_key, data=dict(result))
+    return result
 
 
 def register_admin(ctx):
@@ -792,7 +803,7 @@ def register_admin(ctx):
             return None
         token = request.cookies.get(ctx.COOKIE, '')
         user = ctx.accounts.authenticate(token)
-        if not user or not user.get('is_admin'):
+        if not user or not user.get('is_admin') or user.get('client_type') in ('extension', 'shortcut'):
             return None
         return user
 
@@ -1093,7 +1104,7 @@ def register_admin(ctx):
             return jsonify(error='Geçersiz üyelik işlemi.'), 400
         if member_id == admin_user['id'] and action in ('revoke', 'delete', 'ban'):
             return jsonify(error='Kendi yönetici hesabının erişimini kapatamaz, yasaklayamaz veya silemezsin.'), 400
-        if action in ('ban', 'revoke', 'delete', 'reset_password', 'revoke_sessions') and ctx.accounts.is_admin_member(member_id):
+        if member_id != admin_user['id'] and ctx.accounts.is_admin_member(member_id):
             return jsonify(error='Yönetici hesapları yalnızca admin.example.com üzerinden yönetilebilir.'), 403
         reason = str(payload.get('reason') or '').strip()[:240]
         try:
@@ -1105,12 +1116,26 @@ def register_admin(ctx):
                 target_email = ctx.accounts.member_email(member_id)
                 if not target_email:
                     return jsonify(error='Üyelik bulunamadı.'), 404
-                if not ctx.login_slots.acquire(blocking=False):
+                if not ctx.login_slots.acquire(timeout=1.5):
                     return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
                 try:
                     ctx.accounts.set_password(target_email, new_password, actor_id=admin_user['id'])
                 finally:
                     ctx.login_slots.release()
+                alert_sender = getattr(ctx, 'send_security_alert_email', None)
+                prefs = ctx.accounts.notification_prefs(member_id)
+                if callable(alert_sender) and prefs and prefs.get('notify_security_changes'):
+                    threading.Thread(
+                        target=lambda: alert_sender(
+                            target_email,
+                            'Şifren yönetici tarafından yenilendi',
+                            'Linkten hesabının giriş şifresi yönetici tarafından güncellendi ve açık oturumların kapatıldı.',
+                            ip_address=request.remote_addr or '',
+                            lang=prefs.get('lang') or 'tr',
+                        ),
+                        daemon=True,
+                        name='akis-admin-pw-alert',
+                    ).start()
                 return jsonify(ok=True)
             target_email = None
             duration_seconds = parse_ban_duration(payload) if action == 'ban' else 0
@@ -1496,8 +1521,11 @@ def register_admin(ctx):
 
     @flask_app.get(base + '/api/admin/export')
     def admin_export():
-        if not _require_admin():
+        admin_user = _require_admin()
+        if not admin_user:
             return _api_404()
+        if ctx.accounts.limited('admin-export', admin_user['id'], 12, 300):
+            return jsonify(error='Çok fazla rapor indirme isteği. Biraz sonra tekrar dene.'), 429
         try:
             tz_offset = int(request.args.get('tz', '-180'))
         except ValueError:
