@@ -13,17 +13,28 @@
   };
 
   const PLAYER_ICONS = {
-    play: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5.2v13.6c0 .7.78 1.13 1.38.76l11-6.8a.9.9 0 0 0 0-1.52l-11-6.8A.9.9 0 0 0 7 5.2Z" fill="currentColor" stroke="none"/></svg>',
-    pause: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/></svg>',
-    replay: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    volHigh: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>',
-    volLow: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>',
-    volMute: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6m0-6 6 6"/></svg>',
+    play: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 5.2v13.6c0 .7.78 1.13 1.38.76l11-6.8a.9.9 0 0 0 0-1.52l-11-6.8A.9.9 0 0 0 7 5.2Z" fill="currentColor" stroke="none"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/></svg>',
+    replay: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    volHigh: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>',
+    volLow: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>',
+    volMute: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6m0-6 6 6"/></svg>',
     loop: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
-    pip: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="2" y="4" width="20" height="15" rx="2.5"/><rect x="12" y="11" width="8" height="6" rx="1.2" fill="currentColor" stroke="none"/></svg>',
-    fsEnter: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>',
-    fsExit: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>',
+    fitFill: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M8 10V8.5h1.5M16 14v1.5h-1.5"/></svg>',
+    fitContain: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="7.5" y="8.5" width="9" height="7" rx="1"/></svg>',
+    pip: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="2" y="4" width="20" height="15" rx="2.5"/><rect x="12" y="11" width="8" height="6" rx="1.2" fill="currentColor" stroke="none"/></svg>',
+    fsEnter: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>',
+    fsExit: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>',
   };
+
+  function renderSkipIcon(direction, secs) {
+    const isBack = direction === 'back';
+    const arc = isBack
+      ? '<path d="M13.8 10A10.6 10.6 0 1 1 8.4 15.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M16.6 5.6 12.6 9.8l4.4 3.4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>'
+      : '<path d="M22.2 10A10.6 10.6 0 1 0 27.6 15.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M19.4 5.6 23.4 9.8l-4.4 3.4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>';
+    return `<svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">${arc}<text x="18" y="23.4" text-anchor="middle" font-size="11.2" font-weight="700" fill="currentColor" stroke="none" style="font-family:inherit;font-variant-numeric:tabular-nums">${secs}</text></svg>`;
+  }
 
   function formatClock(sec) {
     if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -131,7 +142,19 @@
         bCtx.globalAlpha = canvasActivated ? alpha : 1;
         bCtx.drawImage(video, 0, 0, SIZE, SIZE);
         if (!canvasActivated) {
-          bCtx.getImageData(0, 0, 1, 1);
+          const px = bCtx.getImageData(0, 0, SIZE, SIZE).data;
+          let sum = 0;
+          const step = 16 * 4;
+          let count = 0;
+          for (let i = 0; i < px.length; i += step) {
+            sum += px[i] + px[i + 1] + px[i + 2];
+            count += 3;
+          }
+          const avgLum = count ? sum / count : 0;
+          const hasPosterBackdrop = Boolean(stageImg && !stageImg.hidden && stageImg.naturalWidth > 0);
+          if (video.paused && hasPosterBackdrop && avgLum < 12) {
+            return false;
+          }
         }
         if (pCtx) pCtx.drawImage(buf, 0, 0);
         if (sCtx) sCtx.drawImage(buf, 0, 0);
@@ -203,6 +226,8 @@
     track.className = 'share-scrub-track';
     const buf = document.createElement('span');
     buf.className = 'share-scrub-buf';
+    const hoverFill = document.createElement('span');
+    hoverFill.className = 'share-scrub-hover';
     const fill = document.createElement('span');
     fill.className = 'share-scrub-fill';
     const thumb = document.createElement('span');
@@ -211,7 +236,7 @@
     tip.className = 'share-scrub-tip';
     tip.hidden = true;
 
-    track.append(buf, fill);
+    track.append(buf, hoverFill, fill);
     wrap.append(track, thumb, tip);
 
     let dragging = false;
@@ -246,11 +271,12 @@
 
     function updateTip(e) {
       const dur = getDur();
+      const r = ratioFromEvent(e);
+      track.style.setProperty('--hover-pct', (r * 100) + '%');
       if (dur <= 0) {
         tip.hidden = true;
         return;
       }
-      const r = ratioFromEvent(e);
       tip.textContent = formatClock(r * dur);
       tip.style.left = Math.max(4, Math.min(96, r * 100)) + '%';
       tip.hidden = false;
@@ -333,6 +359,18 @@
     }
   }
 
+  function buildHudSubtitle(shell) {
+    const parts = [];
+    const platform = shell.querySelector('.share-platform-pill span')?.textContent?.trim();
+    if (platform) parts.push(platform);
+    const specs = shell.querySelectorAll('[data-share-specs] .share-spec-item');
+    for (const item of specs) {
+      const txt = item.textContent?.trim();
+      if (txt) parts.push(txt);
+    }
+    return parts.slice(0, 4).join(' · ');
+  }
+
   function mountVideoPlayer(shell) {
     const stage = shell.querySelector('.share-video-stage');
     const video = stage?.querySelector('video.share-video-player');
@@ -354,9 +392,41 @@
 
     const ambientSync = createCinemaAmbientSync(shell, stage);
 
+    const stageBackdropImg = stage.querySelector('img.share-stage-backdrop');
+    if (stageBackdropImg) {
+      stageBackdropImg.addEventListener('error', () => {
+        if (video.hasAttribute('poster')) video.removeAttribute('poster');
+        if (video.preload === 'metadata') video.preload = 'auto';
+      });
+    }
+
+    // Top In-Player Header Overlay
+    const hudTop = document.createElement('div');
+    hudTop.className = 'share-hud-top';
+    const hudHeading = document.createElement('div');
+    hudHeading.className = 'share-hud-heading';
+    const hudTitle = document.createElement('p');
+    hudTitle.className = 'share-hud-title';
+    hudTitle.textContent = titleText;
+    const hudSub = document.createElement('p');
+    hudSub.className = 'share-hud-sub';
+    hudSub.textContent = buildHudSubtitle(shell);
+    hudHeading.append(hudTitle, hudSub);
+    hudTop.append(hudHeading);
+
     const spinner = document.createElement('div');
     spinner.className = 'share-spinner';
     spinner.setAttribute('aria-hidden', 'true');
+
+    // Center Cinema Transport Triad (-10s · Play/Pause · +10s)
+    const centerHud = document.createElement('div');
+    centerHud.className = 'share-center-hud';
+
+    let currentSkipStep = fallbackDuration > 0 && fallbackDuration < 25 ? 5 : 10;
+
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'share-skip-btn is-back';
 
     const bigPlay = document.createElement('button');
     bigPlay.type = 'button';
@@ -364,6 +434,19 @@
     const playVideoLbl = lt('js.play_video', 'Videoyu oynat');
     bigPlay.setAttribute('aria-label', playVideoLbl);
     bigPlay.innerHTML = PLAYER_ICONS.play;
+
+    const fwdBtn = document.createElement('button');
+    fwdBtn.type = 'button';
+    fwdBtn.className = 'share-skip-btn is-fwd';
+
+    centerHud.append(backBtn, bigPlay, fwdBtn);
+
+    const seekBadgeLeft = document.createElement('span');
+    seekBadgeLeft.className = 'share-seek-badge is-left';
+    seekBadgeLeft.setAttribute('aria-hidden', 'true');
+    const seekBadgeRight = document.createElement('span');
+    seekBadgeRight.className = 'share-seek-badge is-right';
+    seekBadgeRight.setAttribute('aria-hidden', 'true');
 
     const errorBox = document.createElement('div');
     errorBox.className = 'share-stage-error';
@@ -375,6 +458,7 @@
     );
     errorBox.append(errorMsg);
 
+    // Bottom Scrim + Scrubber + Floating Liquid-Glass Capsules
     const controls = document.createElement('div');
     controls.className = 'share-controls';
     const scrubber = createScrubber(video, fallbackDuration);
@@ -386,14 +470,33 @@
     const right = document.createElement('div');
     right.className = 'share-bar-right';
 
+    // Capsule 1: Transport & Time
+    const transportPill = document.createElement('div');
+    transportPill.className = 'share-glass-pill is-transport';
+
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'share-ctrl-btn';
     playBtn.setAttribute('aria-label', lt('js.player_play', 'Oynat'));
     playBtn.innerHTML = PLAYER_ICONS.play;
 
-    const volGroup = document.createElement('div');
-    volGroup.className = 'share-vol-group';
+    const timeEl = document.createElement('span');
+    timeEl.className = 'share-time';
+    const curSpan = document.createElement('strong');
+    curSpan.className = 'share-time-cur';
+    curSpan.textContent = '0:00';
+    const sepSpan = document.createElement('span');
+    sepSpan.textContent = ' / ';
+    const durSpan = document.createElement('span');
+    durSpan.className = 'share-time-dur';
+    durSpan.textContent = fallbackDuration > 0 ? formatClock(fallbackDuration) : '0:00';
+    timeEl.append(curSpan, sepSpan, durSpan);
+
+    transportPill.append(playBtn, timeEl);
+
+    // Capsule 2: Volume
+    const volPill = document.createElement('div');
+    volPill.className = 'share-glass-pill is-volume';
     const muteBtn = document.createElement('button');
     muteBtn.type = 'button';
     muteBtn.className = 'share-ctrl-btn';
@@ -408,51 +511,44 @@
     volSlider.step = '0.02';
     volSlider.value = '1';
     volSlider.setAttribute('aria-label', lt('js.volume', 'Ses düzeyi'));
-    volGroup.append(muteBtn, volSlider);
+    volPill.append(muteBtn, volSlider);
 
-    const timeEl = document.createElement('span');
-    timeEl.className = 'share-time';
-    const curSpan = document.createElement('strong');
-    curSpan.className = 'share-time-cur';
-    curSpan.textContent = '0:00';
-    const sepSpan = document.createElement('span');
-    sepSpan.textContent = ' / ';
-    const durSpan = document.createElement('span');
-    durSpan.className = 'share-time-dur';
-    durSpan.textContent = fallbackDuration > 0 ? formatClock(fallbackDuration) : '0:00';
-    timeEl.append(curSpan, sepSpan, durSpan);
+    // Capsule 3: Utility Dock + Akis Settings Popover
+    const toolsPill = document.createElement('div');
+    toolsPill.className = 'share-glass-pill is-tools';
 
+    const loopLbl = lt('share.loop', 'Döngüde oynat');
     const loopBtn = document.createElement('button');
     loopBtn.type = 'button';
     loopBtn.className = 'share-ctrl-btn';
-    const loopLbl = lt('share.loop', 'Döngüde oynat');
     loopBtn.setAttribute('aria-label', loopLbl);
     loopBtn.title = loopLbl;
     loopBtn.setAttribute('aria-pressed', 'false');
     loopBtn.innerHTML = PLAYER_ICONS.loop;
-    loopBtn.addEventListener('click', () => {
-      video.loop = !video.loop;
-      loopBtn.setAttribute('aria-pressed', String(video.loop));
-    });
 
-    const speeds = [1, 1.25, 1.5, 2, 0.75];
-    let speedIdx = 0;
-    const speedBtn = document.createElement('button');
-    speedBtn.type = 'button';
-    speedBtn.className = 'share-pill-btn';
-    speedBtn.textContent = '1x';
-    speedBtn.setAttribute('aria-label', lt('js.playback_speed_1x', 'Oynatma hızı: 1x'));
-    speedBtn.title = lt('js.playback_speed', 'Oynatma hızı');
-    speedBtn.addEventListener('click', () => {
-      speedIdx = (speedIdx + 1) % speeds.length;
-      const rate = speeds[speedIdx];
-      video.playbackRate = rate;
-      speedBtn.textContent = rate + 'x';
-      speedBtn.classList.toggle('is-active', rate !== 1);
-      const lbl = lt('js.playback_speed_2', 'Oynatma hızı: ') + rate + 'x';
-      speedBtn.setAttribute('aria-label', lbl);
-      speedBtn.title = lbl;
-    });
+    const settingsLbl = lt('share.settings', 'Oynatıcı ayarları');
+    const settingsBtn = document.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.className = 'share-ctrl-btn';
+    settingsBtn.setAttribute('aria-label', settingsLbl);
+    settingsBtn.title = settingsLbl;
+    settingsBtn.setAttribute('aria-haspopup', 'true');
+    settingsBtn.setAttribute('aria-expanded', 'false');
+    const speedTag = document.createElement('span');
+    speedTag.className = 'share-speed-tag';
+    speedTag.hidden = true;
+    settingsBtn.innerHTML = PLAYER_ICONS.settings;
+    settingsBtn.append(speedTag);
+
+    const fitFillLbl = lt('share.fit_fill', 'Ekranı doldur');
+    const fitContainLbl = lt('share.fit_contain', 'Ekrana sığdır');
+    const fitBtn = document.createElement('button');
+    fitBtn.type = 'button';
+    fitBtn.className = 'share-ctrl-btn';
+    fitBtn.setAttribute('aria-label', fitFillLbl);
+    fitBtn.title = fitFillLbl;
+    fitBtn.setAttribute('aria-pressed', 'false');
+    fitBtn.innerHTML = PLAYER_ICONS.fitFill;
 
     const pipBtn = document.createElement('button');
     pipBtn.type = 'button';
@@ -477,12 +573,217 @@
     fsBtn.title = fsLbl;
     fsBtn.innerHTML = PLAYER_ICONS.fsEnter;
 
-    left.append(playBtn, volGroup, timeEl);
-    right.append(loopBtn, speedBtn, pipBtn, fsBtn);
+    toolsPill.append(loopBtn, settingsBtn, fitBtn, pipBtn, fsBtn);
+
+    // Floating Settings Popover
+    const settingsMenu = document.createElement('div');
+    settingsMenu.className = 'share-settings-menu';
+    settingsMenu.setAttribute('role', 'dialog');
+    settingsMenu.setAttribute('aria-label', settingsLbl);
+    settingsMenu.hidden = true;
+
+    const speedSec = document.createElement('div');
+    speedSec.className = 'share-menu-section';
+    const speedHeading = document.createElement('span');
+    speedHeading.className = 'share-menu-label';
+    speedHeading.textContent = lt('js.playback_speed', 'Oynatma hızı');
+    const speedGrid = document.createElement('div');
+    speedGrid.className = 'share-speed-grid';
+    const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    const speedButtons = new Map();
+
+    function setSpeed(rate) {
+      video.playbackRate = rate;
+      for (const [r, btn] of speedButtons.entries()) {
+        btn.classList.toggle('is-active', r === rate);
+        btn.setAttribute('aria-pressed', String(r === rate));
+      }
+      const isCustom = rate !== 1;
+      speedTag.textContent = `${rate}×`;
+      speedTag.hidden = !isCustom;
+      settingsBtn.classList.toggle('is-labeled', isCustom);
+      const lbl = isCustom
+        ? `${settingsLbl} (${rate}×)`
+        : settingsLbl;
+      settingsBtn.setAttribute('aria-label', lbl);
+      settingsBtn.title = lbl;
+    }
+
+    for (const rate of speeds) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'share-speed-opt' + (rate === 1 ? ' is-active' : '');
+      btn.textContent = `${rate}×`;
+      btn.setAttribute('aria-pressed', String(rate === 1));
+      btn.addEventListener('click', () => setSpeed(rate));
+      speedButtons.set(rate, btn);
+      speedGrid.append(btn);
+    }
+    speedSec.append(speedHeading, speedGrid);
+
+    const menuDivider = document.createElement('div');
+    menuDivider.className = 'share-menu-divider';
+
+    function makeMenuSwitch(labelText, initialChecked, onToggle) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'share-menu-toggle';
+      btn.setAttribute('role', 'switch');
+      btn.setAttribute('aria-checked', String(Boolean(initialChecked)));
+      const span = document.createElement('span');
+      span.textContent = labelText;
+      const trackSw = document.createElement('span');
+      trackSw.className = 'share-switch';
+      trackSw.setAttribute('aria-hidden', 'true');
+      btn.append(span, trackSw);
+      btn.addEventListener('click', onToggle);
+      return btn;
+    }
+
+    let ambientEnabled = true;
+    try {
+      ambientEnabled = localStorage.getItem('linkten_share_ambient') !== 'off';
+    } catch {}
+
+    function applyAmbientState() {
+      root.classList.toggle('is-ambient-off', !ambientEnabled);
+      document.body.classList.toggle('share-ambient-off', !ambientEnabled);
+      ambientMenuBtn.setAttribute('aria-checked', String(ambientEnabled));
+    }
+
+    let isCoverMode = false;
+    function applyCoverState() {
+      root.classList.toggle('is-cover', isCoverMode);
+      fitBtn.setAttribute('aria-pressed', String(isCoverMode));
+      fitBtn.innerHTML = isCoverMode ? PLAYER_ICONS.fitContain : PLAYER_ICONS.fitFill;
+      const lbl = isCoverMode ? fitContainLbl : fitFillLbl;
+      fitBtn.setAttribute('aria-label', lbl);
+      fitBtn.title = lbl;
+      coverMenuBtn.setAttribute('aria-checked', String(isCoverMode));
+    }
+
+    function applyLoopState() {
+      loopBtn.setAttribute('aria-pressed', String(video.loop));
+      loopMenuBtn.setAttribute('aria-checked', String(video.loop));
+    }
+
+    const loopMenuBtn = makeMenuSwitch(loopLbl, false, () => {
+      video.loop = !video.loop;
+      applyLoopState();
+    });
+    const coverMenuBtn = makeMenuSwitch(fitFillLbl, false, () => {
+      isCoverMode = !isCoverMode;
+      applyCoverState();
+    });
+    const ambientMenuBtn = makeMenuSwitch(lt('share.ambilight', 'Ambiyans ışığı'), ambientEnabled, () => {
+      ambientEnabled = !ambientEnabled;
+      try {
+        localStorage.setItem('linkten_share_ambient', ambientEnabled ? 'on' : 'off');
+      } catch {}
+      applyAmbientState();
+    });
+
+    const toggleSec = document.createElement('div');
+    toggleSec.className = 'share-menu-section';
+    toggleSec.append(loopMenuBtn, coverMenuBtn, ambientMenuBtn);
+
+    settingsMenu.append(speedSec, menuDivider, toggleSec);
+
+    loopBtn.addEventListener('click', () => {
+      video.loop = !video.loop;
+      applyLoopState();
+    });
+    fitBtn.addEventListener('click', () => {
+      isCoverMode = !isCoverMode;
+      applyCoverState();
+    });
+
+    function setSettingsOpen(open) {
+      settingsMenu.hidden = !open;
+      settingsBtn.setAttribute('aria-expanded', String(open));
+      if (open) clearIdle();
+      else scheduleIdle();
+    }
+
+    settingsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setSettingsOpen(settingsMenu.hidden);
+    });
+    settingsMenu.addEventListener('click', (e) => e.stopPropagation());
+    document.addEventListener('click', (e) => {
+      if (!settingsMenu.hidden && !right.contains(e.target)) {
+        setSettingsOpen(false);
+      }
+    });
+
+    left.append(transportPill, volPill);
+    right.append(settingsMenu, toolsPill);
     row.append(left, right);
     controls.append(scrubber.el, row);
 
-    stage.append(spinner, bigPlay, errorBox, controls);
+    stage.append(hudTop, spinner, centerHud, seekBadgeLeft, seekBadgeRight, errorBox, controls);
+
+    function syncSkipStep() {
+      const dur =
+        Number.isFinite(video.duration) && video.duration > 0
+          ? video.duration
+          : fallbackDuration;
+      const nextStep = dur > 0 && dur < 25 ? 5 : 10;
+      currentSkipStep = nextStep;
+      const backLbl = lt('share.skip_back_s', '{secs} saniye geri', { secs: nextStep });
+      const fwdLbl = lt('share.skip_forward_s', '{secs} saniye ileri', { secs: nextStep });
+      backBtn.innerHTML = renderSkipIcon('back', nextStep);
+      backBtn.setAttribute('aria-label', backLbl);
+      backBtn.title = backLbl;
+      fwdBtn.innerHTML = renderSkipIcon('fwd', nextStep);
+      fwdBtn.setAttribute('aria-label', fwdLbl);
+      fwdBtn.title = fwdLbl;
+    }
+
+    let badgeTimers = { left: 0, right: 0 };
+    function flashSeekBadge(side, deltaSecs) {
+      const el = side === 'left' ? seekBadgeLeft : seekBadgeRight;
+      const abs = Math.abs(deltaSecs);
+      const unit = lt('share.secs_unit', 'sn');
+      el.textContent = `${deltaSecs < 0 ? '−' : '+'}${abs} ${unit}`;
+      el.classList.add('is-visible');
+      clearTimeout(badgeTimers[side]);
+      badgeTimers[side] = setTimeout(() => el.classList.remove('is-visible'), 620);
+    }
+
+    function kickSkipButton(btn) {
+      btn.classList.remove('is-kicking');
+      void btn.offsetWidth;
+      btn.classList.add('is-kicking');
+      setTimeout(() => btn.classList.remove('is-kicking'), 240);
+    }
+
+    function skipBy(deltaSecs, showBadge = true) {
+      const dur =
+        Number.isFinite(video.duration) && video.duration > 0
+          ? video.duration
+          : fallbackDuration;
+      const target = Math.max(0, Math.min(dur || Infinity, (video.currentTime || 0) + deltaSecs));
+      try {
+        video.currentTime = target;
+      } catch {}
+      scrubber.sync();
+      syncTime();
+      if (showBadge) {
+        flashSeekBadge(deltaSecs < 0 ? 'left' : 'right', deltaSecs);
+      }
+      kickSkipButton(deltaSecs < 0 ? backBtn : fwdBtn);
+      scheduleIdle();
+    }
+
+    backBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      skipBy(-currentSkipStep, true);
+    });
+    fwdBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      skipBy(currentSkipStep, true);
+    });
 
     let idleTimer = null;
     function clearIdle() {
@@ -491,12 +792,12 @@
     }
     function scheduleIdle() {
       clearIdle();
-      if (video.paused || video.ended || scrubber.isDragging()) return;
+      if (video.paused || video.ended || scrubber.isDragging() || !settingsMenu.hidden) return;
       idleTimer = setTimeout(() => {
-        if (!video.paused && !video.ended && !scrubber.isDragging()) {
+        if (!video.paused && !video.ended && !scrubber.isDragging() && settingsMenu.hidden) {
           root.classList.add('is-idle');
         }
-      }, 2300);
+      }, 2400);
     }
 
     function togglePlay() {
@@ -527,25 +828,22 @@
       root.classList.toggle('is-playing', playing);
       root.classList.toggle('is-ended', video.ended);
 
-      playBtn.innerHTML = video.ended
+      const icon = video.ended
         ? PLAYER_ICONS.replay
         : playing
           ? PLAYER_ICONS.pause
           : PLAYER_ICONS.play;
-      playBtn.setAttribute(
-        'aria-label',
-        playing
-          ? lt('js.player_pause', 'Duraklat')
-          : video.ended
-            ? lt('js.player_replay', 'Yeniden oynat')
-            : lt('js.player_play', 'Oynat')
-      );
+      const label = playing
+        ? lt('js.player_pause', 'Duraklat')
+        : video.ended
+          ? lt('js.player_replay', 'Yeniden oynat')
+          : lt('js.player_play', 'Oynat');
 
-      bigPlay.innerHTML = video.ended ? PLAYER_ICONS.replay : PLAYER_ICONS.play;
-      bigPlay.setAttribute(
-        'aria-label',
-        video.ended ? lt('js.player_replay', 'Yeniden oynat') : playVideoLbl
-      );
+      playBtn.innerHTML = icon;
+      playBtn.setAttribute('aria-label', label);
+
+      bigPlay.innerHTML = icon;
+      bigPlay.setAttribute('aria-label', playing ? label : video.ended ? label : playVideoLbl);
 
       if (playing) {
         scheduleIdle();
@@ -583,6 +881,7 @@
       const h = video.videoHeight;
       if (!w || !h) return;
       appendResolutionSpec(shell, w, h);
+      hudSub.textContent = buildHudSubtitle(shell);
     }
 
     function syncFs() {
@@ -601,8 +900,54 @@
       e.stopPropagation();
       togglePlay();
     });
-    video.addEventListener('click', togglePlay);
-    video.addEventListener('dblclick', toggleFullscreen);
+
+    // Touch double-tap skip + crisp mouse click / dblclick handling
+    let lastTapTime = 0;
+    let lastTouchUpAt = 0;
+    let lastTapZone = '';
+    let tapTimer = 0;
+    video.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'mouse') return;
+      lastTouchUpAt = Date.now();
+      const rect = stage.getBoundingClientRect();
+      const relX = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
+      const zone = relX < 0.34 ? 'left' : relX > 0.66 ? 'right' : 'center';
+      const now = Date.now();
+      if (zone !== 'center' && now - lastTapTime < 300 && lastTapZone === zone) {
+        clearTimeout(tapTimer);
+        lastTapTime = 0;
+        skipBy(zone === 'left' ? -currentSkipStep : currentSkipStep, true);
+        return;
+      }
+      lastTapTime = now;
+      lastTapZone = zone;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => {
+        if (!settingsMenu.hidden) {
+          setSettingsOpen(false);
+          return;
+        }
+        if (root.classList.contains('is-idle')) {
+          scheduleIdle();
+        } else if (!video.paused && !video.ended) {
+          root.classList.add('is-idle');
+        } else {
+          togglePlay();
+        }
+      }, 220);
+    });
+    video.addEventListener('click', (e) => {
+      if ((e.pointerType && e.pointerType !== 'mouse') || Date.now() - lastTouchUpAt < 450) return;
+      if (!settingsMenu.hidden) {
+        setSettingsOpen(false);
+        return;
+      }
+      togglePlay();
+    });
+    video.addEventListener('dblclick', (e) => {
+      if ((e.pointerType && e.pointerType !== 'mouse') || Date.now() - lastTouchUpAt < 450) return;
+      toggleFullscreen();
+    });
 
     muteBtn.addEventListener('click', () => {
       if (video.muted || video.volume === 0) {
@@ -621,9 +966,12 @@
     });
     fsBtn.addEventListener('click', toggleFullscreen);
 
-    stage.addEventListener('pointermove', scheduleIdle);
+    stage.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse') scheduleIdle();
+    });
     stage.addEventListener('pointerdown', scheduleIdle);
     controls.addEventListener('pointerenter', clearIdle);
+    controls.addEventListener('pointerleave', scheduleIdle);
 
     video.addEventListener('play', syncPlayState);
     video.addEventListener('pause', syncPlayState);
@@ -633,7 +981,10 @@
       root.classList.remove('is-buffering');
       syncPlayState();
     });
-    video.addEventListener('canplay', () => root.classList.remove('is-buffering'));
+    video.addEventListener('canplay', () => {
+      root.classList.remove('is-buffering');
+      ambientSync.sampleVideo(video, 1);
+    });
     video.addEventListener('timeupdate', () => {
       syncTime();
       if (video.paused) ambientSync.sampleVideo(video, 0.45);
@@ -642,7 +993,12 @@
     video.addEventListener('volumechange', syncVolume);
     video.addEventListener('loadedmetadata', () => {
       syncTime();
+      syncSkipStep();
       syncDimensions();
+    });
+    video.addEventListener('durationchange', () => {
+      syncTime();
+      syncSkipStep();
     });
     video.addEventListener('loadeddata', () => {
       syncDimensions();
@@ -658,6 +1014,12 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === 'Escape' && !settingsMenu.hidden) {
+        e.preventDefault();
+        setSettingsOpen(false);
+        settingsBtn.focus();
+        return;
+      }
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((e.key === ' ' || e.key === 'k' || e.key === 'K') && !e.target?.closest('button,a')) {
@@ -672,23 +1034,42 @@
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         toggleFullscreen();
-      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      } else if (e.key === 'j' || e.key === 'J' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        skipBy(-currentSkipStep, true);
+      } else if (e.key === 'l' || e.key === 'L' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        skipBy(currentSkipStep, true);
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const delta = e.key === 'ArrowUp' ? 0.1 : -0.1;
+        video.muted = false;
+        video.volume = Math.max(0, Math.min(1, Number((video.volume + delta).toFixed(2))));
+        syncVolume();
+        scheduleIdle();
+      } else if (e.key >= '0' && e.key <= '9' && !e.target?.closest('button,a')) {
         const d = Number.isFinite(video.duration) ? video.duration : 0;
         if (d > 0) {
           e.preventDefault();
-          video.currentTime = Math.max(
-            0,
-            Math.min(d, (video.currentTime || 0) + (e.key === 'ArrowRight' ? 5 : -5))
-          );
+          video.currentTime = (Number(e.key) / 10) * d;
+          scrubber.sync();
+          syncTime();
         }
       }
     });
 
     document.addEventListener('fullscreenchange', syncFs);
+    applyAmbientState();
+    applyCoverState();
+    applyLoopState();
+    syncSkipStep();
     syncVolume();
     syncTime();
     syncPlayState();
     syncDimensions();
+    if (video.readyState >= 2) {
+      ambientSync.sampleVideo(video, 1);
+    }
   }
 
   function mountAudioPlayer(shell) {

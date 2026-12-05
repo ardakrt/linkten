@@ -1658,7 +1658,13 @@
     "js.muted_short": "Sem áudio",
     "js.prepare_gif": "Preparar GIF",
     "js.prepare_webp_sticker": "Preparar figurinha WebP",
-    "js.prepare_muted_mp4": "Preparar MP4 mudo"
+    "js.prepare_muted_mp4": "Preparar MP4 mudo",
+    "share.skip_back_s": "Voltar {secs} segundos",
+    "share.skip_forward_s": "Avançar {secs} segundos",
+    "share.secs_unit": "s",
+    "share.settings": "Configurações do player",
+    "share.fit_fill": "Preencher tela",
+    "share.fit_contain": "Ajustar à tela"
   },
   "backend_exact": {
     "1 sa kaldı": "1h restante",

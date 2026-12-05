@@ -166,11 +166,11 @@ body.share-page.has-scene-ambient .ambient-halo {
 .share-stage-backdrop,
 .share-stage-canvas {
   position: absolute;
-  inset: -18%;
-  width: 136%;
-  height: 136%;
+  inset: -16%;
+  width: 132%;
+  height: 132%;
   object-fit: cover;
-  filter: blur(56px) saturate(1.85) brightness(0.42);
+  filter: blur(46px) saturate(1.55) brightness(0.56);
   opacity: 0;
   pointer-events: none;
   user-select: none;
@@ -179,7 +179,12 @@ body.share-page.has-scene-ambient .ambient-halo {
 }
 .share-stage-backdrop:not([hidden]),
 .share-stage-canvas:not([hidden]) {
-  opacity: 0.78;
+  opacity: 0.82;
+}
+.share-player-root.is-ambient-off .share-stage-backdrop,
+.share-player-root.is-ambient-off .share-stage-canvas,
+body.share-ambient-off .ambient-scene {
+  opacity: 0 !important;
 }
 .share-animated-img {
   position: relative;
@@ -199,9 +204,7 @@ body.share-page.has-scene-ambient .ambient-halo {
   inset: 0;
   pointer-events: none;
   z-index: 2;
-  background:
-    radial-gradient(120% 100% at 50% 50%, transparent 42%, rgba(5, 6, 9, 0.46) 100%),
-    linear-gradient(180deg, rgba(6, 7, 10, 0.22) 0%, transparent 22%, transparent 66%, rgba(6, 7, 10, 0.74) 100%);
+  background: radial-gradient(125% 110% at 50% 50%, transparent 56%, rgba(5, 6, 9, 0.34) 100%);
   transition: opacity 0.28s ease;
 }
 .share-player-root.is-idle .share-video-stage::after {
@@ -225,6 +228,9 @@ body.share-page.has-scene-ambient .ambient-halo {
   border-radius: 0;
   cursor: pointer;
 }
+.share-player-root.is-cover .share-video-player {
+  object-fit: cover;
+}
 
 .share-player-root.is-fullscreen .share-video-stage,
 .share-video-stage:fullscreen {
@@ -240,62 +246,222 @@ body.share-page.has-scene-ambient .ambient-halo {
   max-height: 100dvh;
 }
 
-/* Clean Frosted Smoked-Glass Center Play Button */
-button.share-big-play {
+/* Top In-Player Cinema Header Overlay */
+.share-hud-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  padding: 20px 24px 44px;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 7, 10, 0.78) 0%,
+    rgba(6, 7, 10, 0.34) 56%,
+    transparent 100%
+  );
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.28s var(--ease);
+}
+.share-hud-heading {
+  min-width: 0;
+  max-width: min(680px, 84%);
+  display: grid;
+  gap: 3px;
+}
+.share-hud-title {
+  margin: 0;
+  font-size: clamp(16px, 1.65vw, 20px);
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.024em;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.58);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.share-hud-sub {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(246, 246, 247, 0.78);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.share-player-root.is-idle .share-hud-top,
+.share-player-root.has-error .share-hud-top {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+/* Center Cinema Transport Triad (-10s · Play/Pause · +10s) */
+.share-center-hud {
   position: absolute;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
   z-index: 4;
-  width: 74px;
-  height: 74px;
-  min-width: 74px;
-  min-height: 74px;
+  display: flex;
+  align-items: center;
+  gap: clamp(22px, 4.4vw, 48px);
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.24s var(--ease);
+}
+.share-player-root.is-idle .share-center-hud,
+.share-player-root.is-buffering .share-center-hud,
+.share-player-root.has-error .share-center-hud {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.92);
+}
+.share-player-root.is-idle .share-center-hud button,
+.share-player-root.is-buffering .share-center-hud button,
+.share-player-root.has-error .share-center-hud button {
+  pointer-events: none;
+}
+
+button.share-skip-btn {
+  pointer-events: auto;
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+  min-height: 52px;
   padding: 0;
   gap: 0;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  border-top-color: rgba(255, 255, 255, 0.52);
-  background: rgba(14, 15, 21, 0.68);
-  backdrop-filter: blur(20px) saturate(1.3);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  border: 1px solid transparent;
+  background: transparent;
   color: #ffffff;
   display: grid;
   place-items: center;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.24);
-  transition: opacity 0.22s ease, transform 0.22s var(--ease), background 0.18s ease, border-color 0.18s ease;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.65));
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s var(--ease);
+}
+button.share-skip-btn svg {
+  width: 38px;
+  height: 38px;
+  display: block;
+  transition: transform 0.22s var(--ease);
+}
+button.share-skip-btn:hover,
+:root[data-theme="light"] button.share-skip-btn:hover {
+  background: rgba(16, 18, 24, 0.46);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  transform: scale(1.07);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36);
+}
+:root[data-theme="light"] button.share-skip-btn {
+  background: transparent;
+  color: #ffffff;
+}
+button.share-skip-btn:active {
+  transform: scale(0.95);
+}
+button.share-skip-btn.is-back.is-kicking svg {
+  transform: rotate(-22deg);
+}
+button.share-skip-btn.is-fwd.is-kicking svg {
+  transform: rotate(22deg);
+}
+button.share-skip-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* Luminous Frosted-Glass Center Play/Pause Medallion */
+button.share-big-play {
+  pointer-events: auto;
+  position: relative;
+  width: 66px;
+  height: 66px;
+  min-width: 66px;
+  min-height: 66px;
+  padding: 0;
+  gap: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-top-color: rgba(255, 255, 255, 0.5);
+  background: rgba(16, 18, 24, 0.42);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 0.2s var(--ease), background 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
 }
 button.share-big-play svg {
   width: 26px;
   height: 26px;
   margin-left: 3px;
   display: block;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.32));
 }
+.share-player-root.is-playing button.share-big-play svg,
 .share-player-root.is-ended button.share-big-play svg {
   margin-left: 0;
 }
 button.share-big-play:hover,
 :root[data-theme="light"] button.share-big-play:hover {
-  background: rgba(24, 26, 34, 0.86);
+  background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.48);
-  transform: translate(-50%, -50%) scale(1.06);
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  border-color: rgba(255, 255, 255, 0.56);
+  transform: scale(1.07);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+button.share-big-play:active {
+  transform: scale(0.95);
 }
 :root[data-theme="light"] button.share-big-play {
-  background: rgba(14, 15, 21, 0.72);
+  background: rgba(16, 18, 24, 0.44);
   color: #ffffff;
 }
 button.share-big-play:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 3px;
 }
-.share-player-root.is-playing button.share-big-play,
-.share-player-root.is-buffering button.share-big-play,
-.share-player-root.has-error button.share-big-play {
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(0.86);
+
+/* Inline Seek Ripple Badge (for keyboard / double-tap feedback) */
+.share-seek-badge {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%) scale(0.92);
+  z-index: 5;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(14, 16, 22, 0.72);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.22s var(--ease);
+}
+.share-seek-badge.is-left {
+  left: 14%;
+}
+.share-seek-badge.is-right {
+  right: 14%;
+}
+.share-seek-badge.is-visible {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
 }
 
 .share-spinner {
@@ -351,23 +517,25 @@ button.share-big-play:focus-visible {
   color: rgba(246, 246, 247, 0.84);
 }
 
-/* Wide Floating Glass Control Bar */
+/* Frameless Bottom Cinema Scrim + Floating Liquid-Glass Capsule Dock */
 .share-controls {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 4;
-  padding: 10px 16px 11px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-top-color: rgba(255, 255, 255, 0.26);
-  background: rgba(12, 13, 18, 0.74);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.52);
+  padding: 36px 22px 18px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(
+    0deg,
+    rgba(6, 7, 10, 0.84) 0%,
+    rgba(6, 7, 10, 0.44) 56%,
+    transparent 100%
+  );
+  box-shadow: none;
   display: grid;
-  gap: 6px;
+  gap: 12px;
   color: #f6f6f7;
   transition: opacity 0.26s ease, transform 0.26s var(--ease);
 }
@@ -381,10 +549,10 @@ button.share-big-play:focus-visible {
   pointer-events: none;
 }
 
-/* Interactive Precision Scrubber */
+/* Interactive Precision Edge-to-Edge Scrubber */
 .share-scrubber {
   position: relative;
-  height: 18px;
+  height: 20px;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -397,9 +565,10 @@ button.share-big-play:focus-visible {
   width: 100%;
   height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
-  transform: scaleY(0.68);
-  transition: transform 0.15s var(--ease), box-shadow 0.15s ease;
+  background: rgba(255, 255, 255, 0.26);
+  overflow: hidden;
+  transform: scaleY(0.62);
+  transition: transform 0.16s var(--ease), box-shadow 0.15s ease;
 }
 .share-scrubber:hover .share-scrub-track,
 .share-scrubber.is-dragging .share-scrub-track,
@@ -416,7 +585,23 @@ button.share-big-play:focus-visible {
   bottom: 0;
   width: 0%;
   border-radius: inherit;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.34);
+}
+.share-scrub-hover {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--hover-pct, 0%);
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.26);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+.share-scrubber:hover .share-scrub-hover,
+.share-scrubber.is-dragging .share-scrub-hover {
+  opacity: 1;
 }
 .share-scrub-fill {
   position: absolute;
@@ -426,73 +611,116 @@ button.share-big-play:focus-visible {
   width: 0%;
   border-radius: inherit;
   background: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.42);
 }
 .share-scrub-thumb {
   position: absolute;
   top: 50%;
   left: 0%;
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-  transform: translate(-50%, -50%) scale(0);
-  transition: transform 0.15s var(--ease);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, -50%) scale(0.76);
+  transition: transform 0.16s var(--ease);
 }
 .share-scrubber:hover .share-scrub-thumb,
 .share-scrubber.is-dragging .share-scrub-thumb,
 .share-scrubber:focus-visible .share-scrub-thumb {
-  transform: translate(-50%, -50%) scale(1);
+  transform: translate(-50%, -50%) scale(1.08);
 }
 .share-scrub-tip {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 8px);
   transform: translateX(-50%);
-  padding: 3px 8px;
-  border-radius: 7px;
-  background: rgba(8, 9, 13, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(12, 14, 19, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   white-space: nowrap;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
 }
 
 .share-bar-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 .share-bar-left,
 .share-bar-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  position: relative;
+}
+
+/* Separated Floating Liquid-Glass Capsules */
+.share-glass-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(18, 20, 26, 0.56);
+  backdrop-filter: blur(22px) saturate(1.45);
+  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f6f6f7;
+}
+.share-glass-pill.is-transport {
+  padding: 0 14px 0 4px;
+  gap: 4px;
+}
+.share-glass-pill.is-volume {
+  padding: 0 14px 0 4px;
+  gap: 7px;
+}
+.share-glass-pill.is-tools {
+  padding: 0 5px;
+  gap: 2px;
 }
 
 .share-controls button.share-ctrl-btn,
 .share-audio-deck button.share-ctrl-btn {
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  min-height: 36px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0;
-  border-radius: 9px;
+  border-radius: 999px;
   border: 0;
   background: transparent;
   color: inherit;
   gap: 0;
   box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.share-controls button.share-ctrl-btn.is-labeled {
+  width: auto;
+  padding: 0 9px;
+  gap: 5px;
 }
 .share-controls button.share-ctrl-btn:hover,
 .share-controls button.share-pill-btn:hover,
 :root[data-theme="light"] .share-controls button.share-ctrl-btn:hover,
 :root[data-theme="light"] .share-controls button.share-pill-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
   transform: none;
   box-shadow: none;
@@ -508,60 +736,215 @@ button.share-big-play:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
   display: block;
+  flex: none;
 }
 .share-controls button.share-ctrl-btn[aria-pressed="true"],
-:root[data-theme="light"] .share-controls button.share-ctrl-btn[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.18);
+.share-controls button.share-ctrl-btn[aria-expanded="true"],
+:root[data-theme="light"] .share-controls button.share-ctrl-btn[aria-pressed="true"],
+:root[data-theme="light"] .share-controls button.share-ctrl-btn[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
 }
-
-.share-vol-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.share-speed-tag {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: #ffffff;
 }
+.share-speed-tag[hidden] {
+  display: none;
+}
+
 .share-vol-slider {
   appearance: none;
   -webkit-appearance: none;
-  width: 72px;
+  width: 74px;
   height: 4px;
   padding: 0;
   border-radius: 999px;
   background: linear-gradient(
     90deg,
     #ffffff var(--vol-pct, 100%),
-    rgba(255, 255, 255, 0.24) var(--vol-pct, 100%)
+    rgba(255, 255, 255, 0.28) var(--vol-pct, 100%)
   );
   cursor: pointer;
   flex: none;
 }
 .share-vol-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+  transition: transform 0.14s var(--ease);
+}
+.share-vol-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.16);
 }
 .share-vol-slider::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   border: 0;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
 }
 
 .share-time {
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.68);
-  margin-left: 6px;
+  color: rgba(255, 255, 255, 0.7);
   white-space: nowrap;
+  user-select: none;
 }
 .share-time-cur {
   font-weight: 650;
   color: #ffffff;
+}
+
+/* Akis Floating Settings Popover */
+.share-settings-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: 246px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(14, 16, 22, 0.88);
+  backdrop-filter: blur(28px) saturate(1.5);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top-color: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58);
+  color: #f6f6f7;
+  display: grid;
+  gap: 10px;
+  z-index: 6;
+  transform-origin: bottom right;
+  animation: share-menu-in 0.18s var(--ease) both;
+}
+.share-settings-menu[hidden] {
+  display: none;
+}
+@keyframes share-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.share-menu-section {
+  display: grid;
+  gap: 7px;
+}
+.share-menu-label {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: rgba(246, 246, 247, 0.62);
+  padding: 0 2px;
+}
+.share-speed-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+button.share-speed-opt {
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f6f6f7;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  gap: 0;
+  box-shadow: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+button.share-speed-opt:hover,
+:root[data-theme="light"] .share-settings-menu button.share-speed-opt:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  transform: none;
+  box-shadow: none;
+}
+button.share-speed-opt.is-active,
+:root[data-theme="light"] .share-settings-menu button.share-speed-opt.is-active {
+  background: #ffffff;
+  color: #08090b;
+  border-color: #ffffff;
+}
+:root[data-theme="light"] .share-settings-menu button.share-speed-opt {
+  background: rgba(255, 255, 255, 0.07);
+  color: #f6f6f7;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.share-menu-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.11);
+}
+button.share-menu-toggle {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 6px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: #f6f6f7;
+  font-size: 12.5px;
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: none;
+}
+button.share-menu-toggle:hover,
+:root[data-theme="light"] .share-settings-menu button.share-menu-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  transform: none;
+  box-shadow: none;
+}
+:root[data-theme="light"] .share-settings-menu button.share-menu-toggle {
+  background: transparent;
+  color: #f6f6f7;
+}
+.share-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  flex: none;
+  transition: background 0.18s ease;
+}
+.share-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  transition: transform 0.18s var(--ease), background 0.18s ease;
+}
+button.share-menu-toggle[aria-checked="true"] .share-switch {
+  background: #ffffff;
+}
+button.share-menu-toggle[aria-checked="true"] .share-switch::after {
+  transform: translateX(14px);
+  background: #08090b;
 }
 
 button.share-pill-btn {
@@ -1016,11 +1399,51 @@ button.share-copy-btn:hover {
     height: clamp(280px, 58dvh, 520px);
     border-radius: 18px;
   }
+  .share-hud-top {
+    padding: 14px 16px 32px;
+  }
+  .share-hud-title {
+    font-size: 15px;
+  }
+  .share-hud-sub {
+    font-size: 11.5px;
+  }
+  .share-center-hud {
+    gap: 24px;
+  }
+  button.share-big-play {
+    width: 56px;
+    height: 56px;
+    min-width: 56px;
+    min-height: 56px;
+  }
+  button.share-big-play svg {
+    width: 22px;
+    height: 22px;
+  }
+  button.share-skip-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  button.share-skip-btn svg {
+    width: 32px;
+    height: 32px;
+  }
   .share-controls {
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
-    padding: 8px 11px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 28px 14px 12px;
+    gap: 9px;
+  }
+  .share-glass-pill {
+    height: 36px;
+  }
+  .share-glass-pill.is-volume {
+    padding: 0 3px;
+    gap: 0;
   }
   .share-vol-slider {
     display: none;
@@ -1041,14 +1464,28 @@ button.share-copy-btn:hover {
 
 @media (max-width: 640px) {
   .share-controls button.share-ctrl-btn {
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    min-height: 32px;
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+  }
+  .share-glass-pill.is-transport {
+    padding: 0 11px 0 3px;
+    gap: 3px;
+  }
+  .share-glass-pill.is-tools {
+    padding: 0 4px;
+    gap: 1px;
+  }
+  .share-time {
+    font-size: 11.5px;
   }
   .share-bar-left,
   .share-bar-right {
-    gap: 3px;
+    gap: 5px;
+  }
+  .share-settings-menu {
+    width: min(232px, calc(100vw - 56px));
   }
   a.share-header-home span {
     display: inline;
@@ -1093,6 +1530,13 @@ button.share-copy-btn:hover {
   .share-stage-canvas {
     display: none !important;
   }
+  .share-glass-pill,
+  .share-settings-menu,
+  button.share-big-play {
+    background: rgba(12, 13, 18, 0.92);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1103,11 +1547,17 @@ button.share-copy-btn:hover {
     animation: none !important;
     transform: scaleY(0.7) !important;
   }
+  .share-settings-menu,
+  button.share-skip-btn svg {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 @media (forced-colors: active) {
   .share-video-stage,
-  .share-controls,
+  .share-glass-pill,
+  .share-settings-menu,
   button.share-big-play,
   .share-audio-deck {
     border: 1px solid CanvasText;

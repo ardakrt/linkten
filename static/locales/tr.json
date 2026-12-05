@@ -1658,7 +1658,13 @@
     "js.muted_short": "Sessiz",
     "js.prepare_gif": "GIF hazırla",
     "js.prepare_webp_sticker": "WebP çıkartması hazırla",
-    "js.prepare_muted_mp4": "Sessiz MP4 hazırla"
+    "js.prepare_muted_mp4": "Sessiz MP4 hazırla",
+    "share.skip_back_s": "{secs} saniye geri",
+    "share.skip_forward_s": "{secs} saniye ileri",
+    "share.secs_unit": "sn",
+    "share.settings": "Oynatıcı ayarları",
+    "share.fit_fill": "Ekranı doldur",
+    "share.fit_contain": "Ekrana sığdır"
   },
   "backend_exact": {},
   "backend_patterns": [],

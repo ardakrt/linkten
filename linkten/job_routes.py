@@ -2476,8 +2476,8 @@ def register_jobs(ctx):
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
   <link rel="stylesheet" href="static/style.css?v=3029615">
-  <link rel="stylesheet" href="static/share.css?v=8183737">
-  <script src="static/share.js?v=8744533" defer></script>
+  <link rel="stylesheet" href="static/share.css?v=9203021">
+  <script src="static/share.js?v=1307609" defer></script>
 </head>
 <body class="{body_classes}">
   <div class="ambient" aria-hidden="true">

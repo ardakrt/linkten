@@ -1658,7 +1658,13 @@
     "js.muted_short": "Stumm",
     "js.prepare_gif": "GIF erstellen",
     "js.prepare_webp_sticker": "WebP-Sticker erstellen",
-    "js.prepare_muted_mp4": "Stummes MP4 erstellen"
+    "js.prepare_muted_mp4": "Stummes MP4 erstellen",
+    "share.skip_back_s": "{secs} Sekunden zurück",
+    "share.skip_forward_s": "{secs} Sekunden vor",
+    "share.secs_unit": "s",
+    "share.settings": "Player-Einstellungen",
+    "share.fit_fill": "Bildschirm füllen",
+    "share.fit_contain": "An Bildschirm anpassen"
   },
   "backend_exact": {
     "1 sa kaldı": "Noch 1 Stunde übrig",

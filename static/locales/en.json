@@ -1658,7 +1658,13 @@
     "js.muted_short": "Muted",
     "js.prepare_gif": "Prepare GIF",
     "js.prepare_webp_sticker": "Prepare WebP sticker",
-    "js.prepare_muted_mp4": "Prepare Mute MP4"
+    "js.prepare_muted_mp4": "Prepare Mute MP4",
+    "share.skip_back_s": "Back {secs} seconds",
+    "share.skip_forward_s": "Forward {secs} seconds",
+    "share.secs_unit": "s",
+    "share.settings": "Player settings",
+    "share.fit_fill": "Fill screen",
+    "share.fit_contain": "Fit to screen"
   },
   "backend_exact": {
     "1 sa kaldı": "1h left",
