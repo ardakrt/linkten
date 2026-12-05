@@ -482,18 +482,24 @@
     const oci = d.oci || {};
     const isRemote = rt.mode === 'remote_worker' || rt.mode === 'remote' || rt.mode === 'aws' || Boolean(h.remote_enabled);
 
+    const maintOn = Boolean((d.maintenance || {}).enabled);
+    const tone = (maintOn && sig.tone === 'ok') ? 'warn' : sig.tone;
+    const verdictTarget = (maintOn && sig.totalIssues === 0) ? 'audit' : sig.target;
+
     const strip = $('systemVerdictStrip');
     if (strip) {
-      strip.dataset.tone = sig.tone;
-      state.verdictTarget = sig.target;
+      strip.dataset.tone = tone;
+      state.verdictTarget = verdictTarget;
     }
-    if ($('verdictDot')) $('verdictDot').dataset.tone = sig.tone;
+    if ($('verdictDot')) $('verdictDot').dataset.tone = tone;
     if ($('verdictTitle')) {
-      $('verdictTitle').textContent = sig.tone === 'err'
-        ? t('admin.verdict_degraded', 'Altyapıda kritik sorun tespit edildi')
-        : sig.tone === 'warn'
-          ? t('admin.verdict_attention', 'Dikkat gerektiren durumlar var')
-          : t('admin.verdict_healthy', 'Tüm sistemler normal çalışıyor');
+      $('verdictTitle').textContent = maintOn && sig.tone !== 'err'
+        ? t('admin.maint_mode_verdict', 'Site bakım modunda — ziyaretçilere HTTP 503 dönüyor')
+        : sig.tone === 'err'
+          ? t('admin.verdict_degraded', 'Altyapıda kritik sorun tespit edildi')
+          : sig.tone === 'warn'
+            ? t('admin.verdict_attention', 'Dikkat gerektiren durumlar var')
+            : t('admin.verdict_healthy', 'Tüm sistemler normal çalışıyor');
     }
     if ($('verdictSummary')) {
       const modeStr = isRemote ? t('admin.infra_mode_aws', 'AWS İşçi') : t('admin.infra_mode_oracle', 'Yerel Oracle');
@@ -505,11 +511,13 @@
       $('verdictSummary').textContent = parts.join(' · ');
     }
     if ($('verdictAction')) {
-      $('verdictAction').textContent = sig.totalIssues > 0
-        ? `${t('admin.verdict_jump_infra', 'Altyapıya git')} →`
-        : sig.target === 'jobs'
-          ? `${t('admin.verdict_jump_jobs', 'İşlere git')} →`
-          : '';
+      $('verdictAction').textContent = (maintOn && sig.totalIssues === 0)
+        ? `${t('admin.maint_mode_jump', 'Bakım ayarlarına git')} →`
+        : sig.totalIssues > 0
+          ? `${t('admin.verdict_jump_infra', 'Altyapıya git')} →`
+          : sig.target === 'jobs'
+            ? `${t('admin.verdict_jump_jobs', 'İşlere git')} →`
+            : '';
     }
 
     // Sidebar status dot & live pulse origin
@@ -1457,6 +1465,7 @@
     renderRecentDownloads(d.recent_downloads || []);
     renderErrors();
     renderAuditList(d.recent_audit || []);
+    renderMaintenanceMode(d.maintenance || {});
 
     // Dynamic maintenance hints
     if ($('purgeJobsDesc')) {
@@ -2904,6 +2913,7 @@
           { title: t('admin.tab_jobs_v2', 'İşler & Hatalar'), sub: '#jobs', badge: 'Tab', onSelect: () => switchTab('jobs') },
           { title: t('admin.tab_members_v2', 'Üyeler & Güvenlik'), sub: '#members', badge: 'Tab', onSelect: () => switchTab('members') },
           { title: t('admin.tab_audit', 'Denetim & Bakım'), sub: '#audit', badge: 'Tab', onSelect: () => switchTab('audit') },
+          { title: t('admin.maint_mode_cmd', 'Site Bakım Modu (Aç / Kapat)'), sub: '#audit', badge: '503', onSelect: () => { switchTab('audit'); $('btnMaintModeToggle')?.focus(); } },
         ],
       },
     ], '');
@@ -3412,6 +3422,94 @@
       btn.disabled = false;
       btn.classList.remove('is-busy');
     }
+  });
+
+  // Site Maintenance Mode control
+  function renderMaintenanceMode(m) {
+    const enabled = Boolean(m && m.enabled);
+    const banner = $('adminMaintBanner');
+    if (banner) banner.hidden = !enabled;
+    const box = $('maintModeBox');
+    if (box) box.classList.toggle('is-active', enabled);
+    const pill = $('maintModePill');
+    if (pill) {
+      pill.dataset.active = enabled ? 'true' : 'false';
+      pill.textContent = enabled
+        ? t('admin.maint_mode_on', 'Bakım Aktif')
+        : t('admin.maint_mode_off', 'Kapalı');
+    }
+    const msgInput = $('maintModeMsg');
+    if (msgInput && document.activeElement !== msgInput) {
+      msgInput.value = m.message || '';
+    }
+    const etaInput = $('maintModeEta');
+    if (etaInput && document.activeElement !== etaInput) {
+      etaInput.value = m.eta || '';
+    }
+    const toggleBtn = $('btnMaintModeToggle');
+    if (toggleBtn && toggleBtn.dataset.confirm !== 'yes') {
+      toggleBtn.textContent = enabled
+        ? t('admin.maint_mode_disable', 'Bakım Modunu Kapat')
+        : t('admin.maint_mode_enable', 'Bakım Modunu Aç');
+      toggleBtn.classList.toggle('btn-danger', false);
+      toggleBtn.classList.toggle('btn-primary', !enabled);
+      toggleBtn.classList.toggle('btn-subtle', enabled);
+    }
+    const saveBtn = $('btnMaintModeSave');
+    if (saveBtn) saveBtn.hidden = !enabled;
+  }
+
+  let maintModeConfirmTimer = null;
+  async function saveMaintenanceMode(nextEnabled, btn, { requireConfirm = false } = {}) {
+    if (btn && btn.disabled) return;
+    if (requireConfirm && btn && btn.dataset.confirm !== 'yes') {
+      btn.dataset.confirm = 'yes';
+      btn.textContent = t('settings.confirm', 'Onayla');
+      btn.classList.remove('btn-primary');
+      btn.classList.add('btn-danger');
+      clearTimeout(maintModeConfirmTimer);
+      maintModeConfirmTimer = setTimeout(() => {
+        btn.dataset.confirm = '';
+        btn.classList.remove('btn-danger');
+        renderMaintenanceMode((state.overview || {}).maintenance || {});
+      }, 4500);
+      return;
+    }
+    clearTimeout(maintModeConfirmTimer);
+    if (btn) {
+      btn.dataset.confirm = '';
+      btn.classList.remove('btn-danger');
+      btn.disabled = true;
+    }
+    try {
+      const res = await api('api/admin/maintenance', {
+        method: 'POST',
+        body: {
+          action: 'set_maintenance_mode',
+          enabled: Boolean(nextEnabled),
+          message: ($('maintModeMsg')?.value || '').trim(),
+          eta: ($('maintModeEta')?.value || '').trim(),
+        },
+      });
+      showNotice(res.message || t('admin.js_act_done', 'İşlem tamamlandı.'), 'ok', t('admin.maint_mode_title', 'Site Bakım Modu'));
+      await loadAll();
+    } catch (e) {
+      showNotice(e.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  $('adminMaintBanner')?.addEventListener('click', () => {
+    switchTab('audit');
+    $('btnMaintModeToggle')?.focus();
+  });
+  $('btnMaintModeToggle')?.addEventListener('click', (e) => {
+    const currentlyOn = Boolean(((state.overview || {}).maintenance || {}).enabled);
+    saveMaintenanceMode(!currentlyOn, e.currentTarget, { requireConfirm: !currentlyOn });
+  });
+  $('btnMaintModeSave')?.addEventListener('click', (e) => {
+    saveMaintenanceMode(true, e.currentTarget, { requireConfirm: false });
   });
 
   // 7 Maintenance actions (two-click confirm + in-flight busy disable + status toast)

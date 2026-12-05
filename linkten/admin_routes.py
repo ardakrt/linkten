@@ -16,6 +16,7 @@ from flask import Response, g, jsonify, redirect, request, send_file
 
 from . import avatar_media
 from . import i18n
+from . import maintenance as maintenance_mod
 from . import profile_view
 from . import spotify_media
 from . import subscriptions
@@ -918,6 +919,7 @@ def register_admin(ctx):
             'system': _read_system_metrics(ctx, remote_enabled=remote_enabled),
             'warp': _read_warp_status(ctx),
             'ops': _read_ops_state(),
+            'maintenance': maintenance_mod.read_state(ctx.DATA),
             'oci': _read_oci_stats(ctx, all_jobs),
             'databases': _read_database_metrics(ctx, sp_db, sp_cache_count),
             'storage': _scan_storage(ctx),
@@ -1470,6 +1472,26 @@ def register_admin(ctx):
             else:
                 msg = f'WARP yenilenemedi ({warp_status.get("status") or "devre dışı veya bekleme süresinde"}).'
             return jsonify(ok=True, rotated=rotated, warp=warp_status, message=msg)
+        if action == 'set_maintenance_mode':
+            enabled = bool(payload.get('enabled'))
+            custom_msg = str(payload.get('message') or '')
+            eta = str(payload.get('eta') or '')
+            retry_after = payload.get('retry_after', maintenance_mod.DEFAULT_RETRY_AFTER)
+            saved = maintenance_mod.write_state(
+                ctx.DATA,
+                enabled=enabled,
+                message=custom_msg,
+                eta=eta,
+                retry_after=retry_after,
+                updated_by=admin_user.get('email') or admin_user['id'],
+            )
+            _audit(f'enabled={int(saved["enabled"])} eta={saved["eta"] or "-"}')
+            msg = (
+                'Site bakım modu açıldı. Ziyaretçilere HTTP 503 bakım ekranı gösteriliyor.'
+                if saved['enabled']
+                else 'Site bakım modu kapatıldı. Linkten tekrar herkese açık.'
+            )
+            return jsonify(ok=True, maintenance=saved, message=msg)
         return jsonify(error='Geçersiz bakım işlemi.'), 400
 
     @flask_app.get(base + '/api/admin/export')

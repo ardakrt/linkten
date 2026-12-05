@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import avatar_media
+from . import maintenance as maintenance_mod
 
 
 def load_env(path):
@@ -143,12 +144,43 @@ def main(argv=None):
     p = sub.add_parser('sessions', help='Açık oturumları göster'); p.add_argument('email')
     p = sub.add_parser('revoke-sessions', help='Tüm oturumları kapat'); p.add_argument('email')
     sub.add_parser('stats', help='Kullanım özeti')
+    pm = sub.add_parser('maintenance', help='Bakım modunu görüntüle, aç veya kapat')
+    pm.add_argument('state', choices=('status', 'on', 'off'), help='status, on veya off')
+    pm.add_argument('--message', default='', help='Bakım sayfasında gösterilecek özel mesaj')
+    pm.add_argument('--eta', default='', help='Tahmini dönüş süresi veya saati (ör. 15 dakika)')
+    pm.add_argument('--retry-after', type=int, default=maintenance_mod.DEFAULT_RETRY_AFTER, help='HTTP Retry-After saniye değeri')
 
     args = parser.parse_args(argv)
     if args.env_file:
         load_env(args.env_file)
     from .accounts import Accounts, email_address
     directory = Path(args.data_dir or os.environ.get('DATA_DIR') or 'data').resolve()
+    if args.command == 'maintenance':
+        if args.state == 'status':
+            st = maintenance_mod.read_state(directory)
+            if args.json:
+                _emit_json(st)
+            else:
+                _emit(f"Bakım modu: {'AÇIK' if st['enabled'] else 'KAPALI'}")
+                if st.get('message'):
+                    _emit(f"Mesaj: {st['message']}")
+                if st.get('eta'):
+                    _emit(f"Tahmini dönüş: {st['eta']}")
+            return 0
+        enabled = args.state == 'on'
+        st = maintenance_mod.write_state(
+            directory,
+            enabled=enabled,
+            message=args.message if enabled else '',
+            eta=args.eta if enabled else '',
+            retry_after=args.retry_after,
+            updated_by='cli',
+        )
+        if args.json:
+            _emit_json(st)
+        else:
+            _emit('Bakım modu açıldı.' if enabled else 'Bakım modu kapatıldı.')
+        return 0
     database = directory / 'members.sqlite3'
     if not database.is_file():
         _emit(f'Hata: üyelik veritabanı bulunamadı: {database}', err=True)

@@ -8,7 +8,7 @@ from flask import has_request_context, request
 from . import i18n, seo
 
 DEFAULT_ORIGIN = seo.PUBLIC_ORIGIN.rstrip('/')
-STYLE_VERSION = '9963234'
+STYLE_VERSION = '3029615'
 THEME_VERSION = '7419219'
 I18N_VERSION = '2626874'
 SVG_VERSION = '1442673'
@@ -378,6 +378,11 @@ _STATUS_EMBLEMS = {
         '<path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36Z"/>'
         '</svg>'
     ),
+    'maintenance': (
+        '<svg viewBox="0 0 24 24" aria-hidden="true">'
+        '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/>'
+        '</svg>'
+    ),
 }
 
 
@@ -461,6 +466,109 @@ def render_not_found(
       <div class="not-found-actions">
         <a class="button" href="{root_link}"><span>{home_lbl}</span><svg class="status-arrow" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
       </div>{code_meta}
+    </section>
+  </main>
+  <footer>
+    <span class="footer-brand">Linkten</span>
+    <div class="footer-center">
+      <nav class="footer-links" aria-label="{foot_aria}">
+        <a href="{root_link}gizlilik">{priv_lbl}</a>
+        <a href="{root_link}kullanim-sartlari">{terms_lbl}</a>
+        <a href="{root_link}destek">{supp_lbl}</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>"""
+    return i18n.inject_html_bundle(raw, lang)
+
+
+def render_maintenance(
+    message='',
+    eta='',
+    base_href='/',
+    lang=None,
+):
+    """Return a branded localized HTTP 503 maintenance page matching Linkten monochrome glass aesthetics."""
+    lang = i18n.normalize_lang(lang) or i18n.get_request_lang()
+    title = i18n.t('maintenance.title', lang, default='Bakım çalışması · Linkten')
+    heading = i18n.t('maintenance.heading', lang, default='Bakım çalışması yapılıyor')
+    description = (message or '').strip() or i18n.t(
+        'maintenance.desc',
+        lang,
+        default='Linkten şu an kısa bir güncelleme ve bakım sürecinde. En kısa sürede tekrar erişime açılacak.',
+    )
+    skip_txt = html.escape(i18n.t('common.skip_to_content', lang))
+    home_aria = html.escape(i18n.t('common.linkten_home', lang))
+    theme_aria = html.escape(i18n.t('common.switch_to_light_theme', lang))
+    refresh_lbl = html.escape(i18n.t('maintenance.refresh_btn', lang, default='Sayfayı yenile'))
+    eta_lbl = html.escape(i18n.t('maintenance.eta_label', lang, default='Tahmini dönüş:'))
+    status_lbl = html.escape(i18n.t('maintenance.status_label', lang, default='Bakım modu'))
+    foot_aria = html.escape(i18n.t('profile_view.footer_links', lang))
+    priv_lbl = html.escape(i18n.t('common.privacy', lang))
+    terms_lbl = html.escape(i18n.t('common.terms_of_service', lang))
+    supp_lbl = html.escape(i18n.t('common.support', lang))
+    emblem_svg = _STATUS_EMBLEMS['maintenance']
+
+    eta_clean = (eta or '').strip()
+    eta_html = (
+        f'\n      <div class="status-eta-pill">'
+        f'<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">'
+        f'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+        f'</svg>'
+        f'<span>{eta_lbl}</span><strong>{html.escape(eta_clean)}</strong>'
+        f'</div>'
+        if eta_clean else ''
+    )
+
+    prefix = str(base_href or '/').rstrip('/')
+    if prefix and not prefix.startswith('/'):
+        prefix = '/' + prefix
+    safe_prefix = html.escape(prefix)
+    root_link = html.escape((prefix + '/') if prefix else '/')
+    raw = f"""<!doctype html>
+<html lang="{html.escape(lang)}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#08090b">
+  <title>{html.escape(title)}</title>
+  <link rel="icon" type="image/svg+xml" href="{safe_prefix}/static/linkten.svg?v={SVG_VERSION}">
+  <script src="{safe_prefix}/static/i18n.js?v={I18N_VERSION}"></script>
+  <script src="{safe_prefix}/static/theme.js?v={THEME_VERSION}"></script>
+  <link rel="stylesheet" href="{safe_prefix}/static/style.css?v={STYLE_VERSION}">
+  <link rel="stylesheet" href="{safe_prefix}/static/mobile.css?v={MOBILE_VERSION}">
+</head>
+<body class="status-page maintenance-page">
+  <div class="ambient" aria-hidden="true">
+    <div class="ambient-halo"></div>
+    <div class="ambient-arc"></div>
+  </div>
+  <a class="skip-link" href="#main">{skip_txt}</a>
+  <header>
+    <a class="brand" href="{root_link}" aria-label="{home_aria}">
+      <img src="{safe_prefix}/static/linkten.svg?v={SVG_VERSION}" width="36" height="36" alt="">Linkten
+    </a>
+    <div class="header-right">
+      <button class="quiet theme-toggle" type="button" data-theme-toggle aria-label="{theme_aria}" title="{theme_aria}">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      </button>
+    </div>
+  </header>
+  <main id="main" class="status-main">
+    <section class="glass not-found-card maintenance-card" aria-labelledby="maintenanceTitle">
+      <div class="status-emblem is-maintenance" aria-hidden="true">{emblem_svg}</div>
+      <h1 id="maintenanceTitle">{html.escape(heading)}</h1>
+      <p class="intro">{html.escape(description)}</p>{eta_html}
+      <div class="not-found-actions">
+        <a class="button" href=""><svg class="status-refresh" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8m0-5v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>{refresh_lbl}</span></a>
+      </div>
+      <div class="status-code-meta" role="status">
+        <span class="status-code-dot is-maintenance" aria-hidden="true"></span>
+        <span>HTTP 503 · {status_lbl}</span>
+      </div>
     </section>
   </main>
   <footer>

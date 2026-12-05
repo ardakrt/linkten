@@ -13,6 +13,7 @@ from flask import Blueprint, Response, g, jsonify, request, session
 
 from . import avatar_media
 from . import i18n
+from . import maintenance as maintenance_mod
 from . import member_data
 from .accounts import client_ip_bucket, parse_ban_duration
 
@@ -312,14 +313,20 @@ def _maybe_send_security_alert(
 
 def session_payload(ctx, user):
     active_lang = i18n.get_request_lang()
+    maint = maintenance_mod.read_state(ctx.DATA)
+    maint_enabled = bool(maint.get('enabled'))
     if not user:
-        return dict(
+        payload = dict(
             authenticated=False, email=None, is_vip=False,
             plan='free', subscription_status='none', two_factor_enabled=False, google_client_id=ctx.GOOGLE_CLIENT_ID,
             lang=active_lang,
             lang_preference=i18n.normalize_lang_choice(request.cookies.get(i18n.LANG_COOKIE)),
             supported_languages=i18n.supported_languages(),
+            maintenance=maint_enabled,
         )
+        if maint_enabled:
+            payload['maintenance_eta'] = maint.get('eta', '')
+        return payload
     try:
         profile = _profile_for_client(ctx, user['id'])
     except ValueError:
@@ -340,7 +347,10 @@ def session_payload(ctx, user):
         lang_preference=(profile.get('preferences') or {}).get('lang', 'auto') if profile else 'auto',
         supported_languages=i18n.supported_languages(),
         google_client_id=ctx.GOOGLE_CLIENT_ID,
+        maintenance=maint_enabled,
     )
+    if maint_enabled:
+        payload['maintenance_eta'] = maint.get('eta', '')
     if user.get('is_admin'):
         payload['is_admin'] = True
     return payload

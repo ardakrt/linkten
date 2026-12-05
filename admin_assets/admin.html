@@ -9,9 +9,9 @@
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
-  <link rel="stylesheet" href="admin/assets/admin.css?v=5796842">
+  <link rel="stylesheet" href="admin/assets/admin.css?v=5365891">
   <script src="static/common.js?v=9961583" defer></script>
-  <script src="admin/assets/admin.js?v=5531084" defer></script>
+  <script src="admin/assets/admin.js?v=1817344" defer></script>
 </head>
 <body class="authenticated admin-page">
   <a class="skip-link" href="#main" data-i18n="common.skip_to_content">İçeriğe geç</a>
@@ -167,6 +167,10 @@
           <span id="adminSyncMeta" class="topbar-sync" data-i18n="admin.loading_data">Veriler yükleniyor…</span>
         </div>
         <div class="topbar-right">
+          <button id="adminMaintBanner" class="topbar-maint-pill" type="button" hidden>
+            <span class="status-dot" data-tone="warn" aria-hidden="true"></span>
+            <span data-i18n="admin.maint_mode_banner">Bakım Modu Aktif</span>
+          </button>
           <button id="adminSearchBtn" class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="adminSearchDialog">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             <span class="search-trigger-label" data-i18n="admin.search_trigger">Ara…</span>
@@ -685,12 +689,38 @@
               </div>
             </section>
 
-            <!-- Right (38%): 7 Maintenance Actions -->
-            <section class="section-block">
-              <div class="section-head">
-                <h2 data-i18n="admin.maint_title">Bakım Araçları</h2>
-                <span class="section-meta" data-i18n="admin.maint_subtitle">Sunucu ve önbellek temizliği</span>
-              </div>
+            <!-- Right (38%): Site Maintenance Mode + 7 Maintenance Actions -->
+            <div class="audit-right-stack">
+              <section id="maintModeBox" class="section-block maint-mode-box">
+                <div class="section-head">
+                  <div>
+                    <h2 data-i18n="admin.maint_mode_title">Site Bakım Modu</h2>
+                    <span class="section-meta" data-i18n="admin.maint_mode_subtitle">Ziyaretçilere geçici HTTP 503 ekranı göster</span>
+                  </div>
+                  <span id="maintModePill" class="maint-mode-pill" data-active="false" data-i18n="admin.maint_mode_off">Kapalı</span>
+                </div>
+                <div class="maint-mode-fields">
+                  <label class="maint-mode-field">
+                    <span data-i18n="admin.maint_mode_msg_label">Özel mesaj (isteğe bağlı)</span>
+                    <input id="maintModeMsg" class="input" type="text" maxlength="280" autocomplete="off" placeholder="Kısa bir güncelleme yapıyoruz, birkaç dakika içinde dönüyoruz." data-i18n-placeholder="admin.maint_mode_msg_ph">
+                  </label>
+                  <label class="maint-mode-field">
+                    <span data-i18n="admin.maint_mode_eta_label">Tahmini dönüş (isteğe bağlı)</span>
+                    <input id="maintModeEta" class="input" type="text" maxlength="60" autocomplete="off" placeholder="ör. 15 dakika veya 05:00 TSİ" data-i18n-placeholder="admin.maint_mode_eta_ph">
+                  </label>
+                </div>
+                <div class="maint-mode-actions">
+                  <button id="btnMaintModeToggle" class="btn btn-primary btn-sm" type="button" data-i18n="admin.maint_mode_enable">Bakım Modunu Aç</button>
+                  <button id="btnMaintModeSave" class="btn btn-subtle btn-sm" type="button" hidden data-i18n="admin.maint_mode_save">Mesajı Güncelle</button>
+                </div>
+                <p class="security-note" data-i18n="admin.maint_mode_note">Yöneticiler panele ve uygulamaya kesintisiz erişmeye devam eder; ziyaretçiler ve üyeler bakım ekranı (HTTP 503) görür.</p>
+              </section>
+
+              <section class="section-block">
+                <div class="section-head">
+                  <h2 data-i18n="admin.maint_title">Bakım Araçları</h2>
+                  <span class="section-meta" data-i18n="admin.maint_subtitle">Sunucu ve önbellek temizliği</span>
+                </div>
               <div class="maint-list">
                 <div class="maint-item">
                   <div class="maint-copy">
@@ -743,7 +773,8 @@
                 </div>
               </div>
               <p class="security-note" data-i18n-html="admin.security_note_html">Not: Admin yetkisi verme ve alma işlemleri güvenlik gereği yalnızca <strong>admin.example.com</strong> üzerinden yapılır.</p>
-            </section>
+              </section>
+            </div>
           </div>
         </section>
       </main>

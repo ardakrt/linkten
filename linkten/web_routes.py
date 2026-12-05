@@ -14,6 +14,7 @@ from flask import Response, g, jsonify, redirect, request, send_file, session
 from . import avatar_media
 from . import i18n
 from . import landing_pages
+from . import maintenance as maintenance_mod
 from . import profile_view
 from . import seo
 from .auth_routes import session_payload
@@ -100,6 +101,69 @@ def register_web(ctx):
             mimetype='text/html',
         )
 
+    _MAINT_EXACT_EXEMPT = frozenset({
+        '/favicon.ico', f'{base}/favicon.ico',
+        '/robots.txt', f'{base}/robots.txt',
+        '/sw.js', f'{base}/sw.js',
+        '/offline', f'{base}/offline',
+        '/gizlilik', '/gizlilik/', f'{base}/gizlilik', f'{base}/gizlilik/',
+        '/kullanim', '/kullanim/', f'{base}/kullanim', f'{base}/kullanim/',
+        '/kullanim-sartlari', '/kullanim-sartlari/', f'{base}/kullanim-sartlari', f'{base}/kullanim-sartlari/',
+        '/destek', '/destek/', f'{base}/destek', f'{base}/destek/',
+        '/api/session', f'{base}/api/session',
+        '/api/login', f'{base}/api/login',
+        '/api/logout', f'{base}/api/logout',
+        '/api/auth/google', f'{base}/api/auth/google',
+        '/api/auth/2fa/verify', f'{base}/api/auth/2fa/verify',
+        '/api/auth/2fa/resend', f'{base}/api/auth/2fa/resend',
+        '/api/language', f'{base}/api/language',
+        '/api/support', f'{base}/api/support',
+    })
+
+    def _is_maintenance_exempt(req_path):
+        if req_path in _MAINT_EXACT_EXEMPT:
+            return True
+        if req_path.startswith((f'{base}/static/', '/static/', f'{base}/internal/', '/internal/')):
+            return True
+        # Allow ?auth=1 on home so a signed-out admin can re-authenticate without SSH.
+        if request.method == 'GET' and request.args.get('auth') == '1' and req_path in ('/', base, f'{base}/'):
+            return True
+        return False
+
+    def _maintenance_response(req_path, state):
+        req_lang = i18n.get_request_lang()
+        retry_after = str(state.get('retry_after') or maintenance_mod.DEFAULT_RETRY_AFTER)
+        custom_msg = (state.get('message') or '').strip()
+        eta = (state.get('eta') or '').strip()
+        is_api = (
+            req_path.startswith((f'{base}/api/', '/api/'))
+            or req_path.endswith('/file')
+            or request.method not in ('GET', 'HEAD')
+        )
+        if is_api:
+            err_msg = custom_msg or i18n.t(
+                'maintenance.api_error',
+                req_lang,
+                default='Linkten şu an kısa bir bakımda. Biraz sonra tekrar dene.',
+            )
+            resp = jsonify(error=err_msg, maintenance=True, eta=eta)
+            resp.status_code = 503
+            resp.headers['Retry-After'] = retry_after
+            return resp
+        base_href = (base.rstrip('/') + '/') if base else '/'
+        html_doc = profile_view.render_maintenance(
+            message=custom_msg,
+            eta=eta,
+            base_href=base_href,
+            lang=req_lang,
+        )
+        return Response(
+            html_doc,
+            status=503,
+            mimetype='text/html',
+            headers={'Retry-After': retry_after, 'Vary': 'Cookie, Accept-Language'},
+        )
+
     def _authenticate_browser_admin():
         if is_non_browser_session_request():
             return None
@@ -131,6 +195,16 @@ def register_web(ctx):
             admin_user = _authenticate_browser_admin()
             if not admin_user:
                 return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
+            g.video_user = admin_user
+        maint_state = maintenance_mod.read_state(ctx.DATA)
+        if maint_state['enabled'] and not _is_maintenance_exempt(req_path):
+            admin_user = getattr(g, 'video_user', None)
+            if not (isinstance(admin_user, dict) and admin_user.get('is_admin')):
+                admin_user = _authenticate_browser_admin()
+                if admin_user:
+                    g.video_user = admin_user
+            if not (isinstance(admin_user, dict) and admin_user.get('is_admin')):
+                return _maintenance_response(req_path, maint_state)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             origin = request.headers.get('Origin')
             ext_origin = is_allowed_extension_origin(origin)
