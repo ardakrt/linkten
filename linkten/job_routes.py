@@ -26,11 +26,15 @@ from .download_settings import settings as download_settings
 from .media import (
     AUDIO_FORMATS, AUDIO_QUALITIES, AUDIO_RATES,
     branded_stem, build_content_disposition, download_details, extension,
-    extract_chapters, extract_subtitles,
+    extract_audio_tracks, extract_chapters, extract_subtitles,
 )
 from . import profile_view
 from .shortcut_details import alternatives, resolve_quality
-from .spotify_media import MUSIC_COVER_HOSTS, canonical_spotify_url, parse_spotify_url, search_music_tracks
+from .spotify_media import (
+    MUSIC_COVER_HOSTS, USER_AGENT as _COVER_USER_AGENT,
+    _safe_urlopen as _safe_cover_urlopen,
+    canonical_spotify_url, parse_spotify_url, search_music_tracks,
+)
 
 
 def send_media_file(ctx, accel_path, target_path, mimetype, inline, download_name, *,
@@ -83,6 +87,9 @@ _OPTION_DEFAULTS = (
     ('audio_format', 'mp3'),
     ('loudnorm', False),
     ('embed_cover', False),
+    ('mute_audio', False),
+    ('clip_format', 'mp4'),
+    ('audio_lang', None),
 )
 
 
@@ -535,6 +542,8 @@ def register_jobs(ctx):
                     shortcut_auto_mode=shortcut_auto, client_version=client_version, options=options,
                     photo_choice=photo_choice, exact_menu=exact_menu,
                 )
+                if 'embed_cover' in body:
+                    ctx.jobs[job_id]['_embed_cover_set'] = True
                 if pre_track:
                     if platform == 'Spotify':
                         jdir = ctx.DATA / job_id
@@ -585,7 +594,7 @@ def register_jobs(ctx):
             if job.get('spotify_kind') in ('playlist', 'album'):
                 return jsonify(error='Çalma listesinden veya albümden indirmek istediğin içerikleri seç.'), 400
             if job.get('platform') == 'Spotify' and mode != 'audio':
-                return jsonify(error='Spotify şarkıları yalnızca MP3 ses olarak indirilebilir.'), 400
+                return jsonify(error='Spotify şarkıları yalnızca ses olarak indirilebilir.'), 400
             if req_video is not None and req_video != job.get('selected_video', 1):
                 entries = job.get('video_entries') or []
                 if not entries or req_video > len(entries):
@@ -614,6 +623,7 @@ def register_jobs(ctx):
                     audio_available=summary['audio_available'],
                     chapters=summary.get('chapters') if 'chapters' in summary else extract_chapters(selected_info),
                     subtitles=summary.get('subtitles') if 'subtitles' in summary else extract_subtitles(selected_info),
+                    audio_tracks=summary.get('audio_tracks') if 'audio_tracks' in summary else extract_audio_tracks(selected_info),
                     audio_only=bool(summary.get('audio_only', False)),
                 )
                 if 'quality_labels' in summary:
@@ -663,6 +673,8 @@ def register_jobs(ctx):
                 'progress': 0,
                 'phase': 'queued',
             })
+            if 'embed_cover' in payload:
+                job['_embed_cover_set'] = True
             if job.get('photo_post'):
                 job['_photo_retry_target'] = mode
             else:
@@ -757,6 +769,97 @@ def register_jobs(ctx):
             disposition=disposition,
         )
 
+    _MAX_COVER_DOWNLOAD_BYTES = 10 * 1024 * 1024
+    _YT_THUMB_RE = re.compile(r'^/vi(?:_webp)?/([A-Za-z0-9_-]{11})/')
+
+    def _highres_cover_candidates(url):
+        if not isinstance(url, str) or not url.startswith('https://'):
+            return []
+        candidates = []
+        parts = urlsplit(url)
+        host = (parts.hostname or '').lower()
+        if host in ('i.ytimg.com', 'i9.ytimg.com', 'img.youtube.com'):
+            m = _YT_THUMB_RE.match(parts.path or '')
+            if m:
+                vid = m.group(1)
+                candidates.append(f'https://i.ytimg.com/vi/{vid}/maxresdefault.jpg')
+                candidates.append(f'https://i.ytimg.com/vi/{vid}/sddefault.jpg')
+        elif 'ab67616d00001e02' in url:
+            candidates.append(url.replace('ab67616d00001e02', 'ab67616d0000b273'))
+        elif host in ('lh3.googleusercontent.com', 'yt3.googleusercontent.com') and re.search(r'=w\d+-h\d+', url):
+            candidates.append(re.sub(r'=w\d+-h\d+[^/?#]*', '=w1200-h1200-l90-rj', url, count=1))
+        if url not in candidates:
+            candidates.append(url)
+        return candidates
+
+    def _sniff_image_bytes(raw):
+        if not raw:
+            return None, None
+        if raw.startswith(b'\xff\xd8\xff'):
+            return 'image/jpeg', 'jpg'
+        if raw.startswith(b'\x89PNG\r\n\x1a\n'):
+            return 'image/png', 'png'
+        if len(raw) >= 12 and raw[:4] == b'RIFF' and raw[8:12] == b'WEBP':
+            return 'image/webp', 'webp'
+        return None, None
+
+    @bp.get(base + '/api/jobs/<job_id>/cover')
+    def download_job_cover(job_id):
+        owner_key = f"member:{g.video_user['id']}" if g.video_user else f"guest-network:{ctx.guest_network()}"
+        if ctx.accounts.limited('cover-download', owner_key, 40, 600):
+            return jsonify(error='Çok fazla kapak indirme isteği yapıldı. Biraz sonra tekrar dene.'), 429
+        raw_vidx = request.args.get('video_index')
+        with ctx.lock:
+            job = owned_job(job_id)
+            if not job or ctx.job_expired(job):
+                return jsonify(error='Kapak görseli bulunamadı.'), 404
+            thumb_url = job.get('thumbnail')
+            job_title = job.get('title') or 'kapak'
+            custom_name = job.get('download_name') or ''
+            if raw_vidx is not None and raw_vidx.isdigit():
+                entries = job.get('video_entries') or []
+                idx = int(raw_vidx)
+                if 1 <= idx <= len(entries):
+                    thumb_url = entries[idx - 1].get('thumbnail') or thumb_url
+                    job_title = entries[idx - 1].get('title') or job_title
+        candidates = _highres_cover_candidates(thumb_url)
+        if not candidates:
+            return jsonify(error='Bu içerik için indirilebilir kapak görseli bulunamadı.'), 404
+        raw_bytes = None
+        mime, ext = None, None
+        for cand in candidates:
+            req = urllib.request.Request(cand, headers={'User-Agent': _COVER_USER_AGENT})
+            try:
+                with _safe_cover_urlopen(req, timeout=8) as resp:
+                    chunk = resp.read(_MAX_COVER_DOWNLOAD_BYTES + 1)
+            except Exception:
+                continue
+            if not chunk or len(chunk) > _MAX_COVER_DOWNLOAD_BYTES:
+                continue
+            det_mime, det_ext = _sniff_image_bytes(chunk)
+            if det_mime and det_ext:
+                raw_bytes, mime, ext = chunk, det_mime, det_ext
+                break
+        if not raw_bytes or not mime or not ext:
+            return jsonify(error='Kapak görseli alınamadı. Daha sonra tekrar dene.'), 502
+        stem = branded_stem(
+            job_title,
+            custom_name=custom_name,
+            include_brand=False,
+            default_stem='kapak',
+            max_len=90,
+        ) + '-cover'
+        _filename, disposition = build_content_disposition(stem, ext, inline=False, default_stem='kapak-cover')
+        return Response(
+            raw_bytes,
+            mimetype=mime,
+            headers={
+                'Content-Disposition': disposition,
+                'Cache-Control': 'private, no-store',
+                'X-Content-Type-Options': 'nosniff',
+            },
+        )
+
     @bp.post(base + '/api/inspect')
     def inspect():
         body = _json_dict(allow_empty=True)
@@ -782,7 +885,8 @@ def register_jobs(ctx):
         options = {
             key: stored[key] for key in (
                 'clip_start', 'clip_end', 'subtitle_mode', 'subtitle_lang', 'sponsorblock',
-                'audio_format', 'loudnorm', 'embed_cover', 'video_index',
+                'audio_format', 'loudnorm', 'embed_cover', 'mute_audio', 'clip_format',
+                'audio_lang', 'video_index',
             ) if isinstance(stored, dict) and key in stored
         }
         if quality == 'lossless':
@@ -806,6 +910,7 @@ def register_jobs(ctx):
                 item = public_job(job, True)
                 item.setdefault('chapters', [])
                 item.setdefault('subtitles', [])
+                item.setdefault('audio_tracks', [])
                 item['position'] = pending_pos.get(job['id'])
                 items.append(item)
             seq = getattr(ctx, 'job_seq', 0)
@@ -1250,10 +1355,16 @@ def register_jobs(ctx):
         batch_mode = body.get('mode')
         batch_quality = body.get('quality')
         raw_audio_fmt = body.get('audio_format')
+        raw_embed_cover = body.get('embed_cover')
+        raw_loudnorm = body.get('loudnorm')
         if batch_mode is not None and batch_mode not in ('video', 'audio'):
             return jsonify(error='Geçerli bir dosya türü seç.'), 400
         if raw_audio_fmt is not None and raw_audio_fmt not in AUDIO_FORMATS:
             return jsonify(error='Geçerli bir ses formatı seç.'), 400
+        if raw_embed_cover is not None and type(raw_embed_cover) is not bool:
+            return jsonify(error='Kapak görseli seçeneği geçersiz.'), 400
+        if raw_loudnorm is not None and type(raw_loudnorm) is not bool:
+            return jsonify(error='Ses seviyesi eşitleme seçeneği geçersiz.'), 400
         if batch_quality is not None:
             if batch_mode == 'audio':
                 if type(batch_quality) is bool or batch_quality not in AUDIO_QUALITIES:
@@ -1284,7 +1395,7 @@ def register_jobs(ctx):
                     if not parsed or parsed[0] != 'track':
                         raise ValueError('Toplu kuyruğa yalnızca Spotify şarkı bağlantıları eklenebilir.')
                     if batch_mode == 'video':
-                        raise ValueError('Spotify şarkıları yalnızca MP3 ses olarak indirilebilir.')
+                        raise ValueError('Spotify şarkıları yalnızca ses olarak indirilebilir.')
                 selected_video = _selected_x_video(url, v_idx) if platform == 'X' else 1
                 dedupe_key = (url, selected_video)
                 if dedupe_key in seen:
@@ -1350,6 +1461,8 @@ def register_jobs(ctx):
         if len(values) > 10 and (is_lossless or not (all_spotify or from_collection)):
             if not is_lossless and audio_search_batch and len(values) <= 40:
                 pass
+            elif is_lossless:
+                return jsonify(error='Kayıpsız FLAC toplu indirmede tek seferde en fazla 10 parça seçebilirsin.'), 400
             else:
                 return jsonify(error='Bir defada 1–10 video bağlantısı ekle.'), 400
         evicted = []
@@ -1382,17 +1495,30 @@ def register_jobs(ctx):
                     return jsonify(error=str(error)), 429
                 result = []
                 for url, platform, selected_video in entries:
+                    eff_mode = 'audio' if (batch_mode == 'audio' or platform == 'Spotify') else 'video'
                     batch_options = None
-                    if raw_audio_fmt and batch_mode == 'audio' and platform != 'Spotify':
-                        batch_options = download_settings({'audio_format': raw_audio_fmt}, mode='audio', platform=platform)
+                    if eff_mode == 'audio' and (raw_audio_fmt is not None or raw_embed_cover is not None or raw_loudnorm is not None):
+                        opt_payload = {}
+                        if raw_audio_fmt is not None:
+                            opt_payload['audio_format'] = raw_audio_fmt
+                        if raw_embed_cover is not None:
+                            opt_payload['embed_cover'] = raw_embed_cover
+                        if raw_loudnorm is not None:
+                            opt_payload['loudnorm'] = raw_loudnorm
+                        batch_options = download_settings(opt_payload, mode='audio', platform=platform)
+                    eff_quality = batch_quality if batch_mode in ('audio', 'video') else None
+                    if eff_mode == 'audio' and raw_audio_fmt == 'flac':
+                        eff_quality = 'lossless'
                     jid = _create_inspection_job(
                         ctx, url, platform,
                         key=ctx.video_key(url, platform, selected_video if platform == 'X' else None),
-                        requested_quality=batch_quality if batch_mode in ('audio', 'video') else None,
-                        mode='audio' if (batch_mode == 'audio' or platform == 'Spotify') else 'video',
+                        requested_quality=eff_quality,
+                        mode=eff_mode,
                         selected_video=selected_video,
                         options=batch_options,
                     )
+                    if raw_embed_cover is not None:
+                        ctx.jobs[jid]['_embed_cover_set'] = True
                     if playlist_audio and platform != 'Spotify':
                         ctx.jobs[jid]['_collection_audio'] = True
                     pre_track = col_tracks_by_url.get(url) or item_tracks_by_url.get(url)
@@ -2278,6 +2404,7 @@ def register_jobs(ctx):
             f'<img id="pageAmbientImg" class="ambient-scene is-ready" src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
             if thumb_esc else ''
         )
+        is_animated_img = (not is_audio) and share['ext'].lower() in ('gif', 'webp')
         if is_audio:
             cover_inner = (
                 f'<img src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
@@ -2291,6 +2418,12 @@ def register_jobs(ctx):
                 f'<span class="share-audio-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>'
                 f'</div>'
                 f'<audio class="share-audio-player" controls preload="metadata" src="{inline_url}"></audio>'
+                f'</div>'
+            )
+        elif is_animated_img:
+            media_stage = (
+                f'<div class="share-video-stage">'
+                f'<img class="share-animated-img" src="{inline_url}" alt="{title_esc}">'
                 f'</div>'
             )
         else:
@@ -2336,7 +2469,7 @@ def register_jobs(ctx):
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
   <link rel="stylesheet" href="static/style.css?v=3029615">
-  <link rel="stylesheet" href="static/share.css?v=8720210">
+  <link rel="stylesheet" href="static/share.css?v=8183737">
   <script src="static/share.js?v=8744533" defer></script>
 </head>
 <body class="{body_classes}">
@@ -2424,6 +2557,7 @@ def register_jobs(ctx):
             'download_name': '',
             'mode': share['mode'],
             'audio_format': share['ext'] if share['mode'] == 'audio' else 'mp3',
+            'clip_format': share['ext'] if share['mode'] != 'audio' else 'mp4',
         }
         mime, filename, disposition = download_details(fake_job, inline=inline)
         has_oci = bool(job and ctx.oci_downloads is not None and job.get('_oci_ready'))

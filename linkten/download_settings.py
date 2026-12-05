@@ -3,6 +3,8 @@ import math
 import re
 
 AUDIO_FORMATS = ('mp3', 'm4a', 'opus', 'flac')
+CLIP_FORMATS = ('mp4', 'gif', 'webp')
+MAX_ANIMATED_CLIP_SECONDS = 20.0
 SUBTITLE_MODES = ('none', 'srt', 'vtt', 'embed')
 SUBTITLE_LANG_RE = re.compile(r'^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})?$')
 
@@ -62,6 +64,34 @@ def settings(payload, duration=None, *, mode=None, platform=None):
     loudnorm = _parse_bool_flag(payload, 'loudnorm', 'Ses seviyesi eşitleme')
     embed_cover = _parse_bool_flag(payload, 'embed_cover', 'Kapak görseli')
 
+    mute_audio = _parse_bool_flag(payload, 'mute_audio', 'Sessiz video')
+    if mute_audio and raw_mode == 'audio':
+        raise ValueError('Ses modunda sessiz video seçeneği kullanılamaz.')
+
+    raw_clip_fmt = payload.get('clip_format')
+    if raw_clip_fmt is None or raw_clip_fmt == '':
+        clip_format = 'mp4'
+    elif isinstance(raw_clip_fmt, str) and raw_clip_fmt in CLIP_FORMATS:
+        clip_format = raw_clip_fmt
+    else:
+        raise ValueError('Desteklenmeyen video çıktı biçimi. MP4, GIF veya WebP seç.')
+    if clip_format in ('gif', 'webp'):
+        if raw_mode == 'audio':
+            raise ValueError('GIF ve WebP biçimleri yalnızca video modunda kullanılabilir.')
+        if subtitle_mode == 'embed':
+            raise ValueError('GIF ve WebP dosyalarına gömülü altyazı eklenemez.')
+        mute_audio = True
+
+    raw_audio_lang = payload.get('audio_lang')
+    if raw_audio_lang is None or raw_audio_lang == '':
+        audio_lang = None
+    elif isinstance(raw_audio_lang, str) and len(raw_audio_lang.strip()) <= 16 and SUBTITLE_LANG_RE.fullmatch(raw_audio_lang.strip()):
+        audio_lang = raw_audio_lang.strip()
+    else:
+        raise ValueError('Geçerli bir ses dili seç.')
+    if mute_audio:
+        audio_lang = None
+
     result = dict(
         download_name=name,
         subtitle_mode=subtitle_mode,
@@ -70,6 +100,9 @@ def settings(payload, duration=None, *, mode=None, platform=None):
         audio_format=audio_format,
         loudnorm=loudnorm,
         embed_cover=embed_cover,
+        mute_audio=mute_audio,
+        clip_format=clip_format,
+        audio_lang=audio_lang,
     )
     if payload.get('watermark') is True:
         result['watermark'] = True
@@ -91,5 +124,12 @@ def settings(payload, duration=None, *, mode=None, platform=None):
             raise ValueError('Kırpma bitiş süresi video süresini aşamaz.')
         result['clip_start'] = round(start, 3)
         result['clip_end'] = round(end, 3)
+
+    if clip_format in ('gif', 'webp'):
+        if 'clip_start' in result and 'clip_end' in result:
+            if result['clip_end'] - result['clip_start'] > MAX_ANIMATED_CLIP_SECONDS + 1e-6:
+                raise ValueError('GIF ve WebP çıkartmaları en fazla 20 saniyelik bir aralık için hazırlanabilir.')
+        elif duration is not None and type(duration) in (int, float) and float(duration) > MAX_ANIMATED_CLIP_SECONDS:
+            raise ValueError('GIF ve WebP için kırpma bölümünden en fazla 20 saniyelik bir aralık seç.')
 
     return result

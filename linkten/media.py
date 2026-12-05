@@ -13,6 +13,18 @@ AUDIO_RATES=(128,192,320)
 AUDIO_FORMATS=('mp3','m4a','opus','flac')
 AUDIO_QUALITIES=(128,192,320,'lossless')
 AUDIO_MIMETYPES={'mp3':'audio/mpeg','m4a':'audio/mp4','opus':'audio/ogg','flac':'audio/flac'}
+CLIP_FORMATS=('mp4','gif','webp')
+VIDEO_MIMETYPES={'mp4':'video/mp4','gif':'image/gif','webp':'image/webp'}
+_AUDIO_LANG_RE=re.compile(r'^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})?$')
+_AUDIO_LANG_NAMES={
+    'tr':'Türkçe','en':'English','de':'Deutsch','es':'Español','fr':'Français',
+    'pt':'Português','ar':'العربية','ru':'Русский','ja':'日本語','ko':'한국어',
+    'hi':'हिन्दी','it':'Italiano','nl':'Nederlands','pl':'Polski','id':'Bahasa Indonesia',
+    'vi':'Tiếng Việt','zh':'中文','uk':'Українська','az':'Azərbaycanca','sv':'Svenska',
+    'th':'ไทย','el':'Ελληνικά','he':'עברית','ro':'Română','cs':'Čeština',
+    'hu':'Magyar','fa':'فارسی','bn':'বাংলা','ur':'اردو','ms':'Bahasa Melayu',
+    'fi':'Suomi','no':'Norsk','da':'Dansk','bg':'Български','sr':'Српски',
+}
 MIN_FREE_BYTES = 9 * 1024 ** 3  # Matches quota_policy.MIN_FREE_BYTES
 _PHOTOS_ZIP_LOCK_GUARD = threading.Lock()
 _PHOTOS_ZIP_LOCKS = {}
@@ -35,7 +47,8 @@ def extension(job):
     if job.get('mode') == 'audio':
         fmt = job.get('audio_format') or 'mp3'
         return fmt if fmt in AUDIO_FORMATS else 'mp3'
-    return 'mp4'
+    clip_fmt = job.get('clip_format') or 'mp4'
+    return clip_fmt if clip_fmt in CLIP_FORMATS else 'mp4'
 
 
 BRAND_FILENAME_TAG = '[linkten.app]'
@@ -65,7 +78,7 @@ def build_content_disposition(stem, ext, *, inline=False, default_stem='video'):
 def download_details(job, inline=False):
     ext = extension(job)
     is_audio = job.get('mode') == 'audio'
-    mimetype = AUDIO_MIMETYPES.get(ext, 'audio/mpeg') if is_audio else 'video/mp4'
+    mimetype = AUDIO_MIMETYPES.get(ext, 'audio/mpeg') if is_audio else VIDEO_MIMETYPES.get(ext, 'video/mp4')
     stem = branded_stem(
         job.get('title'),
         custom_name=job.get('download_name') or '',
@@ -122,6 +135,57 @@ def extract_subtitles(info):
         if len(seen) >= 40:
             break
     return list(seen.values())
+
+
+def extract_audio_tracks(info):
+    """Return selectable dubbed/original audio tracks when >= 2 distinct audio languages exist."""
+    if not isinstance(info, dict):
+        return []
+    formats = info.get('formats') or []
+    if not isinstance(formats, list):
+        return []
+    by_lang = {}
+    for fmt in formats:
+        if not isinstance(fmt, dict):
+            continue
+        if fmt.get('acodec') in (None, 'none'):
+            continue
+        raw_lang = str(fmt.get('language') or '').strip()
+        if not raw_lang or len(raw_lang) > 16 or not _AUDIO_LANG_RE.fullmatch(raw_lang):
+            continue
+        note = str(fmt.get('format_note') or '').strip()
+        low_note = note.lower()
+        pref = fmt.get('language_preference')
+        is_orig = ('original' in low_note) or (isinstance(pref, (int, float)) and pref >= 10)
+        is_def = ('default' in low_note) or is_orig
+        entry = by_lang.get(raw_lang)
+        if entry is None:
+            base_code = raw_lang.split('-', 1)[0].lower()
+            region = raw_lang.split('-', 1)[1].upper() if '-' in raw_lang else ''
+            pretty = _AUDIO_LANG_NAMES.get(base_code)
+            if pretty:
+                label = f'{pretty} ({region})' if region and len(region) <= 3 else pretty
+            else:
+                label = raw_lang.upper()
+            by_lang[raw_lang] = {
+                'lang': raw_lang,
+                'label': label,
+                'is_original': bool(is_orig),
+                'is_default': bool(is_def),
+            }
+        else:
+            if is_orig:
+                entry['is_original'] = True
+                entry['is_default'] = True
+            elif is_def:
+                entry['is_default'] = True
+    if len(by_lang) < 2:
+        return []
+    tracks = sorted(
+        by_lang.values(),
+        key=lambda t: (not t['is_original'], not t['is_default'], t['label'].casefold(), t['lang'].casefold()),
+    )
+    return tracks[:30]
 
 
 def _short_edge(fmt):
@@ -290,7 +354,7 @@ def output_options(
     directory, quality, mode, rate, platform=None, *, raw_height=False,
     clip_start=None, clip_end=None, subtitle_lang=None, subtitle_mode='none',
     sponsorblock=False, audio_format='mp3', loudnorm=False, embed_cover=False,
-    extract_audio=True,
+    extract_audio=True, mute_audio=False, audio_lang=None, clip_format='mp4',
 ):
     template = 'download:AKIS_PROGRESS {"format":%(info.format_id)j,"progress":{"downloaded_bytes":%(progress.downloaded_bytes|0)s,"total_bytes":%(progress.total_bytes|0)s,"total_bytes_estimate":%(progress.total_bytes_estimate|0)s,"speed":%(progress.speed|0)s}}'
     fragments, chunk = transfer_profile(platform)
@@ -305,9 +369,14 @@ def output_options(
         common.extend(['--download-sections', f'*{start_s}-{end_s}'])
     if sponsorblock and platform == 'YouTube':
         common.extend(['--sponsorblock-remove', 'sponsor,selfpromo'])
+    safe_audio_lang = audio_lang if (isinstance(audio_lang, str) and _AUDIO_LANG_RE.fullmatch(audio_lang)) else None
     if mode == 'audio':
+        audio_sel = (
+            f'ba[language={safe_audio_lang}][ext=m4a]/ba[language={safe_audio_lang}]/ba[ext=m4a]/ba/b'
+            if safe_audio_lang else 'ba[ext=m4a]/ba/b'
+        )
         if not extract_audio:
-            return common + ['-f', 'ba[ext=m4a]/ba/b', '-o', str(directory / 'raw.%(ext)s')]
+            return common + ['-f', audio_sel, '-o', str(directory / 'raw.%(ext)s')]
         fmt_name = audio_format if audio_format in AUDIO_FORMATS else 'mp3'
         q_arg = '0' if (quality == 'lossless' or fmt_name == 'flac') else (str(quality) + 'K')
         extra = []
@@ -318,24 +387,45 @@ def output_options(
             ffmpeg_flags.extend(['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'])
         ffmpeg_flags.extend(['-metadata', 'comment=linkten.app'])
         extra.extend(['--postprocessor-args', 'ExtractAudio+ffmpeg:' + ' '.join(ffmpeg_flags)])
-        if embed_cover and fmt_name != 'opus':
-            extra.append('--embed-thumbnail')
-            extra.extend(['--postprocessor-args', "ThumbnailsConvertor+ffmpeg:-vf crop='min(iw,ih)':'min(iw,ih)'"])
-            extra.extend(['--postprocessor-args', 'EmbedThumbnail+ffmpeg:-metadata comment=linkten.app'])
+        if embed_cover:
+            extra.append('--add-metadata')
+            if fmt_name != 'opus':
+                extra.append('--embed-thumbnail')
+                extra.extend(['--postprocessor-args', "ThumbnailsConvertor+ffmpeg:-max_pixels 36000000 -vf crop='min(iw,ih)':'min(iw,ih)'"])
+                extra.extend(['--postprocessor-args', 'EmbedThumbnail+ffmpeg:-metadata comment=linkten.app'])
         if subtitle_mode in ('srt', 'vtt') and subtitle_lang:
             extra.extend([
                 '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang,
                 '--sub-format', f'{subtitle_mode}/best', '--convert-subs', subtitle_mode,
             ])
-        return common + ['-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', fmt_name, '--audio-quality', q_arg,
+        return common + ['-f', audio_sel, '-x', '--audio-format', fmt_name, '--audio-quality', q_arg,
                          *extra, '-o', str(directory / 'video.%(ext)s')]
+    strip_audio = bool(mute_audio or clip_format in ('gif', 'webp'))
     if platform == 'TikTok':
         fmt = tiktok_video_format(quality, raw_height=raw_height)
+    elif strip_audio:
+        if quality == 'best':
+            fmt = 'bv*[ext=mp4]/bv*/b[ext=mp4]/b'
+        else:
+            bounds = _bound_filters(quality, raw_height=raw_height)
+            parts = [f'bv*{c}[ext=mp4]' for c in bounds]
+            parts += [f'bv*{c}' for c in bounds]
+            parts += [f'b{c}[ext=mp4]' for c in bounds]
+            parts += [f'b{c}' for c in bounds]
+            parts.append('b')
+            fmt = '/'.join(parts)
     elif quality == 'best':
-        fmt = 'bv*+ba/b'
+        fmt = (
+            f'bv*+ba[language={safe_audio_lang}][ext=m4a]/bv*+ba[language={safe_audio_lang}]/bv*+ba/b'
+            if safe_audio_lang else 'bv*+ba/b'
+        )
     else:
         bounds = _bound_filters(quality, raw_height=raw_height)
-        parts = [f'bv*{c}[ext=mp4]+ba[ext=m4a]' for c in bounds]
+        parts = []
+        if safe_audio_lang:
+            parts += [f'bv*{c}[ext=mp4]+ba[language={safe_audio_lang}][ext=m4a]' for c in bounds]
+            parts += [f'bv*{c}+ba[language={safe_audio_lang}]' for c in bounds]
+        parts += [f'bv*{c}[ext=mp4]+ba[ext=m4a]' for c in bounds]
         parts += [f'b{c}[ext=mp4]' for c in bounds]
         parts += [f'bv*{c}+ba' for c in bounds]
         parts += [f'b{c}' for c in bounds]
@@ -347,7 +437,7 @@ def output_options(
             '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang,
             '--sub-format', f'{subtitle_mode}/best', '--convert-subs', subtitle_mode,
         ])
-    elif subtitle_mode == 'embed' and subtitle_lang:
+    elif subtitle_mode == 'embed' and subtitle_lang and clip_format == 'mp4':
         sub_args.extend([
             '--write-subs', '--write-auto-subs', '--sub-langs', subtitle_lang, '--embed-subs',
         ])

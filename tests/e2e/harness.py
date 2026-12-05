@@ -1478,6 +1478,10 @@ class BrowserSession:
                 ctx_kwargs['color_scheme'] = self.color_scheme
             self.context = self.browser.new_context(**ctx_kwargs)
             self.page = self.context.new_page()
+            self.page.route(
+                'https://i.scdn.co/**',
+                lambda route: route.fulfill(status=200, content_type='image/jpeg', body=_minimal_jpeg_bytes()),
+            )
             if self.reduced_transparency:
                 cdp = self.context.new_cdp_session(self.page)
                 cdp.send('Emulation.setEmulatedMedia', {

@@ -21,6 +21,7 @@ from .media import (
     AUDIO_QUALITIES,
     AUDIO_RATES,
     download_details,
+    extract_audio_tracks,
     extract_chapters,
     extract_subtitles,
     extension,
@@ -211,21 +212,22 @@ def register_media_pipeline(ctx):
         for stale in (*directory.glob('video.*'), *directory.glob('raw.*')):
             stale.unlink(missing_ok=True)
 
-    def _run_youtube_audio_command(args, options, directory, job_id, *, single_pass_mp3, out_file):
+    def _run_youtube_audio_command(args, options, directory, job_id, *, single_pass_mp3, out_file, allow_fast=True):
         # Prefer the JS-less visionos client first to avoid tv_samsung's JS solve and 4s pre-roll ad sleep.
-        fast_cmd = args[:-2] + ['--extractor-args', 'youtube:player_client=visionos'] + options + args[-2:]
         std_cmd = args[:-2] + options + args[-2:]
-        try:
-            ctx.run_process(fast_cmd, directory, 900, job_id)
-            if single_pass_mp3:
-                if _find_raw_audio(directory) is not None:
+        if allow_fast:
+            fast_cmd = args[:-2] + ['--extractor-args', 'youtube:player_client=visionos'] + options + args[-2:]
+            try:
+                ctx.run_process(fast_cmd, directory, 900, job_id)
+                if single_pass_mp3:
+                    if _find_raw_audio(directory) is not None:
+                        return
+                elif out_file.exists() and out_file.stat().st_size > 0:
                     return
-            elif out_file.exists() and out_file.stat().st_size > 0:
-                return
-        except (ctx.DownloadError, ctx.TransientError) as err:
-            if isinstance(err, ctx.TransientError):
-                ctx.time.sleep(1.0)
-        _cleanup_partial_audio(directory)
+            except (ctx.DownloadError, ctx.TransientError) as err:
+                if isinstance(err, ctx.TransientError):
+                    ctx.time.sleep(1.0)
+            _cleanup_partial_audio(directory)
         ctx.run_process(std_cmd, directory, 900, job_id)
 
     def _process_preseeded_ytm_inspect(job, job_id, phase_start):
@@ -242,6 +244,7 @@ def register_media_pipeline(ctx):
         with ctx.lock:
             ctx.check_job_access(job)
             req_q = job.get('requested_quality')
+            is_flac = (job.get('audio_format') == 'flac') or (req_q == 'lossless')
             job.update(
                 qualities=[],
                 max_height=None,
@@ -250,10 +253,12 @@ def register_media_pipeline(ctx):
                 audio_available=True,
                 audio_only=True,
                 mode='audio',
-                quality=req_q if req_q in AUDIO_RATES else 320,
+                quality='lossless' if is_flac else (req_q if req_q in AUDIO_RATES else 320),
                 _preseeded_inspect=True,
                 updated=time.time(),
             )
+            if is_flac:
+                job['audio_format'] = 'flac'
             job.update(download_settings(job, dur, mode='audio', platform='YouTube'))
             job['timings']['inspect'] = round(time.monotonic() - phase_start, 3)
             rw = getattr(ctx, 'remote_worker', None)
@@ -470,6 +475,7 @@ def register_media_pipeline(ctx):
         fmts = item.get('formats') or []
         summary['chapters'] = extract_chapters(item)
         summary['subtitles'] = extract_subtitles(item)
+        summary['audio_tracks'] = extract_audio_tracks(item)
         summary['audio_only'] = bool(
             not any(f.get('vcodec') not in (None, 'none') for f in fmts)
             and summary.get('audio_available')
@@ -633,10 +639,13 @@ def register_media_pipeline(ctx):
             job['timings']['inspect'] = round(time.monotonic() - phase_start, 3)
             remote_chain = False
             if job.get('auto_prepare'):
-                job.update(download_settings(job, job.get('duration') or 0))
+                job.update(download_settings(job, job.get('duration') or 0, mode='audio', platform='Spotify'))
                 req_q = job.get('requested_quality')
+                is_flac = (job.get('audio_format') == 'flac') or (req_q == 'lossless')
                 job['mode'] = 'audio'
-                job['quality'] = req_q if req_q in AUDIO_RATES else 320
+                job['quality'] = 'lossless' if is_flac else (req_q if req_q in AUDIO_RATES else 320)
+                if is_flac:
+                    job['audio_format'] = 'flac'
                 rw = getattr(ctx, 'remote_worker', None)
                 use_remote_dl = bool(rw is not None and rw.enabled() and not getattr(ctx, 'IS_REMOTE_WORKER', False))
                 remote_chain = bool(getattr(ctx, 'IS_REMOTE_WORKER', False) and job.get('_remote_auto_chain') and job.get('_remote_write_url'))
@@ -1022,6 +1031,7 @@ def register_media_pipeline(ctx):
             has_video_stream = any(f.get('vcodec') not in (None, 'none') for f in formats)
             chapters = extract_chapters(info)
             subtitles = extract_subtitles(info)
+            audio_tracks = extract_audio_tracks(info)
             job.update(
                 title=summary['title'],
                 duration=summary['duration'],
@@ -1035,6 +1045,7 @@ def register_media_pipeline(ctx):
                 audio_only=bool((not has_video_stream) and summary['audio_available']),
                 chapters=chapters,
                 subtitles=subtitles,
+                audio_tracks=audio_tracks,
                 selected_video=selected_video,
             )
             if mixed_photo_count:
@@ -1163,10 +1174,19 @@ def register_media_pipeline(ctx):
             or (job.get('audio_format') or 'mp3') != 'mp3'
             or bool(job.get('loudnorm'))
             or bool(job.get('embed_cover'))
+            or bool(job.get('mute_audio'))
+            or (job.get('clip_format') or 'mp4') != 'mp4'
+            or bool(job.get('audio_lang'))
             or job.get('quality') == 'lossless'
         )
         adopted = False if (job.get('photo_post') or custom_opts) else ctx._try_adopt_prewarm(job, job_id, directory)
         file = directory / ('video.' + extension(job))
+        clip_fmt = (job.get('clip_format') or 'mp4') if job.get('mode', 'video') == 'video' else 'mp4'
+        dl_file = (directory / 'video.mp4') if clip_fmt in ('gif', 'webp') else file
+
+        def _ffmpeg_bin():
+            cand = Path(ctx.FFMPEG) / ('ffmpeg.exe' if os.name == 'nt' else 'ffmpeg')
+            return str(cand) if cand.is_file() else str(Path(ctx.FFMPEG) / 'ffmpeg')
 
         def _job_output_options(target_height, *, raw_h=False, opt_mode=None, opt_platform=None, extract_audio=True):
             return output_options(
@@ -1185,14 +1205,21 @@ def register_media_pipeline(ctx):
                 loudnorm=bool(job.get('loudnorm')),
                 embed_cover=bool(job.get('embed_cover')),
                 extract_audio=extract_audio,
+                mute_audio=bool(job.get('mute_audio')),
+                audio_lang=job.get('audio_lang'),
+                clip_format=clip_fmt,
             )
         photo_probed = {}
         if job.get('photo_post'):
-            photo_probed = ctx._process_photo_post_media(job, job_id, directory, file, job.get('mode', 'video'))
+            photo_probed = ctx._process_photo_post_media(job, job_id, directory, dl_file, job.get('mode', 'video'))
             with ctx.lock:
                 job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
         elif job.get('platform') == 'Spotify':
-            height = job['quality'] if job.get('quality') in AUDIO_RATES else 320
+            sp_fmt = job.get('audio_format') or 'mp3'
+            if sp_fmt not in ('mp3', 'm4a', 'opus', 'flac'):
+                sp_fmt = 'mp3'
+            height = 'lossless' if (sp_fmt == 'flac' or job.get('quality') == 'lossless') else (job['quality'] if job.get('quality') in AUDIO_RATES else 320)
+            want_sp_cover = bool(job.get('embed_cover', True)) if job.get('_embed_cover_set') else True
             track_path = directory / 'spotify-track.json'
             authoritative_track = False
             if track_path.is_file():
@@ -1213,10 +1240,12 @@ def register_media_pipeline(ctx):
             # Prefetch Spotify cover art in parallel while matching & downloading audio.
             cover_dest = directory / 'spotify-cover-bg.img'
             cover_holder = [None]
-            def _fetch_cover_bg():
-                cover_holder[0] = spotify_media.download_spotify_cover(track.get('thumbnail'), cover_dest)
-            cover_thread = threading.Thread(target=_fetch_cover_bg, daemon=True)
-            cover_thread.start()
+            cover_thread = None
+            if want_sp_cover and sp_fmt != 'opus':
+                def _fetch_cover_bg():
+                    cover_holder[0] = spotify_media.download_spotify_cover(track.get('thumbnail'), cover_dest)
+                cover_thread = threading.Thread(target=_fetch_cover_bg, daemon=True)
+                cover_thread.start()
             search_fn = _spotify_search_runner(directory, job_id)
             spotify_id = track.get('id') or ''
             tried_ids = set()
@@ -1238,7 +1267,7 @@ def register_media_pipeline(ctx):
                 raise ctx.DownloadError('Bu Spotify şarkısı için eşleşen bir ses kaynağı bulunamadı.', 'no_media')
 
             single_pass_mp3 = (
-                (job.get('audio_format') or 'mp3') == 'mp3'
+                sp_fmt in ('mp3', 'm4a', 'opus', 'flac')
                 and not bool(job.get('loudnorm'))
                 and job.get('clip_start') is None
                 and job.get('clip_end') is None
@@ -1306,6 +1335,9 @@ def register_media_pipeline(ctx):
                         raw_audio = raw_candidates
                         matched_cand = cand
                         break
+                    if file.exists() and file.stat().st_size > 0:
+                        matched_cand = cand
+                        break
                 elif file.exists() and file.stat().st_size > 0:
                     matched_cand = cand
                     break
@@ -1323,26 +1355,30 @@ def register_media_pipeline(ctx):
                 job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
                 job.update(phase='convert', progress=95, speed=None, eta=None)
                 ctx.state.save(job)
-            cover_thread.join(timeout=6.0)
+            if cover_thread is not None:
+                cover_thread.join(timeout=6.0)
             if single_pass_mp3 and raw_audio is not None:
                 try:
                     with _ffmpeg_slot(job):
-                        ok = spotify_media.transcode_and_tag_spotify_mp3(
+                        ok = spotify_media.transcode_and_tag_spotify_audio(
                             raw_audio, file, track, directory, ctx.FFMPEG,
-                            lambda cmd: ctx.run_process(cmd, directory, 120, job_id),
-                            bitrate=height, prefetched_cover=cover_holder[0],
+                            lambda cmd: ctx.run_process(cmd, directory, 180 if sp_fmt == 'flac' else 120, job_id),
+                            audio_format=sp_fmt, bitrate=height, embed_cover=want_sp_cover,
+                            prefetched_cover=cover_holder[0],
                         )
                 finally:
                     for stale in directory.glob('raw.*'):
                         stale.unlink(missing_ok=True)
                 if not ok or not file.exists() or file.stat().st_size == 0:
-                    raise ValueError('Spotify şarkısı MP3 olarak hazırlanamadı.')
-            elif (job.get('audio_format') or 'mp3') == 'mp3':
-                spotify_media.tag_spotify_mp3(
-                    file, track, directory, ctx.FFMPEG,
-                    lambda cmd: ctx.run_process(cmd, directory, 60, job_id),
-                    prefetched_cover=cover_holder[0],
-                )
+                    raise ValueError(f'Spotify şarkısı {sp_fmt.upper()} olarak hazırlanamadı.')
+            else:
+                with _ffmpeg_slot(job):
+                    spotify_media.tag_spotify_audio(
+                        file, track, directory, ctx.FFMPEG,
+                        lambda cmd: ctx.run_process(cmd, directory, 60, job_id),
+                        audio_format=sp_fmt, embed_cover=want_sp_cover,
+                        prefetched_cover=cover_holder[0],
+                    )
         elif not adopted:
             height = job['quality']
             with ctx.lock:
@@ -1359,7 +1395,7 @@ def register_media_pipeline(ctx):
             options = _job_output_options(height, raw_h=raw_q)
             metadata = directory / 'source.info.json'
             reuse = metadata.is_file() and time.time() - metadata.stat().st_mtime < 300
-            if job.get('ios_compatible') and height == 'best' and reuse:
+            if job.get('ios_compatible') and height == 'best' and reuse and not job.get('mute_audio') and not job.get('audio_lang') and clip_fmt == 'mp4':
                 source_info = json.loads(metadata.read_text(encoding='utf-8'))
                 preferred = native_format(source_info)
                 if preferred:
@@ -1375,7 +1411,7 @@ def register_media_pipeline(ctx):
                 known_bytes = sum(f.get('filesize') or 0 for f in selected)
                 if known_bytes > ctx.MAX_BYTES:
                     raise ctx.SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
-            elif job.get('ios_compatible') and isinstance(height, int) and job.get('mode', 'video') == 'video' and reuse:
+            elif job.get('ios_compatible') and isinstance(height, int) and job.get('mode', 'video') == 'video' and reuse and not job.get('mute_audio') and not job.get('audio_lang') and clip_fmt == 'mp4':
                 # Same resolution in H264 avoids a CPU-bound libx264 transcode on 2 ARM cores.
                 source_info = json.loads(metadata.read_text(encoding='utf-8'))
                 preferred = native_format_for_height(source_info, height)
@@ -1387,9 +1423,13 @@ def register_media_pipeline(ctx):
                     )
             platform = job.get('platform')
             search_track = job.get('_music_search_track') if (platform == 'YouTube' and job.get('mode') == 'audio') else None
+            yt_aud_fmt = job.get('audio_format') or 'mp3'
+            if yt_aud_fmt not in ('mp3', 'm4a', 'opus', 'flac'):
+                yt_aud_fmt = 'mp3'
+            want_yt_cover = bool(job.get('embed_cover', True)) if job.get('_embed_cover_set') else True
             yt_single_pass_mp3 = bool(
                 isinstance(search_track, dict)
-                and (job.get('audio_format') or 'mp3') == 'mp3'
+                and yt_aud_fmt in ('mp3', 'm4a', 'opus', 'flac')
                 and not bool(job.get('loudnorm'))
                 and job.get('clip_start') is None
                 and job.get('clip_end') is None
@@ -1397,12 +1437,17 @@ def register_media_pipeline(ctx):
             )
             if yt_single_pass_mp3 and not reuse:
                 yt_cover_holder = [None]
-                def _fetch_yt_cover():
-                    yt_cover_holder[0] = spotify_media.download_spotify_cover(search_track.get('thumbnail'), directory / 'ytm-cover-bg.img')
-                yt_cover_thread = threading.Thread(target=_fetch_yt_cover, daemon=True)
-                yt_cover_thread.start()
+                yt_cover_thread = None
+                if want_yt_cover and yt_aud_fmt != 'opus':
+                    def _fetch_yt_cover():
+                        yt_cover_holder[0] = spotify_media.download_spotify_cover(search_track.get('thumbnail'), directory / 'ytm-cover-bg.img')
+                    yt_cover_thread = threading.Thread(target=_fetch_yt_cover, daemon=True)
+                    yt_cover_thread.start()
                 raw_opts = _job_output_options(height, opt_mode='audio', opt_platform='YouTube', extract_audio=False)
-                _run_youtube_audio_command(args, raw_opts, directory, job_id, single_pass_mp3=True, out_file=file)
+                _run_youtube_audio_command(
+                    args, raw_opts, directory, job_id,
+                    single_pass_mp3=True, out_file=file, allow_fast=not bool(job.get('audio_lang')),
+                )
                 raw_src = _find_raw_audio(directory)
                 if raw_src is None:
                     raise ValueError('Müzik dosyası hazırlanamadı.')
@@ -1411,23 +1456,35 @@ def register_media_pipeline(ctx):
                     ctx.check_job_access(job)
                     job.update(phase='convert', progress=95, speed=None, eta=None)
                     ctx.state.save(job)
-                yt_cover_thread.join(timeout=6.0)
+                if yt_cover_thread is not None:
+                    yt_cover_thread.join(timeout=6.0)
                 try:
                     with _ffmpeg_slot(job):
-                        ok = spotify_media.transcode_and_tag_spotify_mp3(
+                        ok = spotify_media.transcode_and_tag_spotify_audio(
                             raw_src, file, search_track, directory, ctx.FFMPEG,
-                            lambda cmd: ctx.run_process(cmd, directory, 120, job_id),
-                            bitrate=height, prefetched_cover=yt_cover_holder[0],
+                            lambda cmd: ctx.run_process(cmd, directory, 180 if yt_aud_fmt == 'flac' else 120, job_id),
+                            audio_format=yt_aud_fmt, bitrate=height, embed_cover=want_yt_cover,
+                            prefetched_cover=yt_cover_holder[0],
                         )
                 finally:
                     for stale in directory.glob('raw.*'):
                         stale.unlink(missing_ok=True)
                 if not ok or not file.exists() or file.stat().st_size == 0:
-                    raise ValueError('Müzik dosyası MP3 olarak hazırlanamadı.')
+                    raise ValueError(f'Müzik dosyası {yt_aud_fmt.upper()} olarak hazırlanamadı.')
             elif platform == 'YouTube' and job.get('mode') == 'audio' and not reuse and not has_ephemeral:
-                _run_youtube_audio_command(args, options, directory, job_id, single_pass_mp3=False, out_file=file)
+                _run_youtube_audio_command(
+                    args, options, directory, job_id,
+                    single_pass_mp3=False, out_file=file, allow_fast=not bool(job.get('audio_lang')),
+                )
                 with ctx.lock:
                     job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
+                if isinstance(search_track, dict) and file.exists() and file.stat().st_size > 0:
+                    with _ffmpeg_slot(job):
+                        spotify_media.tag_spotify_audio(
+                            file, search_track, directory, ctx.FFMPEG,
+                            lambda cmd: ctx.run_process(cmd, directory, 60, job_id),
+                            audio_format=yt_aud_fmt, embed_cover=want_yt_cover,
+                        )
             else:
                 max_attempts = 4 if platform == 'TikTok' else (2 if reuse else 1)
                 source = ['--load-info-json', str(metadata)] if reuse else args[-2:]
@@ -1436,6 +1493,7 @@ def register_media_pipeline(ctx):
                     and not reuse
                     and not has_ephemeral
                     and not job.get('_youtube_std_client')
+                    and not job.get('audio_lang')
                     and (job.get('subtitle_mode') or 'none') == 'none'
                 )
                 for attempt in range(max_attempts):
@@ -1486,12 +1544,14 @@ def register_media_pipeline(ctx):
                             options[options.index('-f') + 1] = tiktok_video_format(height, mirror, raw_height=raw_q)
                 with ctx.lock:
                     job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
-                if yt_single_pass_mp3 and file.exists() and file.stat().st_size > 0:
-                    spotify_media.tag_spotify_mp3(
-                        file, search_track, directory, ctx.FFMPEG,
-                        lambda cmd: ctx.run_process(cmd, directory, 60, job_id),
-                    )
-            if not file.exists() or file.stat().st_size == 0:
+                if isinstance(search_track, dict) and file.exists() and file.stat().st_size > 0:
+                    with _ffmpeg_slot(job):
+                        spotify_media.tag_spotify_audio(
+                            file, search_track, directory, ctx.FFMPEG,
+                            lambda cmd: ctx.run_process(cmd, directory, 60, job_id),
+                            audio_format=yt_aud_fmt, embed_cover=want_yt_cover,
+                        )
+            if not dl_file.exists() or dl_file.stat().st_size == 0:
                 log_path = directory / 'process.log'
                 download_log = log_path.read_text(errors='replace') if log_path.is_file() else ''
                 if any(message in download_log.lower() for message in ('larger than max-filesize', 'larger than the max-filesize')):
@@ -1499,6 +1559,72 @@ def register_media_pipeline(ctx):
                         raise ctx.GuestSizeLimit('Bu video misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 2 GB’a kadar indirebilirsin.')
                     raise ctx.SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
                 raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
+            if clip_fmt == 'mp4' and job.get('mode', 'video') == 'video' and bool(job.get('mute_audio')):
+                tmp_muted = dl_file.with_name('video.muted.mp4')
+                try:
+                    with ctx.lock:
+                        job.update(phase='convert', progress=95, speed=None, eta=None)
+                        ctx.state.save(job)
+                    with _ffmpeg_slot(job):
+                        ctx.run_process([
+                            _ffmpeg_bin(), '-nostdin', '-y', '-v', 'error',
+                            '-protocol_whitelist', 'file,pipe',
+                            '-i', str(dl_file),
+                            '-c:v', 'copy', '-an', '-movflags', '+faststart', '-map_metadata', '-1',
+                            str(tmp_muted),
+                        ], directory, 300, job_id)
+                    if not tmp_muted.is_file() or tmp_muted.stat().st_size == 0:
+                        raise ValueError('Sessiz video dosyası hazırlanamadı.')
+                    tmp_muted.replace(dl_file)
+                finally:
+                    tmp_muted.unlink(missing_ok=True)
+            elif clip_fmt in ('gif', 'webp') and job.get('mode', 'video') == 'video':
+                try:
+                    probe = ctx.subprocess.run(
+                        [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error',
+                         '-protocol_whitelist', 'file,pipe',
+                         '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', str(dl_file)],
+                        capture_output=True, text=True, timeout=15, check=True,
+                    )
+                    src_dur = _parse_probe_duration(probe.stdout)
+                except (OSError, ctx.subprocess.SubprocessError):
+                    src_dur = job.get('duration')
+                if src_dur is not None:
+                    photo_probed['duration'] = min(float(src_dur), 20.0)
+                with ctx.lock:
+                    ctx.check_job_access(job)
+                    job.update(phase='convert', progress=92, speed=None, eta=None)
+                    ctx.state.save(job)
+                tmp_anim = directory / f'video.encoding.{clip_fmt}'
+                try:
+                    if clip_fmt == 'gif':
+                        anim_cmd = [
+                            _ffmpeg_bin(), '-nostdin', '-y', '-v', 'error',
+                            '-protocol_whitelist', 'file,pipe',
+                            '-i', str(dl_file), '-t', '20', '-an',
+                            '-vf', "fps=15,scale='min(640,iw)':-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5",
+                            '-loop', '0',
+                            str(tmp_anim),
+                        ]
+                    else:
+                        anim_cmd = [
+                            _ffmpeg_bin(), '-nostdin', '-y', '-v', 'error',
+                            '-protocol_whitelist', 'file,pipe',
+                            '-i', str(dl_file), '-t', '20', '-an',
+                            '-vf', "fps=15,scale='min(512,iw)':-2:flags=lanczos",
+                            '-c:v', 'libwebp_anim', '-loop', '0', '-q:v', '78',
+                            '-compression_level', '4', '-preset', 'picture',
+                            str(tmp_anim),
+                        ]
+                    with _ffmpeg_slot(job):
+                        ctx.run_process(anim_cmd, directory, 300, job_id)
+                    if not tmp_anim.is_file() or tmp_anim.stat().st_size == 0:
+                        raise ValueError(f'{clip_fmt.upper()} dosyası hazırlanamadı.')
+                    tmp_anim.replace(file)
+                finally:
+                    tmp_anim.unlink(missing_ok=True)
+                    if dl_file != file:
+                        dl_file.unlink(missing_ok=True)
             sub_mode = job.get('subtitle_mode') or 'none'
             if sub_mode in ('srt', 'vtt'):
                 sub_candidates = sorted(
@@ -1518,7 +1644,7 @@ def register_media_pipeline(ctx):
             raise ctx.GuestSizeLimit('Bu video misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 2 GB’a kadar indirebilirsin.')
         probed_info = dict(photo_probed)
         want_wm = bool(job.get('watermark'))
-        skip_photo_prep = bool(job.get('photo_post') and not want_wm)
+        skip_photo_prep = bool(job.get('photo_post') and not want_wm) or clip_fmt in ('gif', 'webp')
         if not skip_photo_prep and (job.get('ios_compatible') or want_wm) and job.get('mode', 'video') == 'video' and (not adopted or want_wm):
             with ctx.lock:
                 job.update(phase='iphone', progress=98, speed=None, eta=None)
@@ -1665,7 +1791,7 @@ def register_media_pipeline(ctx):
             and job.get('mode') == 'audio'
             and job.get('auto_prepare')
             and isinstance(job.get('_music_search_track'), dict)
-            and job.get('requested_quality') in AUDIO_RATES
+            and job.get('requested_quality') in AUDIO_QUALITIES
             and not getattr(ctx, 'IS_REMOTE_WORKER', False)
         ):
             _process_preseeded_ytm_inspect(job, job_id, phase_start)

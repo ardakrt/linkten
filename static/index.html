@@ -25,7 +25,7 @@
   <meta name="twitter:title" content="Linkten — Linki bırak. Dosyanı al." data-i18n-content="index.linkten_drop_the_link_get">
   <meta name="twitter:description" content="Video, müzik, fotoğraf ve çalma listeleri için indirme seçeneklerini gör." data-i18n-content="index.view_download_options_for_videos">
   <meta name="twitter:image" content="https://linkten.app/static/og-cover.jpg?v=5618137">
-  <link rel="manifest" href="static/manifest.webmanifest?v=3835974">
+  <link rel="manifest" href="static/manifest.webmanifest?v=1080016">
   <link rel="apple-touch-icon" href="static/icon-192.png?v=2428916">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -33,16 +33,16 @@
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
   <link rel="stylesheet" href="static/style.css?v=3029615">
-  <link rel="stylesheet" href="static/result.css?v=8912049">
+  <link rel="stylesheet" href="static/result.css?v=1673025">
   <link rel="stylesheet" href="static/home.css?v=7799329">
   <link rel="stylesheet" href="static/mobile.css?v=9571504">
   <link rel="stylesheet" href="static/product-flow.css?v=7932308">
   <script src="static/platforms.js?v=4063551" defer></script>
   <script src="static/common.js?v=9961583" defer></script>
   <script src="static/enhancements.js?v=1692569" defer></script>
-  <script src="static/app.js?v=2964267" defer></script>
-  <script src="static/download-options.js?v=4013071" defer></script>
-  <script src="static/preparation.js?v=6158031" defer></script>
+  <script src="static/app.js?v=5671130" defer></script>
+  <script src="static/download-options.js?v=4016076" defer></script>
+  <script src="static/preparation.js?v=6597348" defer></script>
   <script src="static/extras.js?v=5089857" defer></script>
   <script src="static/music-search.js?v=3125527" defer></script>
   <script src="static/home.js?v=7083561" defer></script>
@@ -501,6 +501,10 @@
               <div class="video-facts">
                 <p id="duration" class="hint"></p>
                 <p id="chosenQuality" class="chosen-quality"></p>
+                <a id="coverDownloadButton" class="cover-download-pill" href="#" hidden>
+                  <svg viewbox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-4.5-4.5L7 20" /></svg>
+                  <span data-i18n="index.download_cover">Kapağı indir</span>
+                </a>
               </div>
               <p id="spotifySource" class="hint" hidden>
                 <span data-i18n="index.youtube_source">YouTube kaynağı</span> <a target="_blank" rel="noopener noreferrer"></a>
@@ -569,6 +573,13 @@
               </div>
             </div>
             <div id="qualityOptions" class="quality-options"></div>
+            <div id="audioTrackBar" class="audio-track-bar" hidden>
+              <label for="audioLangSelect" class="audio-track-label">
+                <svg viewbox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18" /></svg>
+                <span data-i18n="index.audio_language">Ses dili</span>
+              </label>
+              <select id="audioLangSelect" name="audio_lang" data-option="audio_lang"></select>
+            </div>
           </div>
           <details id="downloadTuning" class="fine-download-options">
             <summary><span id="downloadTuningLabel">Dosyayı özelleştir</span>
@@ -609,6 +620,21 @@
                   </div>
                 </div>
               </details>
+              <div id="videoAdvancedControls" class="power-group video-advanced-group">
+                <div class="power-field clip-format-field">
+                  <label for="clipFormatSelect" data-i18n="index.video_output_format">Çıktı biçimi</label>
+                  <select id="clipFormatSelect" name="clip_format" data-option="clip_format">
+                    <option value="mp4" data-i18n="index.video_format_mp4">MP4 · Video</option>
+                    <option value="gif" data-i18n="index.video_format_gif">GIF · Yüksek kalite (≤20 sn)</option>
+                    <option value="webp" data-i18n="index.video_format_webp">WebP · WhatsApp çıkartması (≤20 sn)</option>
+                  </select>
+                </div>
+                <label id="muteAudioRow" class="power-toggle">
+                  <input id="muteAudioToggle" name="mute_audio" data-option="mute_audio" type="checkbox">
+                  <span data-i18n="index.mute_video_mp4">Sesi kaldır (Sessiz MP4)</span>
+                </label>
+                <p id="clipFormatHint" class="hint clip-format-hint" hidden data-i18n="index.clip_format_hint">GIF ve hareketli WebP en fazla 20 saniyelik klipler için hazırlanır.</p>
+              </div>
               <div id="subtitleControls" class="power-group">
                 <div class="power-field">
                   <label for="subtitleModeSelect" data-i18n="index.subtitles">Altyazı</label>

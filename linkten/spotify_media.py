@@ -1133,23 +1133,25 @@ def _ffmpeg_binary(ffmpeg_dir):
     return ffmpeg_bin if Path(ffmpeg_bin).is_file() else str(Path(ffmpeg_dir) / 'ffmpeg')
 
 
-def _append_cover_and_id3(cmd, track, cover_file, *, audio_codec_args):
-    """Append audio codec, optional cover art mapping, and ID3v2.3 metadata flags to an FFmpeg command."""
-    if cover_file:
-        cmd.extend(['-protocol_whitelist', 'file,pipe', '-i', str(cover_file), '-map', '0:a:0', '-map', '1:v:0', *audio_codec_args])
-        # Re-encode WebP/PNG covers to baseline JPEG for universal ID3v2.3 player support; copy JPEG as-is.
-        if cover_file.read_bytes().startswith(b'\xff\xd8\xff'):
-            cmd.extend(['-c:v', 'copy'])
-        else:
-            cmd.extend(['-c:v', 'mjpeg', '-q:v', '3'])
+def _append_cover_and_id3(cmd, track, cover_file, *, audio_codec_args, audio_format='mp3', embed_cover=True):
+    """Append audio codec, optional square-cropped cover art mapping, and metadata flags to an FFmpeg command."""
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
+    attach_cover = bool(embed_cover and cover_file and fmt != 'opus')
+    if attach_cover:
+        cmd.extend(['-max_pixels', '36000000', '-protocol_whitelist', 'file,pipe', '-i', str(cover_file), '-map', '0:a:0', '-map', '1:v:0', *audio_codec_args])
         cmd.extend([
+            '-vf', "crop='min(iw,ih)':'min(iw,ih)',scale='min(1000,iw)':-2",
+            '-c:v', 'mjpeg', '-q:v', '3',
             '-disposition:v:0', 'attached_pic',
             '-metadata:s:v', 'title=Album cover',
             '-metadata:s:v', 'comment=Cover (front)',
         ])
     else:
         cmd.extend(['-map', '0:a:0', *audio_codec_args])
-    cmd.extend(['-id3v2_version', '3'])
+    if fmt == 'mp3':
+        cmd.extend(['-id3v2_version', '3'])
+    elif fmt == 'm4a':
+        cmd.extend(['-movflags', '+faststart'])
     for key, tag_name in (('title', 'title'), ('artist', 'artist'), ('album', 'album'), ('release_year', 'date')):
         val = _clean_text(track.get(key) or '')
         if val:
@@ -1157,26 +1159,47 @@ def _append_cover_and_id3(cmd, track, cover_file, *, audio_codec_args):
     cmd.extend(['-metadata', 'comment=linkten.app'])
 
 
+def _audio_codec_args_for_format(audio_format, bitrate=320):
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
+    rate = int(bitrate) if isinstance(bitrate, (int, float)) and bitrate in (128, 192, 320) else 320
+    if fmt == 'flac':
+        return ['-threads', '1', '-c:a', 'flac', '-compression_level', '5']
+    if fmt == 'm4a':
+        return ['-threads', '1', '-c:a', 'aac', '-b:a', f'{rate}K']
+    if fmt == 'opus':
+        return ['-threads', '1', '-c:a', 'libopus', '-b:a', f'{rate}K']
+    return ['-threads', '1', '-c:a', 'libmp3lame', '-b:a', f'{rate}K', '-compression_level', '7']
+
+
 def _run_spotify_ffmpeg(
-    source_path, dest_mp3, tmp_name, track, directory, ffmpeg_dir, run_process,
-    *, audio_codec_args, prefetched_cover=None, label='tag',
+    source_path, dest_audio, tmp_name, track, directory, ffmpeg_dir, run_process,
+    *, audio_codec_args, audio_format='mp3', embed_cover=True, prefetched_cover=None, label='tag',
 ):
-    """Run FFmpeg with optional cover art + ID3v2.3 tags, propagating Cancelled and logging failures."""
+    """Run FFmpeg with optional square cover art + metadata tags, propagating Cancelled and logging failures."""
     source_path = Path(source_path)
-    dest_mp3 = Path(dest_mp3)
+    dest_audio = Path(dest_audio)
     if not source_path.is_file() or not isinstance(track, dict):
         return False
-    cover_file = prefetched_cover if (prefetched_cover and Path(prefetched_cover).is_file()) else _download_spotify_cover(
-        track.get('thumbnail'), Path(directory) / f'spotify-cover-{threading.get_ident()}.img',
-    )
-    tmp_out = dest_mp3.with_name(tmp_name)
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
+    want_cover = bool(embed_cover and fmt != 'opus')
+    cover_file = None
+    if want_cover:
+        cover_file = prefetched_cover if (prefetched_cover and Path(prefetched_cover).is_file()) else _download_spotify_cover(
+            track.get('thumbnail'), Path(directory) / f'spotify-cover-{threading.get_ident()}.img',
+        )
+    elif prefetched_cover and Path(prefetched_cover).is_file():
+        Path(prefetched_cover).unlink(missing_ok=True)
+    tmp_out = dest_audio.with_name(tmp_name)
     try:
         cmd = [_ffmpeg_binary(ffmpeg_dir), '-nostdin', '-y', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-i', str(source_path)]
-        _append_cover_and_id3(cmd, track, cover_file, audio_codec_args=audio_codec_args)
+        _append_cover_and_id3(
+            cmd, track, cover_file,
+            audio_codec_args=audio_codec_args, audio_format=fmt, embed_cover=want_cover,
+        )
         cmd.append(str(tmp_out))
         run_process(cmd)
         if tmp_out.is_file() and tmp_out.stat().st_size > 0:
-            tmp_out.replace(dest_mp3)
+            tmp_out.replace(dest_audio)
             return True
     except Exception as exc:
         if type(exc).__name__ == 'Cancelled':
@@ -1190,22 +1213,46 @@ def _run_spotify_ffmpeg(
     return False
 
 
+def transcode_and_tag_spotify_audio(
+    source_path, dest_audio, track, directory, ffmpeg_dir, run_process,
+    *, audio_format='mp3', bitrate=320, embed_cover=True, prefetched_cover=None,
+):
+    """Encode raw downloaded audio to MP3/M4A/Opus/FLAC and embed metadata + square cover art in one pass."""
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
+    return _run_spotify_ffmpeg(
+        source_path, dest_audio, f'video.encoding.{fmt}', track, directory, ffmpeg_dir, run_process,
+        audio_codec_args=_audio_codec_args_for_format(fmt, bitrate),
+        audio_format=fmt, embed_cover=embed_cover, prefetched_cover=prefetched_cover, label=f'transcode-{fmt}',
+    )
+
+
+def tag_spotify_audio(
+    audio_path, track, directory, ffmpeg_dir, run_process,
+    *, audio_format='mp3', embed_cover=True, prefetched_cover=None,
+):
+    """Embed metadata and square cover art into an encoded MP3/M4A/Opus/FLAC file without re-encoding audio."""
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
+    return _run_spotify_ffmpeg(
+        audio_path, audio_path, f'video.tagged.{fmt}', track, directory, ffmpeg_dir, run_process,
+        audio_codec_args=['-c:a', 'copy'],
+        audio_format=fmt, embed_cover=embed_cover, prefetched_cover=prefetched_cover, label=f'tag-{fmt}',
+    )
+
+
 def transcode_and_tag_spotify_mp3(
     source_path, dest_mp3, track, directory, ffmpeg_dir, run_process,
     *, bitrate=320, prefetched_cover=None,
 ):
     """Encode raw downloaded audio to MP3 and embed ID3v2.3 tags + cover art in a single FFmpeg pass."""
-    return _run_spotify_ffmpeg(
-        source_path, dest_mp3, 'video.encoding.mp3', track, directory, ffmpeg_dir, run_process,
-        audio_codec_args=['-threads', '1', '-c:a', 'libmp3lame', '-b:a', f'{int(bitrate)}K', '-compression_level', '7'],
-        prefetched_cover=prefetched_cover, label='transcode',
+    return transcode_and_tag_spotify_audio(
+        source_path, dest_mp3, track, directory, ffmpeg_dir, run_process,
+        audio_format='mp3', bitrate=bitrate, embed_cover=True, prefetched_cover=prefetched_cover,
     )
 
 
 def tag_spotify_mp3(mp3_path, track, directory, ffmpeg_dir, run_process, prefetched_cover=None):
     """Embed ID3v2.3 metadata and square Spotify cover art into an MP3 file without re-encoding audio."""
-    return _run_spotify_ffmpeg(
-        mp3_path, mp3_path, 'video.tagged.mp3', track, directory, ffmpeg_dir, run_process,
-        audio_codec_args=['-c:a', 'copy'],
-        prefetched_cover=prefetched_cover, label='tag',
+    return tag_spotify_audio(
+        mp3_path, track, directory, ffmpeg_dir, run_process,
+        audio_format='mp3', embed_cover=True, prefetched_cover=prefetched_cover,
     )

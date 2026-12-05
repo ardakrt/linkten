@@ -56,6 +56,7 @@ def reuse_output(job, jobs, data, expired, extension, ttl, *, oci_downloads=None
                 ('select_quality', False),
                 ('clip_start', None), ('clip_end', None), ('subtitle_lang', None), ('subtitle_mode', 'none'),
                 ('sponsorblock', False), ('audio_format', 'mp3'), ('loudnorm', False), ('embed_cover', False),
+                ('mute_audio', False), ('clip_format', 'mp4'), ('audio_lang', None),
                 ('selected_video', 1)]):
             continue
         source = data / other['id'] / ('video.' + extension(other))

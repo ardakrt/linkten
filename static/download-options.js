@@ -63,7 +63,24 @@ function readDownloadOptions(container) {
 }
 function syncPowerOptionVisibility(mode, job) {
   const isAudio = mode === 'audio';
+  const isPhotoPost = Boolean(job?.photo_post);
   const isYouTube = job?.platform === 'YouTube';
+  const vidBox = document.getElementById('videoAdvancedControls');
+  const clipFmtSel = document.getElementById('clipFormatSelect');
+  const muteToggle = document.getElementById('muteAudioToggle');
+  const clipHint = document.getElementById('clipFormatHint');
+  const clipFmt = (!isAudio && !isPhotoPost && clipFmtSel?.value) ? clipFmtSel.value : 'mp4';
+  const isAnim = clipFmt === 'gif' || clipFmt === 'webp';
+  if (vidBox) vidBox.hidden = isAudio || isPhotoPost;
+  if (muteToggle) {
+    if (isAnim) {
+      muteToggle.checked = true;
+      muteToggle.disabled = true;
+    } else {
+      muteToggle.disabled = isAudio || isPhotoPost;
+    }
+  }
+  if (clipHint) clipHint.hidden = !isAnim || isAudio || isPhotoPost;
   const sbRow = document.getElementById('sponsorblockRow');
   const sbToggle = document.getElementById('sponsorblockToggle');
   if (sbRow && sbToggle) {
@@ -78,11 +95,48 @@ function syncPowerOptionVisibility(mode, job) {
   const subLangSel = document.getElementById('subtitleLangSelect');
   if (subModeSel) {
     const embedOpt = subModeSel.querySelector('option[value="embed"]');
-    if (embedOpt) embedOpt.disabled = isAudio;
-    if (isAudio && subModeSel.value === 'embed') subModeSel.value = 'none';
+    const blockEmbed = isAudio || isAnim;
+    if (embedOpt) embedOpt.disabled = blockEmbed;
+    if (blockEmbed && subModeSel.value === 'embed') subModeSel.value = 'none';
     const showLang = subModeSel.value !== 'none' && Boolean(subLangSel && subLangSel.options.length);
     if (subLangField) subLangField.hidden = !showLang;
     if (subLangSel) subLangSel.disabled = subModeSel.value === 'none';
+  }
+  const trackBar = document.getElementById('audioTrackBar');
+  const trackSel = document.getElementById('audioLangSelect');
+  if (trackBar && trackSel) {
+    const hasTracks = Array.isArray(job?.audio_tracks) && job.audio_tracks.length >= 2 && !isPhotoPost;
+    const muted = !isAudio && (isAnim || Boolean(muteToggle?.checked));
+    trackBar.hidden = !hasTracks || muted;
+    trackSel.disabled = !hasTracks || muted;
+  }
+  if (typeof updateTrimSummary === 'function') updateTrimSummary();
+}
+function handleClipFormatChange(job) {
+  const clipFmtSel = document.getElementById('clipFormatSelect');
+  const muteToggle = document.getElementById('muteAudioToggle');
+  const fmt = clipFmtSel?.value || 'mp4';
+  const isAnim = fmt === 'gif' || fmt === 'webp';
+  if (isAnim) {
+    const trimOptions = document.getElementById('trimOptions');
+    const clipStartEl = document.getElementById('clipStart');
+    const clipEndEl = document.getElementById('clipEnd');
+    const dur = trimTimelineDuration || Number(job?.duration) || 0;
+    if (trimOptions && !trimOptions.hidden) trimOptions.open = true;
+    if (dur > 20 && clipStartEl && clipEndEl) {
+      const sVal = clipStartEl.value.trim() !== '' ? Math.max(0, Number(clipStartEl.value) || 0) : 0;
+      const eVal = clipEndEl.value.trim() !== '' ? Number(clipEndEl.value) : 0;
+      if (!(eVal > sVal && eVal - sVal <= 20)) {
+        const nextStart = Math.min(Math.max(0, Math.floor(sVal)), Math.max(0, Math.floor(dur - 1)));
+        const nextEnd = Math.min(Math.ceil(dur), nextStart + 10);
+        clipStartEl.value = String(nextStart);
+        clipEndEl.value = String(Math.max(nextStart + 1, nextEnd));
+        renderTrimTimelineState();
+      }
+    }
+  } else if (muteToggle && muteToggle.disabled) {
+    muteToggle.disabled = false;
+    muteToggle.checked = false;
   }
 }
 let trimTimelineDuration = 0;
@@ -360,6 +414,39 @@ function configurePowerOptions(job, mode) {
     }
     if (subsControls) subsControls.hidden = !hasSubtitles;
   }
+  const clipFmtSel = document.getElementById('clipFormatSelect');
+  if (clipFmtSel) {
+    clipFmtSel.value = (job?.clip_format === 'gif' || job?.clip_format === 'webp') ? job.clip_format : 'mp4';
+  }
+  const muteToggle = document.getElementById('muteAudioToggle');
+  if (muteToggle) {
+    muteToggle.disabled = false;
+    muteToggle.checked = Boolean(job?.mute_audio);
+  }
+  const trackSel = document.getElementById('audioLangSelect');
+  if (trackSel) {
+    const tracks = Array.isArray(job?.audio_tracks) ? job.audio_tracks : [];
+    trackSel.replaceChildren();
+    if (tracks.length >= 2) {
+      const autoOpt = document.createElement('option');
+      autoOpt.value = '';
+      autoOpt.textContent = window.__t ? window.__t('js.audio_lang_auto', 'Otomatik (Orijinal)') : 'Otomatik (Orijinal)';
+      trackSel.append(autoOpt);
+      const origSuffix = window.__t ? window.__t('js.audio_lang_original_tag', 'Orijinal') : 'Orijinal';
+      for (const tr of tracks) {
+        if (!tr?.lang) continue;
+        const opt = document.createElement('option');
+        opt.value = tr.lang;
+        opt.textContent = tr.is_original ? `${tr.label || tr.lang} · ${origSuffix}` : (tr.label || tr.lang);
+        trackSel.append(opt);
+      }
+      if (job?.audio_lang && [...trackSel.options].some(o => o.value === job.audio_lang)) {
+        trackSel.value = job.audio_lang;
+      } else {
+        trackSel.value = '';
+      }
+    }
+  }
   const trimOptions = document.getElementById('trimOptions');
   if (trimOptions) {
     trimOptions.hidden = Boolean(job?.photo_post || !(Number(job?.duration)>1));
@@ -389,6 +476,20 @@ function readPowerDownloadOptions(mode, platform) {
     out.audio_format = document.getElementById('audioFormatSelect')?.value || 'mp3';
     out.loudnorm = Boolean(document.getElementById('loudnormToggle')?.checked);
     out.embed_cover = Boolean(document.getElementById('embedCoverToggle')?.checked);
+    const audLang = document.getElementById('audioLangSelect')?.value || '';
+    if (audLang) out.audio_lang = audLang;
+  } else {
+    const clipFmt = document.getElementById('clipFormatSelect')?.value || 'mp4';
+    if (clipFmt === 'gif' || clipFmt === 'webp') {
+      out.clip_format = clipFmt;
+      out.mute_audio = true;
+    } else {
+      out.clip_format = 'mp4';
+      const muted = Boolean(document.getElementById('muteAudioToggle')?.checked);
+      if (muted) out.mute_audio = true;
+      const audLang = document.getElementById('audioLangSelect')?.value || '';
+      if (!muted && audLang) out.audio_lang = audLang;
+    }
   }
   return out;
 }

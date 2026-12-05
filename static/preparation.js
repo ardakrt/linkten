@@ -50,9 +50,12 @@ function dockPreviewStandalone(job){
   const badge=$('previewKindBadge');
   if(badge){
     badge.hidden=false;
+    const isAnimImg=job?.mode!=='audio'&&(job?.clip_format==='gif'||job?.clip_format==='webp');
     badge.innerHTML=job?.mode==='audio'
       ?'<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M9 17V6l10-2v11"/><circle cx="6" cy="17" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>'
-      :'<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+      :isAnimImg
+        ?'<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>'
+        :'<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
   }
   const pills=$('previewMetaPills');
   if(pills){
@@ -602,18 +605,33 @@ $('previewFile').addEventListener('click',()=>{
   setPreviewButtonLabel(true);
   $('previewNotice').textContent='';
   const isAudio=job.mode==='audio';
-  const media=document.createElement(isAudio?'audio':'video');
-  media.preload='metadata';media.setAttribute('playsinline','');
-  media.setAttribute('aria-label',job.title||(window.__t ? window.__t('js.prepared_file', 'Hazırlanan dosya'):'Hazırlanan dosya'));
-  media.addEventListener('error',()=>{
-    if(media.isConnected){
-      $('previewNotice').textContent=(window.__t ? window.__t('js.file_could_not_play_in_this', 'Dosya bu tarayıcıda oynatılamadı veya süresi doldu. Dosyayı indirerek açabilir ya da yeniden hazırlayabilirsin.'):'Dosya bu tarayıcıda oynatılamadı veya süresi doldu. Dosyayı indirerek açabilir ya da yeniden hazırlayabilirsin.');
-    }
-  });
-  const player=isAudio?buildCustomAudioPlayer(media,job):buildCustomVideoPlayer(media,job);
-  disposeActivePlayer=()=>player.dispose();
-  $('previewContent').append(player.el);
-  media.src='api/jobs/'+id+'/watch';
+  const isAnimImg=!isAudio&&(job.clip_format==='gif'||job.clip_format==='webp');
+  if(isAnimImg){
+    const wrap=document.createElement('div');wrap.className='akis-animated-preview';
+    const img=document.createElement('img');
+    img.src='api/jobs/'+id+'/watch';
+    img.alt=job.title||(window.__t ? window.__t('js.prepared_file', 'Hazırlanan dosya'):'Hazırlanan dosya');
+    img.addEventListener('error',()=>{
+      if(img.isConnected){
+        $('previewNotice').textContent=(window.__t ? window.__t('js.file_could_not_play_in_this', 'Dosya bu tarayıcıda oynatılamadı veya süresi doldu. Dosyayı indirerek açabilir ya da yeniden hazırlayabilirsin.'):'Dosya bu tarayıcıda oynatılamadı veya süresi doldu. Dosyayı indirerek açabilir ya da yeniden hazırlayabilirsin.');
+      }
+    });
+    wrap.append(img);
+    $('previewContent').append(wrap);
+  }else{
+    const media=document.createElement(isAudio?'audio':'video');
+    media.preload='metadata';media.setAttribute('playsinline','');
+    media.setAttribute('aria-label',job.title||(window.__t ? window.__t('js.prepared_file', 'Hazırlanan dosya'):'Hazırlanan dosya'));
+    media.addEventListener('error',()=>{
+      if(media.isConnected){
+        $('previewNotice').textContent=(window.__t ? window.__t('js.file_could_not_play_in_this', 'Dosya bu tarayıcıda oynatılamadı veya süresi doldu. Dosyayı indirerek açabilir ya da yeniden hazırlayabilirsin.'):'Dosya bu tarayıcıda oynatılamadı veya süresi doldu. Dosyayı indirerek açabilir ya da yeniden hazırlayabilirsin.');
+      }
+    });
+    const player=isAudio?buildCustomAudioPlayer(media,job):buildCustomVideoPlayer(media,job);
+    disposeActivePlayer=()=>player.dispose();
+    $('previewContent').append(player.el);
+    media.src='api/jobs/'+id+'/watch';
+  }
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   $('filePreview').scrollIntoView({block:'nearest',behavior:reduced?'instant':'smooth'});
 });
@@ -629,7 +647,7 @@ function photoIcon(type){
 }
 let photoViewer=null,viewerImage=null,viewerAmbient=null,viewerIndex=0,viewerItems=[],viewerJob=null,viewerTrigger=null,viewerSeq=0;
 function closePhotoViewer(){if(photoViewer?.open)photoViewer.close();if(viewerImage)viewerImage.removeAttribute('src');if(viewerAmbient){viewerAmbient.removeAttribute('src');viewerAmbient.hidden=true;}photoViewer?.classList.remove('has-ambient');viewerItems=[];viewerJob=null;}
-function photoEndpoint(id,index){return 'api/jobs/'+encodeURIComponent(id)+'/items/'+index+'/file';}
+function photoEndpoint(id,index){const n=Number.parseInt(index,10);return 'api/jobs/'+encodeURIComponent(id)+'/items/'+(Number.isFinite(n)&&n>=0?n:0)+'/file';}
 function ensurePhotoViewer(){
   if(photoViewer)return;
   photoViewer=document.createElement('dialog');photoViewer.className='photo-viewer';photoViewer.setAttribute('aria-labelledby','photoViewerTitle');
@@ -702,6 +720,15 @@ function renderPhotoGallery(job){
 
 $('subtitleModeSelect')?.addEventListener('change',()=>{
   if(typeof syncPowerOptionVisibility==='function')syncPowerOptionVisibility(outputMode,inspectedJob);
+});
+$('clipFormatSelect')?.addEventListener('change',()=>{
+  if(typeof handleClipFormatChange==='function')handleClipFormatChange(inspectedJob);
+  if(typeof syncPowerOptionVisibility==='function')syncPowerOptionVisibility(outputMode,inspectedJob);
+  if(typeof updatePrepareButton==='function'&&readyForSelection&&inspectedJob)updatePrepareButton(activeEntrySource(inspectedJob));
+});
+$('muteAudioToggle')?.addEventListener('change',()=>{
+  if(typeof syncPowerOptionVisibility==='function')syncPowerOptionVisibility(outputMode,inspectedJob);
+  if(typeof updatePrepareButton==='function'&&readyForSelection&&inspectedJob)updatePrepareButton(activeEntrySource(inspectedJob));
 });
 $('audioFormatSelect')?.addEventListener('change',()=>{
   if(typeof renderQualities==='function'&&readyForSelection&&inspectedJob)renderQualities(activeEntrySource(inspectedJob)?.qualities||[]);

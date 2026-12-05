@@ -503,10 +503,11 @@ class RemoteWorkerClient:
 
         # Apply updated metadata fields
         sync_fields = (
-            'title', 'duration', 'chapters', 'subtitles', 'clip_start', 'clip_end',
+            'title', 'duration', 'chapters', 'subtitles', 'audio_tracks', 'clip_start', 'clip_end',
             'subtitle_lang', 'subtitle_mode', 'subtitle_file', 'sponsorblock',
             'sponsorblock_segments', 'sponsorblock_removed_seconds',
-            'audio_format', 'loudnorm', 'embed_cover', 'thumbnail', 'qualities', 'quality_labels', 'max_height',
+            'audio_format', 'loudnorm', 'embed_cover', 'mute_audio', 'clip_format', 'audio_lang',
+            'thumbnail', 'qualities', 'quality_labels', 'max_height',
             'estimates', 'best_source_bytes', 'audio_available', 'audio_only', 'mode', 'quality',
             'requested_quality', 'selected_video', 'video_entries', 'photo_post',
             'mixed_photo_count', 'photo_music', 'media_type', 'items', 'image_count',

@@ -1,4 +1,4 @@
-const CACHE = 'linkten-shell-v6672149';
+const CACHE = 'linkten-shell-v7646878';
 const BASE = new URL('./', self.registration.scope).pathname;
 const OFFLINE_HOME = BASE + '?shell=1';
 const OFFLINE_PAGE = BASE + 'offline';
@@ -8,15 +8,15 @@ const SHELL = [
   'static/common.js?v=9961583',
   'static/theme.js?v=7419219',
   'static/style.css?v=3029615',
-  'static/result.css?v=8912049',
+  'static/result.css?v=1673025',
   'static/home.css?v=7799329',
   'static/mobile.css?v=9571504',
   'static/grain.svg?v=2780108',
   'static/platforms.js?v=4063551',
   'static/enhancements.js?v=1692569',
-  'static/app.js?v=2964267',
-  'static/download-options.js?v=4013071',
-  'static/preparation.js?v=6158031',
+  'static/app.js?v=5671130',
+  'static/download-options.js?v=4016076',
+  'static/preparation.js?v=6597348',
   'static/extras.js?v=5089857',
   'static/music-search.js?v=3125527',
   'static/home.js?v=7083561',
@@ -25,7 +25,7 @@ const SHELL = [
   'static/linkten.svg?v=1442673',
   'static/icon-192.png?v=2428916',
   'static/icon-512.png?v=1045619',
-  'static/manifest.webmanifest?v=3835974',
+  'static/manifest.webmanifest?v=1080016',
 ].map((asset) => BASE + asset).concat(OFFLINE_HOME, OFFLINE_PAGE);
 const SHELL_SET = new Set(SHELL.map((path) => new URL(path, self.location.origin).href));
 

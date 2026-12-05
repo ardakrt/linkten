@@ -5,7 +5,7 @@ import mimetypes
 import re
 import secrets
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 mimetypes.add_type('application/manifest+json', '.webmanifest')
 
@@ -30,6 +30,7 @@ def _public_queue_job(ctx, job):
         result['file_expires_at'] = job.get('_expires_at') or job['updated'] + ctx.TTL
     result.setdefault('chapters', [])
     result.setdefault('subtitles', [])
+    result.setdefault('audio_tracks', [])
     return result
 
 
@@ -704,12 +705,72 @@ def register_web(ctx):
     def service_worker():
         return send_file(ctx.ROOT / 'static' / 'sw.js', mimetype='application/javascript')
 
+    _PREFIX_BLOCKED_FIRST_SEGMENTS = frozenset({
+        'api', 'admin', 'static', 's', 'internal', 'indir',
+        'gecmis', 'ayarlar', 'profil', 'gizlilik', 'kullanim',
+        'kullanim-sartlari', 'destek', 'offline', 'sw.js',
+        'robots.txt', 'sitemap.xml', 'sitemap-main.xml', 'favicon.ico',
+    })
+
+    def _resolve_prefix_shortcut_url(raw_target, raw_query=''):
+        """Safely reconstruct and validate a media URL from a prefix-shortcut path like /https://youtu.be/..."""
+        cleaned = str(raw_target or '').strip().lstrip('/')
+        if not cleaned or len(cleaned) > 2048:
+            return None
+        first_seg = cleaned.split('/', 1)[0].lower()
+        if not first_seg or first_seg.startswith('@') or first_seg in _PREFIX_BLOCKED_FIRST_SEGMENTS:
+            return None
+        low = cleaned.lower()
+        if low.startswith('https://'):
+            candidate = 'https://' + cleaned[8:]
+        elif low.startswith('http://'):
+            candidate = 'https://' + cleaned[7:]
+        elif low.startswith('https:/'):
+            candidate = 'https://' + cleaned[7:].lstrip('/')
+        elif low.startswith('http:/'):
+            candidate = 'https://' + cleaned[6:].lstrip('/')
+        elif first_seg in getattr(ctx, 'HOSTS', ()):
+            candidate = 'https://' + cleaned
+        else:
+            return None
+        query_str = str(raw_query or '').strip()
+        if query_str and '?' not in candidate:
+            candidate = f'{candidate}?{query_str}'
+        try:
+            canonical_url, _platform = ctx.validate_url(candidate)
+        except (ValueError, TypeError, OSError):
+            return None
+        return canonical_url
+
+    def _prefix_shortcut_redirect(req_path):
+        raw_target = req_path or ''
+        if base and raw_target.startswith(base + '/'):
+            raw_target = raw_target[len(base) + 1:]
+        raw_query = (request.query_string or b'').decode('utf-8', 'ignore')
+        canonical_url = _resolve_prefix_shortcut_url(raw_target, raw_query)
+        if not canonical_url:
+            return None
+        host_only = (request.host or '').lower().split(':', 1)[0]
+        is_root_domain = (
+            host_only in ('linkten.app', 'www.linkten.app')
+            and request.headers.get('X-Forwarded-Proto') == 'https'
+        )
+        home_prefix = '/' if (not base or is_root_domain) else (base.rstrip('/') + '/')
+        resp = redirect(f'{home_prefix}?url={quote(canonical_url, safe="")}', code=302)
+        resp.headers['Cache-Control'] = 'no-store'
+        resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        return resp
+
     @flask_app.errorhandler(404)
     def not_found_error(_error):
         path = request.path or ''
         api_prefixes = tuple(p for p in (f'{base}/api/', '/api/', f'{base}/internal/', '/internal/') if p)
         if path.startswith(api_prefixes):
             return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
+        if request.method in ('GET', 'HEAD'):
+            shortcut_resp = _prefix_shortcut_redirect(path)
+            if shortcut_resp is not None:
+                return shortcut_resp
         return _generic_html_404()
 
     ctx.is_allowed_extension_origin = is_allowed_extension_origin

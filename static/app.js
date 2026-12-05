@@ -47,6 +47,18 @@ function setAmbientSource(url){
   linkAmbient?.closest('.workspace')?.classList.toggle('has-ambient',hasAmbient);
   document.body.classList.toggle('has-scene-ambient',hasAmbient);
 }
+function syncCoverDownloadButton(url){
+  const btn=$('coverDownloadButton');
+  if(!btn)return;
+  const ok=Boolean(jobId&&url&&/^https:\/\//.test(url));
+  btn.hidden=!ok;
+  if(ok){
+    const idxSuffix=(inspectedJob?.video_entries?.length>1&&selectedVideoIndex>1)?('?video_index='+selectedVideoIndex):'';
+    btn.href='api/jobs/'+encodeURIComponent(jobId)+'/cover'+idxSuffix;
+  }else{
+    btn.removeAttribute('href');
+  }
+}
 function setResultThumbnail(url){
   const thumb=$('thumbnail');
   if(url&&/^https:\/\//.test(url)){
@@ -57,6 +69,7 @@ function setResultThumbnail(url){
     thumb.hidden=true;
     setAmbientSource(null);
   }
+  syncCoverDownloadButton(url);
 }
 function applyEntryMetadata(entry){
   if(!entry)return;
@@ -88,7 +101,7 @@ function formatTrackClock(seconds){
   return m+':'+String(s).padStart(2,'0');
 }
 
-async function prepareSingleMusicTrack(trackUrl,trackMeta=null,chosenRate=320,{chosenMode='audio'}={}){
+async function prepareSingleMusicTrack(trackUrl,trackMeta=null,chosenRate=320,{chosenMode='audio',audioFormat='mp3',embedCover=true,loudnorm=false}={}){
   if(jobId){keepMainJob(jobId,currentUrl,currentJob||{status:'inspecting'});}
   clearFilePreview();resetDownloadedFileState();selectedQuality=null;selectedVideoIndex=1;currentJob=null;currentUrl=trackUrl;
   $('url').value=trackUrl;updateDetectedPlatform();
@@ -97,14 +110,22 @@ async function prepareSingleMusicTrack(trackUrl,trackMeta=null,chosenRate=320,{c
   const token=++generation;jobId=null;clearTimeout(timer);setActive(true);
   arrangeQueue();jobQuality=chosenRate;outputMode=chosenMode;readyForSelection=false;
   $('qualitySettings').hidden=true;$('result').hidden=false;$('video').hidden=true;$('completed').hidden=true;$('busy').hidden=false;
-  setProgress();$('statusText').textContent=(window.__t ? window.__t('js.preparing_mode', '{mode} hazırlanıyor…',{mode:chosenMode==='audio'?'MP3':'Video'}):(chosenMode==='audio'?'MP3':'Video')+' hazırlanıyor…');
+  const fmtUpper=chosenMode==='audio'?String(audioFormat||'mp3').toUpperCase():'Video';
+  setProgress();$('statusText').textContent=(window.__t ? window.__t('js.preparing_mode', '{mode} hazırlanıyor…',{mode:fmtUpper}):fmtUpper+' hazırlanıyor…');
   if(trackMeta?.title){
     $('title').textContent=trackMeta.artist&&!trackMeta.title.toLowerCase().includes(trackMeta.artist.toLowerCase())?trackMeta.artist+' - '+trackMeta.title:trackMeta.title;
     if(trackMeta.thumbnail)setResultThumbnail(trackMeta.thumbnail);
   }
-  const payload={url:trackUrl,mode:chosenMode,quality:chosenRate};
+  const payload={url:trackUrl,mode:chosenMode,quality:chosenMode==='audio'&&audioFormat==='flac'?'lossless':chosenRate};
+  if(chosenMode==='audio'){
+    payload.audio_format=audioFormat||'mp3';
+    payload.embed_cover=Boolean(embedCover);
+    if(loudnorm)payload.loudnorm=true;
+  }
   if(trackMeta&&typeof trackMeta==='object')payload.track=trackMeta;
-  const rateLabel=chosenMode==='audio'?'MP3 ('+chosenRate+' kbps)':'MP4 ('+(chosenRate==='best'?(window.__t ? window.__t('js.source', 'Kaynak'):'Kaynak'):chosenRate+'p')+')';
+  const rateLabel=chosenMode==='audio'
+    ?(audioFormat==='flac'?'FLAC ('+(window.__t ? window.__t('js.lossless', 'Kayıpsız'):'Kayıpsız')+')':fmtUpper+' ('+chosenRate+' kbps)')
+    :'MP4 ('+(chosenRate==='best'?(window.__t ? window.__t('js.source', 'Kaynak'):'Kaynak'):chosenRate+'p')+')';
   try{
     const res=await api('inspect',payload);
     if(token!==generation)return;
@@ -132,18 +153,24 @@ function renderSpotifyCollection(job){
   }
   resCard?.classList.toggle('is-spotify-wide',tracks.length>=8);
   resCard?.classList.toggle('is-spotify-xl',tracks.length>=18);
-  const MAX_SELECT=100;
+  const DEFAULT_MAX_SELECT=100;
+  const FLAC_MAX_SELECT=10;
   const isVideoCol=Boolean(job?.collection_video_allowed||(job?.collection_platform&&job.collection_platform!=='Spotify'));
   const colPlatform=job?.collection_platform||job?.platform||'Spotify';
+  const audioFormats=['mp3','m4a','opus','flac'];
   const audioRates=[320,192,128];
   const videoRates=['best',1080,720,480,360];
   const favAudio=Number(typeof favoriteQuality==='function'?favoriteQuality('audio'):0);
   const favVideoRaw=typeof favoriteQuality==='function'?favoriteQuality('video'):'';
   const favVideo=favVideoRaw==='best'?'best':Number(favVideoRaw);
   let chosenMode=isVideoCol&&job?.mode==='video'?'video':'audio';
+  let chosenAudioFormat='mp3';
   let chosenAudioRate=audioRates.includes(favAudio)?favAudio:320;
   let chosenVideoRate=videoRates.includes(favVideo)?favVideo:720;
   let chosenRate=chosenMode==='audio'?chosenAudioRate:chosenVideoRate;
+  let embedCover=true;
+  let loudnorm=false;
+  const effectiveMax=()=>chosenMode==='audio'&&chosenAudioFormat==='flac'?FLAC_MAX_SELECT:DEFAULT_MAX_SELECT;
   const selected=new Set(tracks.slice(0,Math.min(tracks.length,5)).map(t=>t.url));
   let filterText='';
   let enqueuing=false;
@@ -167,14 +194,15 @@ function renderSpotifyCollection(job){
   if(isVideoCol){
     const modeWrap=document.createElement('div');modeWrap.className='spotify-rate-pills spotify-mode-pills';modeWrap.setAttribute('role','group');modeWrap.setAttribute('aria-label',(window.__t ? window.__t('js.file_type', 'Dosya türü'):'Dosya türü'));
     const modeButtons=[];
-    for(const [mKey,mText] of [['audio',(window.__t ? window.__t('js.audio_mp3', 'Ses · MP3'):'Ses · MP3')],['video',(window.__t ? window.__t('js.video_mp4', 'Video · MP4'):'Video · MP4')]]){
+    for(const [mKey,mText] of [['audio',(window.__t ? window.__t('js.audio_short', 'Ses'):'Ses')],['video',(window.__t ? window.__t('js.video_mp4', 'Video · MP4'):'Video · MP4')]]){
       const mb=document.createElement('button');mb.type='button';mb.className='spotify-rate-pill';
       mb.textContent=mText;mb.dataset.mode=mKey;
       mb.setAttribute('aria-pressed',String(mKey===chosenMode));
       mb.addEventListener('click',()=>{
         chosenMode=mKey;
-        chosenRate=chosenMode==='audio'?chosenAudioRate:chosenVideoRate;
+        chosenRate=chosenMode==='audio'?(chosenAudioFormat==='flac'?'lossless':chosenAudioRate):chosenVideoRate;
         for(const b of modeButtons)b.setAttribute('aria-pressed',String(b.dataset.mode===chosenMode));
+        syncAudioFormatUI();
         rebuildRatePills();
         syncFooter();
       });
@@ -183,7 +211,58 @@ function renderSpotifyCollection(job){
     }
     controls.append(modeWrap);
   }
+  const fmtWrap=document.createElement('div');fmtWrap.className='spotify-rate-pills spotify-fmt-pills';fmtWrap.setAttribute('role','group');fmtWrap.setAttribute('aria-label',(window.__t ? window.__t('index.audio_format', 'Ses biçimi'):'Ses biçimi'));
+  const fmtButtons=[];
+  for(const fKey of audioFormats){
+    const fb=document.createElement('button');fb.type='button';fb.className='spotify-rate-pill';
+    fb.textContent=fKey.toUpperCase();fb.dataset.fmt=fKey;
+    fb.setAttribute('aria-pressed',String(fKey===chosenAudioFormat));
+    fb.addEventListener('click',()=>{
+      chosenAudioFormat=fKey;
+      chosenRate=fKey==='flac'?'lossless':chosenAudioRate;
+      for(const b of fmtButtons)b.setAttribute('aria-pressed',String(b.dataset.fmt===chosenAudioFormat));
+      const maxCap=effectiveMax();
+      if(selected.size>maxCap){
+        const keep=[...selected].slice(0,maxCap);
+        selected.clear();
+        for(const u of keep)selected.add(u);
+        syncSelectionVisuals();
+        announce(window.__t ? window.__t('js.flac_max_10_tracks', 'FLAC kayıpsız indirmede tek seferde en fazla 10 parça seçilebilir.'):'FLAC kayıpsız indirmede tek seferde en fazla 10 parça seçilebilir.');
+      }
+      syncAudioFormatUI();
+      rebuildRatePills();
+      syncFooter();
+    });
+    fmtButtons.push(fb);
+    fmtWrap.append(fb);
+  }
   const rateWrap=document.createElement('div');rateWrap.className='spotify-rate-pills';rateWrap.setAttribute('role','group');rateWrap.setAttribute('aria-label','Kalite');
+  const audioOptsWrap=document.createElement('div');audioOptsWrap.className='spotify-audio-opts';
+  const coverPill=document.createElement('button');coverPill.type='button';coverPill.className='quiet spotify-opt-pill';
+  coverPill.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg><span>'+(window.__t ? window.__t('js.square_cover_id3', 'Kare kapak + ID3'):'Kare kapak + ID3')+'</span>';
+  coverPill.setAttribute('aria-pressed',String(embedCover));
+  coverPill.addEventListener('click',()=>{
+    embedCover=!embedCover;
+    coverPill.setAttribute('aria-pressed',String(embedCover));
+  });
+  const loudPill=document.createElement('button');loudPill.type='button';loudPill.className='quiet spotify-opt-pill';
+  loudPill.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 14h2v4H4zm5-6h2v10H9zm5-3h2v13h-2zm5 5h2v8h-2z"/></svg><span>'+(window.__t ? window.__t('js.normalize_loudness_short', 'Ses eşitle'):'Ses eşitle')+'</span>';
+  loudPill.setAttribute('aria-pressed',String(loudnorm));
+  loudPill.addEventListener('click',()=>{
+    loudnorm=!loudnorm;
+    loudPill.setAttribute('aria-pressed',String(loudnorm));
+  });
+  audioOptsWrap.append(coverPill,loudPill);
+
+  function syncAudioFormatUI(){
+    const isAud=chosenMode==='audio';
+    fmtWrap.hidden=!isAud;
+    audioOptsWrap.hidden=!isAud;
+    rateWrap.hidden=isAud&&chosenAudioFormat==='flac';
+    const opusSelected=isAud&&chosenAudioFormat==='opus';
+    coverPill.disabled=opusSelected;
+    coverPill.title=opusSelected?(window.__t ? window.__t('js.opus_no_cover_note', 'Opus dosyalarına kapak görseli gömülemez'):'Opus dosyalarına kapak görseli gömülemez'):'';
+  }
   function rebuildRatePills(){
     const choices=chosenMode==='audio'?audioRates:videoRates;
     rateWrap.replaceChildren();
@@ -203,9 +282,10 @@ function renderSpotifyCollection(job){
       rateWrap.append(b);
     }
   }
+  syncAudioFormatUI();
   rebuildRatePills();
   const toggleAll=document.createElement('button');toggleAll.type='button';toggleAll.className='quiet spotify-toggle-all';
-  controls.append(rateWrap,toggleAll);
+  controls.append(fmtWrap,rateWrap,audioOptsWrap,toggleAll);
   head.append(searchWrap,controls);
 
   const list=document.createElement('div');list.className='spotify-track-list';
@@ -230,16 +310,25 @@ function renderSpotifyCollection(job){
     addAllBtn.disabled=true;
     enqueueBtn.disabled=true;
     message();
-    const rateLabel=chosenMode==='audio'?'MP3 ('+chosenRate+' kbps)':'MP4 ('+(chosenRate==='best'?(window.__t ? window.__t('js.source', 'Kaynak'):'Kaynak'):chosenRate+'p')+')';
+    const maxCap=effectiveMax();
+    const fmtUpper=chosenAudioFormat.toUpperCase();
+    const rateLabel=chosenMode==='audio'
+      ?(chosenAudioFormat==='flac'?'FLAC ('+(window.__t ? window.__t('js.lossless', 'Kayıpsız'):'Kayıpsız')+')':fmtUpper+' ('+chosenRate+' kbps)')
+      :'MP4 ('+(chosenRate==='best'?(window.__t ? window.__t('js.source', 'Kaynak'):'Kaynak'):chosenRate+'p')+')';
     try{
       if(openSingle&&urls.length===1){
-        await prepareSingleMusicTrack(urls[0],null,chosenRate,{chosenMode});
+        await prepareSingleMusicTrack(urls[0],null,chosenRate,{chosenMode,audioFormat:chosenAudioFormat,embedCover,loudnorm});
         return;
       }
       if(urls.length>=2&&typeof setQueueArchiveName==='function'){
         setQueueArchiveName(job.title||(window.__t ? window.__t('js.playlist', 'Oynatma-Listesi'):'Oynatma-Listesi'));
       }
-      const batchPayload={urls:urls.slice(0,MAX_SELECT),mode:chosenMode,quality:chosenRate};
+      const batchPayload={urls:urls.slice(0,maxCap),mode:chosenMode,quality:chosenMode==='audio'&&chosenAudioFormat==='flac'?'lossless':chosenRate};
+      if(chosenMode==='audio'){
+        batchPayload.audio_format=chosenAudioFormat;
+        batchPayload.embed_cover=Boolean(embedCover&&chosenAudioFormat!=='opus');
+        if(loudnorm)batchPayload.loudnorm=true;
+      }
       if(job?.id)batchPayload.collection_id=job.id;
       const result=await api('batch',batchPayload);
       if(result.items.length>=2&&typeof registerAutoZipBatch==='function'){
@@ -274,33 +363,38 @@ function renderSpotifyCollection(job){
   }
 
   function syncFooter(){
+    const maxCap=effectiveMax();
     const count=selected.size;
     const totalShown=tracks.length;
     const totalAll=Number(job.spotify_total||totalShown);
     const capNote=totalAll>totalShown?' · '+totalShown+'/'+totalAll+' '+(window.__t ? window.__t('js.tracks', 'parça'):'parça'):'';
     const selectedSecs=tracks.reduce((sum,t)=>selected.has(t.url)?sum+(Number(t.duration)||0):sum,0);
-    const estKbps=chosenMode==='audio'?Number(chosenRate):({best:4000,1080:3200,720:1700,480:900,360:450}[chosenRate]||1700);
+    const estKbps=chosenMode==='audio'?(chosenAudioFormat==='flac'?920:Number(chosenRate)):({best:4000,1080:3200,720:1700,480:900,360:450}[chosenRate]||1700);
     const estBytes=selectedSecs>0?Math.round(selectedSecs*estKbps*1000/8):0;
     const estNote=estBytes&&typeof AkisCommon!=='undefined'?(' · ~'+AkisCommon.formatBytes(estBytes)):'';
-    const fmtLabel=chosenMode==='audio'?('MP3 '+chosenRate+' kbps'):('MP4 · '+(chosenRate==='best'?(window.__t ? window.__t('js.source', 'Kaynak'):'Kaynak'):chosenRate+'p'));
+    const fmtUpper=chosenAudioFormat.toUpperCase();
+    const fmtLabel=chosenMode==='audio'
+      ?(chosenAudioFormat==='flac'?('FLAC '+(window.__t ? window.__t('js.lossless', 'Kayıpsız'):'Kayıpsız')):(fmtUpper+' '+chosenRate+' kbps'))
+      :('MP4 · '+(chosenRate==='best'?(window.__t ? window.__t('js.source', 'Kaynak'):'Kaynak'):chosenRate+'p'));
     const unitWord=isVideoCol?(window.__t ? window.__t('js.item_s', 'öğe'):'öğe'):(window.__t ? window.__t('js.tracks_2', 'şarkı'):'şarkı');
+    const flacCapHint=(chosenMode==='audio'&&chosenAudioFormat==='flac'&&totalShown>FLAC_MAX_SELECT)?(' · '+(window.__t ? window.__t('js.max_10_flac', 'maks. 10'):'maks. 10')):'';
     summary.textContent=count
-      ?(window.__t ? window.__t('js.count_unit_selected', '{count} {unit} seçildi · ',{count,unit:unitWord}):`${count} ${unitWord} seçildi · `)+fmtLabel+estNote+capNote
-      :(window.__t ? window.__t('js.tap_row_to_select', 'Satıra dokunarak seç · '):'Satıra dokunarak seç · ')+fmtLabel+capNote;
+      ?(window.__t ? window.__t('js.count_unit_selected', '{count} {unit} seçildi · ',{count,unit:unitWord}):`${count} ${unitWord} seçildi · `)+fmtLabel+estNote+flacCapHint+capNote
+      :(window.__t ? window.__t('js.tap_row_to_select', 'Satıra dokunarak seç · '):'Satıra dokunarak seç · ')+fmtLabel+flacCapHint+capNote;
     const visible=filteredTracks();
     const visibleSelected=visible.filter(t=>selected.has(t.url)).length;
-    const allVisibleSelected=visible.length>0&&visibleSelected===Math.min(MAX_SELECT,visible.length);
-    const allTracksSelected=count===Math.min(MAX_SELECT,totalShown);
+    const allVisibleSelected=visible.length>0&&visibleSelected===Math.min(maxCap,visible.length);
+    const allTracksSelected=count===Math.min(maxCap,totalShown);
     addAllBtn.hidden=allTracksSelected||totalShown<=1;
     addAllBtn.disabled=enqueuing;
-    addAllBtn.textContent=(window.__t ? window.__t('js.download_all_as_zip', 'Tümünü ZIP indir ('):'Tümünü ZIP indir (')+Math.min(MAX_SELECT,totalShown)+')';
+    addAllBtn.textContent=(window.__t ? window.__t('js.download_all_as_zip', 'Tümünü ZIP indir ('):'Tümünü ZIP indir (')+Math.min(maxCap,totalShown)+')';
     enqueueBtn.disabled=enqueuing||count===0;
     enqueueBtn.textContent=count===1
-      ?(chosenMode==='audio'?'MP3 indir →':(window.__t ? window.__t('js.download_video', 'Videoyu indir →'):'Videoyu indir →'))
+      ?(chosenMode==='audio'?(fmtUpper+' '+(window.__t ? window.__t('js.download_arrow', 'indir →'):'indir →')):(window.__t ? window.__t('js.download_video', 'Videoyu indir →'):'Videoyu indir →'))
       :count>=2
         ?(allTracksSelected?(window.__t ? window.__t('js.download_all_as_zip', 'Tümünü ZIP indir ('):'Tümünü ZIP indir (')+count+') →':'ZIP olarak indir ('+count+') →')
         :(isVideoCol?(window.__t ? window.__t('js.select_item', 'Öğe seç'):'Öğe seç'):(window.__t ? window.__t('js.select_track', 'Şarkı seç'):'Şarkı seç'));
-    toggleAll.textContent=allVisibleSelected?(window.__t ? window.__t('js.clear_selection', 'Seçimi temizle'):'Seçimi temizle'):(window.__t ? window.__t('js.select_all', 'Tümünü seç ('):'Tümünü seç (')+Math.min(MAX_SELECT,visible.length)+')';
+    toggleAll.textContent=allVisibleSelected?(window.__t ? window.__t('js.clear_selection', 'Seçimi temizle'):'Seçimi temizle'):(window.__t ? window.__t('js.select_all', 'Tümünü seç ('):'Tümünü seç (')+Math.min(maxCap,visible.length)+')';
   }
 
   const rowEntries=[];
@@ -338,10 +432,11 @@ function renderSpotifyCollection(job){
       const cb=document.createElement('input');cb.type='checkbox';cb.className='spotify-check-input';cb.checked=selected.has(track.url);
       cb.setAttribute('aria-label',track.title+(window.__t ? window.__t('js.select', ' seç'):' seç'));
       const applyToggle=(checked)=>{
+        const maxCap=effectiveMax();
         if(checked){
-          if(selected.size>=MAX_SELECT){
+          if(selected.size>=maxCap){
             cb.checked=false;
-            announce(window.__t ? window.__t('js.you_can_select_up_to_max', 'Tek seferde en fazla {max} şarkı seçebilirsin.',{max:MAX_SELECT}):'Tek seferde en fazla '+MAX_SELECT+' şarkı seçebilirsin.');
+            announce(window.__t ? window.__t('js.you_can_select_up_to_max', 'Tek seferde en fazla {max} şarkı seçebilirsin.',{max:maxCap}):'Tek seferde en fazla '+maxCap+' şarkı seçebilirsin.');
             return;
           }
           selected.add(track.url);
@@ -354,6 +449,17 @@ function renderSpotifyCollection(job){
       checkBox.innerHTML='<svg viewBox="0 0 16 16" width="12" height="12"><path d="M3.4 8.3 6.5 11.4 12.6 4.8"/></svg>';
       const num=document.createElement('span');num.className='spotify-track-num';num.textContent=String(track.index).padStart(2,'0');
       checkWrap.append(cb,checkBox,num);
+
+      const thumbWrap=document.createElement('span');thumbWrap.className='spotify-track-thumb';thumbWrap.setAttribute('aria-hidden','true');
+      const thumbSrc=track.thumbnail||job.thumbnail||'';
+      if(thumbSrc&&/^https:\/\//.test(thumbSrc)){
+        const img=document.createElement('img');
+        img.src=thumbSrc;img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
+        img.addEventListener('error',()=>{thumbWrap.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 17V6l10-2v11"/><circle cx="6" cy="17" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>';});
+        thumbWrap.append(img);
+      }else{
+        thumbWrap.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15"><path d="M9 17V6l10-2v11"/><circle cx="6" cy="17" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>';
+      }
 
       const copy=document.createElement('div');copy.className='spotify-track-copy';
       const titleBtn=document.createElement('button');titleBtn.type='button';titleBtn.className='spotify-track-title';
@@ -372,7 +478,7 @@ function renderSpotifyCollection(job){
       const dlBtn=document.createElement('button');dlBtn.type='button';dlBtn.className='quiet spotify-track-dl';
       dlBtn.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>';
       dlBtn.title=(window.__t ? window.__t('js.download_this_track_only', 'Sadece bu şarkıyı indir'):'Sadece bu şarkıyı indir');
-      dlBtn.setAttribute('aria-label',window.__t ? window.__t('js.title_download_single_mp3', '{title} · Tekli MP3 indir',{title:track.title}):track.title+' · Tekli MP3 indir');
+      dlBtn.setAttribute('aria-label',window.__t ? window.__t('js.title_download_single_mp3', '{title} · Tekli indir',{title:track.title}):track.title+' · Tekli indir');
       dlBtn.addEventListener('click',e=>{e.stopPropagation();queueTracks([track.url],dlBtn);});
 
       row.addEventListener('click',e=>{
@@ -381,7 +487,7 @@ function renderSpotifyCollection(job){
         applyToggle(cb.checked);
       });
 
-      row.append(checkWrap,copy,dur,dlBtn);
+      row.append(checkWrap,thumbWrap,copy,dur,dlBtn);
       frag.append(row);
       rowEntries.push({
         track,
@@ -401,23 +507,26 @@ function renderSpotifyCollection(job){
     filterTimer=setTimeout(applyFilter,120);
   });
   toggleAll.addEventListener('click',()=>{
+    const maxCap=effectiveMax();
     const visible=filteredTracks();
-    const targetCount=Math.min(MAX_SELECT,visible.length);
+    const targetCount=Math.min(maxCap,visible.length);
     const visSel=visible.filter(t=>selected.has(t.url)).length;
     if(visSel>=targetCount&&targetCount>0){
       for(const t of visible)selected.delete(t.url);
     }else{
       for(const t of visible){
-        if(selected.size>=MAX_SELECT)break;
+        if(selected.size>=maxCap)break;
         selected.add(t.url);
       }
     }
     syncSelectionVisuals();
   });
   addAllBtn.addEventListener('click',()=>{
-    for(const t of tracks.slice(0,MAX_SELECT))selected.add(t.url);
+    const maxCap=effectiveMax();
+    selected.clear();
+    for(const t of tracks.slice(0,maxCap))selected.add(t.url);
     syncSelectionVisuals();
-    queueTracks(tracks.slice(0,MAX_SELECT).map(t=>t.url),addAllBtn);
+    queueTracks(tracks.slice(0,maxCap).map(t=>t.url),addAllBtn);
   });
   enqueueBtn.addEventListener('click',()=>{
     const picked=[...selected];
@@ -461,8 +570,8 @@ let focusQueuePending = location.hash === '#queue';
 function extractShareTargetUrl(params) {
   for (const field of ['url', 'text', 'title']) {
     const text = params.get(field) || '';
-    for (const match of text.matchAll(/https:\/\/[^\s<>"']+/g)) {
-      const candidate = match[0].replace(/[.,;:!?)\]}>]+$/, '');
+    for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+      const candidate = match[0].replace(/^http:\/\//i, 'https://').replace(/[.,;:!?)\]}>]+$/, '');
       if (supportedLink(candidate)) return candidate;
     }
   }
@@ -474,6 +583,7 @@ let authRedirectPending = startParams.get('auth') === '1';
 const rawNextParam = startParams.get('next');
 let nextRedirectPending = rawNextParam && ALLOWED_NEXT_PAGES.has(rawNextParam) ? rawNextParam : '';
 const shareTargetUrl = extractShareTargetUrl(startParams);
+let shareTargetPending = shareTargetUrl || '';
 if (shareTargetUrl && $('url') && !$('url').value) {
   $('url').value = shareTargetUrl;
   if (typeof updateDetectedPlatform === 'function') updateDetectedPlatform();
@@ -495,10 +605,15 @@ function maybeRedirectNext() {
   return true;
 }
 async function resumeSharedDownload(){
-  if(!sharedLinkPending||!document.body.classList.contains('authenticated'))return;
-  const url=sharedLinkPending;sharedLinkPending='';
+  if ($('login') && !$('login').hidden) return;
+  const url = shareTargetPending || sharedLinkPending;
+  if (!url) return;
+  shareTargetPending = '';
+  sharedLinkPending = '';
   if(!supportedLink(url)){message((window.__t ? window.__t('js.shared_video_link_is_not_supported', 'Paylaşılan video bağlantısı desteklenmiyor.'):'Paylaşılan video bağlantısı desteklenmiyor.'));return;}
-  $('url').value=url;await start({automaticBest:true});
+  $('url').value=url;
+  if(typeof updateDetectedPlatform==='function')updateDetectedPlatform();
+  await start({automaticBest:false});
 }
 // A short-lived account snapshot serves both the current card and the queue.
 // Mutations and authentication changes invalidate it; nothing is stored offline.
@@ -774,7 +889,7 @@ function showAuth(authenticated, account = null, initialHome = null) {
     : (typeof restoreQueue === 'function' ? restoreQueue(!hasActiveSse()) : null);
   window.dispatchEvent(new CustomEvent('akis:session', {detail:{items:initialRecent,recentItems:initialRecent,queueItems:initialQueue,queue:restored}}));
   if(!authenticated){
-    Promise.resolve(restored).catch(()=>{});
+    Promise.resolve(restored).then(()=>resumeSharedDownload()).catch(()=>{});
   }else{
     Promise.resolve(restored).then(()=>{
       if(focusQueuePending){
@@ -789,10 +904,18 @@ function showAuth(authenticated, account = null, initialHome = null) {
 }
 function sizeLabel(value){return AkisCommon.formatBytes(value,{approx:true,fallback:'Boyut bilinmiyor'});}
 function qualityLabel(item){
-  const base=item.mode==='audio'
-    ?String(item.audio_format||'mp3').toUpperCase()+' · '+(item.quality==='lossless'?(window.__t ? window.__t('js.lossless', 'Kayıpsız'):'Kayıpsız'):item.quality+' kbps')
-    :(item.quality==='best'?(window.__t ? window.__t('js.source_quality', 'Kaynak kalitesi'):'Kaynak kalitesi'):item.quality+'p');
-  return item.sponsorblock?base+' · SponsorBlock':base;
+  const parts=[];
+  if(item.mode==='audio'){
+    parts.push(String(item.audio_format||'mp3').toUpperCase()+' · '+(item.quality==='lossless'?(window.__t ? window.__t('js.lossless', 'Kayıpsız'):'Kayıpsız'):item.quality+' kbps'));
+  }else{
+    const clipFmt=item.clip_format||'mp4';
+    if(clipFmt==='gif'||clipFmt==='webp')parts.push(clipFmt.toUpperCase());
+    parts.push(item.quality==='best'?(window.__t ? window.__t('js.source_quality', 'Kaynak kalitesi'):'Kaynak kalitesi'):item.quality+'p');
+    if(clipFmt==='mp4'&&item.mute_audio)parts.push(window.__t ? window.__t('js.muted_short', 'Sessiz'):'Sessiz');
+  }
+  if(item.audio_lang)parts.push(String(item.audio_lang).toUpperCase());
+  if(item.sponsorblock)parts.push('SponsorBlock');
+  return parts.join(' · ');
 }
 function formatRemovedSeconds(totalSec){
   const sec=Math.max(0,Math.round(Number(totalSec)||0));
@@ -880,9 +1003,16 @@ function updateTrimSummary(){
   const start=$('clipStart')?.value;
   const end=$('clipEnd')?.value;
   const range=start!==''&&end!==''&&Number(end)>Number(start)?fileClock(start)+'–'+fileClock(end):'';
-  for(const id of ['downloadTuningStatus','trimOptionsStatus']){
-    if($(id))$(id).textContent=range;
+  if($('trimOptionsStatus'))$('trimOptionsStatus').textContent=range;
+  const extras=[];
+  if(range)extras.push(range);
+  if(outputMode!=='audio'){
+    const clipFmt=$('clipFormatSelect')?.value||'mp4';
+    if(clipFmt==='gif')extras.push('GIF');
+    else if(clipFmt==='webp')extras.push('WebP');
+    else if($('muteAudioToggle')?.checked)extras.push(window.__t ? window.__t('js.muted_short', 'Sessiz'):'Sessiz');
   }
+  if($('downloadTuningStatus'))$('downloadTuningStatus').textContent=extras.join(' · ');
 }
 
 function resetFileOptions(){
@@ -917,10 +1047,15 @@ function updatePrepareButton(source){
   const button=$('quickDownloadButton');
   const audio=outputMode==='audio';
   const quality=selectedQuality;
+  const clipFmt=!audio?($('clipFormatSelect')?.value||'mp4'):'mp4';
+  const muted=!audio&&clipFmt==='mp4'&&Boolean($('muteAudioToggle')?.checked);
   const bytes=quality==='best'?source?.best_source_bytes:source?.estimates?.[outputMode]?.[String(quality)];
   const label=quality==='lossless'?flowText('Kayıpsız','Lossless'):quality==='best'?flowText('Kaynak','Source'):quality+(audio?' kbps':'p');
   const media=audio?flowText('sesi hazırla','audio'):flowText('videoyu hazırla','video');
-  if(!asksForQuality(source))button.textContent=flowText('İndir','Download');
+  if(clipFmt==='gif')button.textContent=window.__t ? window.__t('js.prepare_gif', 'GIF hazırla'):'GIF hazırla';
+  else if(clipFmt==='webp')button.textContent=window.__t ? window.__t('js.prepare_webp_sticker', 'WebP çıkartması hazırla'):'WebP çıkartması hazırla';
+  else if(muted)button.textContent=window.__t ? window.__t('js.prepare_muted_mp4', 'Sessiz MP4 hazırla'):'Sessiz MP4 hazırla';
+  else if(!asksForQuality(source))button.textContent=flowText('İndir','Download');
   else if(quality==='best')button.textContent=flowText('Videoyu kaynak kalitesinde hazırla','Prepare source-quality video');
   else button.textContent=flowText(label+' '+media,'Prepare '+label+' '+media);
   button.onclick=()=>{
@@ -931,7 +1066,7 @@ function updatePrepareButton(source){
     prepare(selectedQuality);
   };
   button.setAttribute('aria-describedby','quickDownloadHint');
-  $('quickDownloadHint').textContent=!asksForQuality(source)&&bytes?sizeLabel(bytes):'';
+  $('quickDownloadHint').textContent=!asksForQuality(source)&&bytes&&clipFmt==='mp4'?sizeLabel(bytes):'';
 }
 
 function renderQualities(values) {
@@ -978,7 +1113,7 @@ async function prepare(quality) {
   const token=generation, selectedId=jobId;
   readyForSelection=false; jobQuality=quality; message(); setActive(true);
   const extraPower=typeof readPowerDownloadOptions==='function'?readPowerDownloadOptions(outputMode,inspectedJob?.platform):{};
-  $('chosenQuality').textContent=qualityLabel({quality,mode:outputMode,audio_format:extraPower.audio_format,sponsorblock:extraPower.sponsorblock});
+  $('chosenQuality').textContent=qualityLabel({quality,mode:outputMode,audio_format:extraPower.audio_format,sponsorblock:extraPower.sponsorblock,clip_format:extraPower.clip_format,mute_audio:extraPower.mute_audio,audio_lang:extraPower.audio_lang});
   $('busy').hidden=false; $('statusText').textContent=(window.__t ? window.__t('js.preparing_video', 'Video hazırlanıyor…'):'Video hazırlanıyor…');
   setProgress();
   try {
@@ -2147,7 +2282,7 @@ function applyMainJobState(job, token){
     $('busy').hidden=true; $('completed').hidden=false; setActive(false);
     renderCompletedMedia(job);$('file').href='api/jobs/'+encodeURIComponent(jobId)+'/file';
     const completedSize=AkisCommon.formatBytes(job.size);
-    const completedKind=job.media_type==='image'?job.image_count+(window.__t ? window.__t('js.photos', ' fotoğraf'):' fotoğraf'):job.mode==='audio'?String(job.audio_format||'mp3').toUpperCase():'MP4';
+    const completedKind=job.media_type==='image'?job.image_count+(window.__t ? window.__t('js.photos', ' fotoğraf'):' fotoğraf'):job.mode==='audio'?String(job.audio_format||'mp3').toUpperCase():(job.clip_format==='gif'?'GIF':job.clip_format==='webp'?'WebP':(job.mute_audio?'MP4 · '+(window.__t ? window.__t('js.muted_short', 'Sessiz'):'Sessiz'):'MP4'));
     const expiry=AkisCommon.formatFileExpiry(job.file_expires_at);
     $('size').textContent=[completedSize,completedKind,expiry].filter(Boolean).join(' · ');
     const sbNote=$('sponsorblockNote');

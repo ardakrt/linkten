@@ -3563,7 +3563,7 @@ class Accounts:
         # Range requests and download-manager retries must not create duplicate rows.
         media_type = 'image' if job.get('media_type') == 'image' else 'video'
         keys = ('clip_start', 'clip_end', 'subtitle_mode', 'subtitle_lang', 'sponsorblock',
-                'audio_format', 'loudnorm', 'embed_cover')
+                'audio_format', 'loudnorm', 'embed_cover', 'mute_audio', 'clip_format', 'audio_lang')
         options = {key: job[key] for key in keys if job.get(key) is not None}
         if job.get('platform') == 'X' and type(job.get('selected_video')) is int:
             options['video_index'] = job['selected_video']
