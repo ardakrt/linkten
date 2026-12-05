@@ -1,4 +1,4 @@
-const CACHE = 'linkten-shell-v9233121';
+const CACHE = 'linkten-shell-v3313638';
 const BASE = new URL('./', self.registration.scope).pathname;
 const OFFLINE_HOME = BASE + '?shell=1';
 const OFFLINE_PAGE = BASE + 'offline';

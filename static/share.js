@@ -213,6 +213,7 @@
   }
 
   function createScrubber(media, fallbackDuration = 0) {
+    const isVideo = media?.tagName === 'VIDEO';
     const wrap = document.createElement('div');
     wrap.className = 'share-scrubber';
     wrap.tabIndex = 0;
@@ -234,16 +235,214 @@
     thumb.className = 'share-scrub-thumb';
     const tip = document.createElement('span');
     tip.className = 'share-scrub-tip';
-    tip.hidden = true;
 
-    track.append(buf, hoverFill, fill);
-    wrap.append(track, thumb, tip);
+    let previewWrap = null;
+    let previewFrame = null;
+    let previewCanvas = null;
+    let previewCtx = null;
+    let previewW = 160;
+    let previewH = 90;
+    let previewVideo = null;
+    let previewFailed = false;
+    let previewReady = false;
+    let previewSeeking = false;
+    let pendingTime = null;
+    let activeBucket = null;
+    let lastHoverRatio = null;
+    const frameCache = new Map();
+    const MAX_CACHED_FRAMES = 40;
+
+    if (isVideo) {
+      previewWrap = document.createElement('div');
+      previewWrap.className = 'share-scrub-preview is-time-only';
+      previewWrap.hidden = true;
+      previewFrame = document.createElement('div');
+      previewFrame.className = 'share-scrub-frame';
+      previewCanvas = document.createElement('canvas');
+      previewCanvas.className = 'share-scrub-canvas';
+      previewCtx = previewCanvas.getContext('2d', { alpha: false });
+      previewFrame.append(previewCanvas);
+      previewWrap.append(previewFrame, tip);
+      track.append(buf, hoverFill, fill);
+      wrap.append(track, thumb, previewWrap);
+    } else {
+      tip.hidden = true;
+      track.append(buf, hoverFill, fill);
+      wrap.append(track, thumb, tip);
+    }
 
     let dragging = false;
     const getDur = () =>
       Number.isFinite(media.duration) && media.duration > 0
         ? media.duration
         : Number(fallbackDuration) || 0;
+
+    function syncPreviewDimensions(vw, vh) {
+      if (!previewFrame || !previewCanvas || !vw || !vh) return;
+      const ratio = vw / vh;
+      if (ratio < 0.85) {
+        previewH = 144;
+        previewW = Math.max(76, Math.round(previewH * ratio));
+      } else if (ratio <= 1.15) {
+        previewW = 114;
+        previewH = 114;
+      } else {
+        previewW = 176;
+        previewH = Math.max(78, Math.round(previewW / ratio));
+      }
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      previewFrame.style.width = `${previewW}px`;
+      previewFrame.style.height = `${previewH}px`;
+      const targetCw = Math.round(previewW * dpr);
+      const targetCh = Math.round(previewH * dpr);
+      if (previewCanvas.width !== targetCw || previewCanvas.height !== targetCh) {
+        previewCanvas.width = targetCw;
+        previewCanvas.height = targetCh;
+      }
+    }
+
+    function bucketStep(dur) {
+      if (dur <= 20) return 0.25;
+      if (dur <= 90) return 0.5;
+      return Math.max(1, dur / 120);
+    }
+
+    function positionPreview(ratio) {
+      if (!previewWrap || ratio === null) return;
+      const rect = wrap.getBoundingClientRect();
+      if (!rect.width) return;
+      const cardW = previewWrap.offsetWidth || (previewReady ? previewW + 10 : 54);
+      const halfW = cardW / 2;
+      const px = Math.max(halfW + 2, Math.min(Math.max(halfW + 2, rect.width - halfW - 2), ratio * rect.width));
+      previewWrap.style.left = `${px}px`;
+    }
+
+    function paintFrame(source) {
+      if (!previewCtx || !previewCanvas || !previewWrap) return false;
+      try {
+        previewCtx.drawImage(source, 0, 0, previewCanvas.width, previewCanvas.height);
+        previewReady = true;
+        previewWrap.classList.remove('is-time-only');
+        positionPreview(lastHoverRatio);
+        return true;
+      } catch {
+        previewFailed = true;
+        previewWrap.classList.add('is-time-only');
+        return false;
+      }
+    }
+
+    function cacheCurrentFrame(bucketKey) {
+      if (!previewCanvas || previewFailed) return;
+      try {
+        const snap = document.createElement('canvas');
+        snap.width = previewCanvas.width;
+        snap.height = previewCanvas.height;
+        const sCtx = snap.getContext('2d', { alpha: false });
+        if (!sCtx) return;
+        sCtx.drawImage(previewCanvas, 0, 0);
+        if (frameCache.size >= MAX_CACHED_FRAMES) {
+          const oldestKey = frameCache.keys().next().value;
+          frameCache.delete(oldestKey);
+        }
+        frameCache.set(bucketKey, snap);
+      } catch {}
+    }
+
+    function flushPreviewSeek() {
+      if (!previewVideo || previewFailed || previewSeeking || pendingTime === null) return;
+      if (previewVideo.readyState < 1) return;
+      const target = pendingTime;
+      pendingTime = null;
+      previewSeeking = true;
+      try {
+        previewVideo.currentTime = target;
+      } catch {
+        previewSeeking = false;
+      }
+    }
+
+    function ensurePreviewVideo() {
+      if (!isVideo || previewVideo || previewFailed) return;
+      const src = media.currentSrc || media.getAttribute('src') || '';
+      if (!src) return;
+      const pv = document.createElement('video');
+      pv.muted = true;
+      pv.playsInline = true;
+      pv.preload = 'auto';
+      pv.crossOrigin = media.crossOrigin || null;
+      pv.src = src.split('#')[0];
+      previewVideo = pv;
+
+      pv.addEventListener('loadedmetadata', () => {
+        syncPreviewDimensions(pv.videoWidth || media.videoWidth, pv.videoHeight || media.videoHeight);
+        flushPreviewSeek();
+      });
+      pv.addEventListener('loadeddata', () => {
+        syncPreviewDimensions(pv.videoWidth || media.videoWidth, pv.videoHeight || media.videoHeight);
+        if (pendingTime !== null) {
+          flushPreviewSeek();
+        } else if (!previewReady && pv.readyState >= 2) {
+          paintFrame(pv);
+        }
+      });
+      pv.addEventListener('seeked', () => {
+        previewSeeking = false;
+        if (pv.readyState >= 2) {
+          syncPreviewDimensions(pv.videoWidth || media.videoWidth, pv.videoHeight || media.videoHeight);
+          if (paintFrame(pv) && activeBucket !== null) {
+            cacheCurrentFrame(activeBucket);
+          }
+        }
+        if (pendingTime !== null) {
+          flushPreviewSeek();
+        }
+      });
+      pv.addEventListener('error', () => {
+        previewFailed = true;
+        previewSeeking = false;
+        previewWrap?.classList.add('is-time-only');
+      });
+      window.addEventListener(
+        'pagehide',
+        () => {
+          try {
+            pv.removeAttribute('src');
+            pv.load();
+          } catch {}
+        },
+        { once: true }
+      );
+    }
+
+    function requestPreviewFrame(targetTime, dur) {
+      if (!isVideo || previewFailed || dur <= 0) return;
+      const step = bucketStep(dur);
+      const bucket = Math.round(targetTime / step);
+      const clampedTime = Math.max(0.05, Math.min(Math.max(0.05, dur - 0.05), bucket * step));
+      activeBucket = bucket;
+      if (media.videoWidth && media.videoHeight) {
+        syncPreviewDimensions(media.videoWidth, media.videoHeight);
+      }
+      const cached = frameCache.get(bucket);
+      if (cached) {
+        paintFrame(cached);
+        return;
+      }
+      ensurePreviewVideo();
+      pendingTime = clampedTime;
+      flushPreviewSeek();
+    }
+
+    function hideTip() {
+      if (previewWrap) {
+        previewWrap.classList.remove('is-visible');
+        previewWrap.hidden = true;
+        wrap.closest('.share-player-root')?.classList.remove('is-scrub-hover');
+      } else {
+        tip.hidden = true;
+      }
+    }
 
     function sync() {
       const dur = getDur();
@@ -274,12 +473,24 @@
       const r = ratioFromEvent(e);
       track.style.setProperty('--hover-pct', (r * 100) + '%');
       if (dur <= 0) {
-        tip.hidden = true;
+        hideTip();
         return;
       }
-      tip.textContent = formatClock(r * dur);
-      tip.style.left = Math.max(4, Math.min(96, r * 100)) + '%';
-      tip.hidden = false;
+      const targetTime = r * dur;
+      tip.textContent = formatClock(targetTime);
+      if (previewWrap) {
+        lastHoverRatio = r;
+        previewWrap.hidden = false;
+        previewWrap.classList.add('is-visible');
+        wrap.closest('.share-player-root')?.classList.add('is-scrub-hover');
+        if (!e.pointerType || e.pointerType === 'mouse') {
+          requestPreviewFrame(targetTime, dur);
+        }
+        positionPreview(r);
+      } else {
+        tip.style.left = Math.max(4, Math.min(96, r * 100)) + '%';
+        tip.hidden = false;
+      }
     }
 
     function seekToEvent(e) {
@@ -297,7 +508,7 @@
       if (dragging) seekToEvent(e);
     });
     wrap.addEventListener('pointerleave', () => {
-      if (!dragging) tip.hidden = true;
+      if (!dragging) hideTip();
     });
     wrap.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -316,7 +527,7 @@
       try {
         wrap.releasePointerCapture(e.pointerId);
       } catch {}
-      tip.hidden = true;
+      hideTip();
     };
     wrap.addEventListener('pointerup', endDrag);
     wrap.addEventListener('pointercancel', endDrag);
@@ -494,7 +705,7 @@
 
     transportPill.append(playBtn, timeEl);
 
-    // Capsule 2: Volume
+    // Capsule 2: Volume (Hover-Expandable Animated Reveal)
     const volPill = document.createElement('div');
     volPill.className = 'share-glass-pill is-volume';
     const muteBtn = document.createElement('button');
@@ -502,6 +713,11 @@
     muteBtn.className = 'share-ctrl-btn';
     muteBtn.setAttribute('aria-label', lt('js.mute', 'Sesi kapat'));
     muteBtn.innerHTML = PLAYER_ICONS.volHigh;
+
+    const volReveal = document.createElement('div');
+    volReveal.className = 'share-vol-reveal';
+    const volInner = document.createElement('div');
+    volInner.className = 'share-vol-inner';
 
     const volSlider = document.createElement('input');
     volSlider.type = 'range';
@@ -511,7 +727,19 @@
     volSlider.step = '0.02';
     volSlider.value = '1';
     volSlider.setAttribute('aria-label', lt('js.volume', 'Ses düzeyi'));
-    volPill.append(muteBtn, volSlider);
+    volSlider.addEventListener('pointerdown', () => {
+      volPill.classList.add('is-vol-dragging');
+      const finishVolDrag = () => {
+        volPill.classList.remove('is-vol-dragging');
+        window.removeEventListener('pointerup', finishVolDrag);
+        window.removeEventListener('pointercancel', finishVolDrag);
+      };
+      window.addEventListener('pointerup', finishVolDrag);
+      window.addEventListener('pointercancel', finishVolDrag);
+    });
+    volInner.append(volSlider);
+    volReveal.append(volInner);
+    volPill.append(muteBtn, volReveal);
 
     // Capsule 3: Utility Dock + Akis Settings Popover
     const toolsPill = document.createElement('div');
