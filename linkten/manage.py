@@ -64,13 +64,50 @@ def _revoke_member_shares(directory, member_id):
         conn.close()
 
 
+def _emit(text='', *, err=False):
+    stream = sys.stderr if err else sys.stdout
+    message = str(text)
+    try:
+        print(message, file=stream)
+    except UnicodeEncodeError:
+        encoding = getattr(stream, 'encoding', None) or 'ascii'
+        safe = message.encode(encoding, errors='replace').decode(encoding, errors='replace')
+        print(safe, file=stream)
+
+
+def _emit_json(payload):
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    try:
+        print(text, file=sys.stdout)
+    except UnicodeEncodeError:
+        print(json.dumps(payload, ensure_ascii=True, indent=2), file=sys.stdout)
+
+
+def _prompt(text):
+    try:
+        return input(text)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stdout, 'encoding', None) or 'ascii'
+        safe = str(text).encode(encoding, errors='replace').decode(encoding, errors='replace')
+        return input(safe)
+
+
+def _secret_prompt(text):
+    try:
+        return getpass.getpass(text)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stderr, 'encoding', None) or getattr(sys.stdout, 'encoding', None) or 'ascii'
+        safe = str(text).encode(encoding, errors='replace').decode(encoding, errors='replace')
+        return getpass.getpass(safe)
+
+
 def ask_password(args):
     from .accounts import password_value
     if getattr(args, 'password_stdin', False):
         value = sys.stdin.readline().rstrip('\r\n')
         return password_value(value)
-    first = getpass.getpass('Yeni şifre: ')
-    second = getpass.getpass('Yeni şifre tekrar: ')
+    first = _secret_prompt('Yeni şifre: ')
+    second = _secret_prompt('Yeni şifre tekrar: ')
     if first != second:
         raise ValueError('Şifreler eşleşmiyor.')
     return password_value(first)
@@ -114,7 +151,7 @@ def main(argv=None):
     directory = Path(args.data_dir or os.environ.get('DATA_DIR') or 'data').resolve()
     database = directory / 'members.sqlite3'
     if not database.is_file():
-        print(f'Hata: üyelik veritabanı bulunamadı: {database}', file=sys.stderr)
+        _emit(f'Hata: üyelik veritabanı bulunamadı: {database}', err=True)
         return 2
     accounts = Accounts(database)
 
@@ -122,14 +159,14 @@ def main(argv=None):
         if args.command == 'list':
             rows = accounts.listing()
             if args.json:
-                print(json.dumps(rows, ensure_ascii=False, indent=2))
+                _emit_json(rows)
                 return 0
-            print(f"{'ID':<34} {'E-posta':<38} {'Onay':<4} {'Video':<5} {'VIP':<3} {'Admin':<5} {'Oturum':>6}  {'Kayıt':<16} {'Son giriş':<16}")
+            _emit(f"{'ID':<34} {'E-posta':<38} {'Onay':<4} {'Video':<5} {'VIP':<3} {'Admin':<5} {'Oturum':>6}  {'Kayıt':<16} {'Son giriş':<16}")
             for row in rows:
-                print(f"{row['id']:<34} {row['email']:<38} {'evet' if row['approved'] else 'hayır':<4} "
+                _emit(f"{row['id']:<34} {row['email']:<38} {'evet' if row['approved'] else 'hayır':<4} "
                       f"{'evet' if row['video_access'] else 'hayır':<5} {'evet' if row.get('is_vip') else 'hayır':<3} {'evet' if row.get('is_admin') else 'hayır':<5} {row['sessions']:>6}  "
                       f"{when(row['created']):<16} {when(row['last_login']):<16}")
-            print(f'\nToplam {len(rows)} üye.')
+            _emit(f'\nToplam {len(rows)} üye.')
             return 0
 
         if args.command == 'show':
@@ -139,9 +176,9 @@ def main(argv=None):
             data = dict(id=member_id, **profile, approved=row.get('approved'), video_access=row.get('video_access'),
                         is_admin=bool(row.get('is_admin')), sessions=row.get('sessions'), last_login=row.get('last_login'))
             if args.json:
-                print(json.dumps(data, ensure_ascii=False, indent=2))
+                _emit_json(data)
             else:
-                print(f"ID: {member_id}\nE-posta: {profile['email']}\nAd: {profile['display_name'] or '-'}\n"
+                _emit(f"ID: {member_id}\nE-posta: {profile['email']}\nAd: {profile['display_name'] or '-'}\n"
                       f"Kayıt: {when(profile['created'])}\nSon giriş: {when(row.get('last_login'))}\n"
                       f"Onay: {'evet' if row.get('approved') else 'hayır'}\nVideo erişimi: {'evet' if row.get('video_access') else 'hayır'}\n"
                       f"VIP: {'evet' if row.get('is_vip') else 'hayır'}\nAdmin: {'evet' if row.get('is_admin') else 'hayır'}\n"
@@ -152,8 +189,8 @@ def main(argv=None):
             email = email_address(args.email)
             password = ask_password(args)
             member_id = accounts.create(email, password, approved=True)
-            print(f'Üye oluşturuldu: {member_id}')
-            print('E-posta doğrulaması yönetici oluşturmasında atlanır; üye hemen giriş yapabilir.')
+            _emit(f'Üye oluşturuldu: {member_id}')
+            _emit('E-posta doğrulaması yönetici oluşturmasında atlanır; üye hemen giriş yapabilir.')
             return 0
 
         if args.command in ('approve', 'grant', 'revoke', 'grant-vip', 'revoke-vip', 'grant-admin', 'revoke-admin', 'ban', 'unban'):
@@ -167,7 +204,7 @@ def main(argv=None):
             accounts.manage(args.member_id, action_key, reason=getattr(args, 'reason', ''), duration_seconds=duration_seconds)
             if action_key in ('ban', 'revoke'):
                 _revoke_member_shares(directory, args.member_id)
-            print({
+            _emit({
                 'approve': 'Üyelik onaylandı.',
                 'grant': 'Video erişimi açıldı.',
                 'revoke': 'Video erişimi kapatıldı.',
@@ -184,21 +221,21 @@ def main(argv=None):
             member_id = args.member_id
             profile = accounts.profile(member_id)
             if not args.yes:
-                answer = input(f"{profile['email']} üyeliğini kalıcı olarak silmek için e-postayı yaz: ").strip()
+                answer = _prompt(f"{profile['email']} üyeliğini kalıcı olarak silmek için e-postayı yaz: ").strip()
                 if answer.lower() != profile['email'].lower():
-                    print('İptal edildi.', file=sys.stderr)
+                    _emit('İptal edildi.', err=True)
                     return 1
             accounts.manage(member_id, 'delete')
             avatar_media.delete_avatar(directory, member_id)
             _revoke_member_shares(directory, member_id)
-            print('Üyelik ve bağlı veriler silindi. Çalışan işler en geç bir dakika içinde temizlenir.')
+            _emit('Üyelik ve bağlı veriler silindi. Çalışan işler en geç bir dakika içinde temizlenir.')
             return 0
 
         if args.command == 'reset-password':
             email = email_address(args.email)
             password = ask_password(args)
             member_id = accounts.set_password(email, password)
-            print(f'Şifre sıfırlandı: {email} ({member_id}). Tüm oturumlar ve kestirme anahtarı kapatıldı.')
+            _emit(f'Şifre sıfırlandı: {email} ({member_id}). Tüm oturumlar ve kestirme anahtarı kapatıldı.')
             return 0
 
         if args.command == 'sessions':
@@ -211,39 +248,39 @@ def main(argv=None):
                 ).fetchall()
             rows = [dict(row) for row in rows]
             if args.json:
-                print(json.dumps(rows, ensure_ascii=False, indent=2))
+                _emit_json(rows)
                 return 0
             if not rows:
-                print('Açık oturum yok.')
+                _emit('Açık oturum yok.')
                 return 0
             for row in rows:
-                print(f"{when(row['created'])}  son: {when(row['last_seen'])}  "
+                _emit(f"{when(row['created'])}  son: {when(row['last_seen'])}  "
                       f"{'beni hatırla' if row['remember'] else 'kısa oturum'}  {row['device'] or 'bilinmeyen cihaz'}")
             return 0
 
         if args.command == 'revoke-sessions':
             member_id = accounts.member_id(args.email)
             accounts.revoke_session(member_id, None)
-            print('Tüm oturumlar ve kestirme anahtarı kapatıldı.')
+            _emit('Tüm oturumlar ve kestirme anahtarı kapatıldı.')
             return 0
 
         if args.command == 'stats':
             data = accounts.statistics()
             if args.json:
-                print(json.dumps(data, ensure_ascii=False, indent=2))
+                _emit_json(data)
                 return 0
             totals = data['totals']
-            print(f"İşlem: {totals['jobs']}  Tamamlanan: {totals['completed']}  Hata: {totals['errors']}  "
+            _emit(f"İşlem: {totals['jobs']}  Tamamlanan: {totals['completed']}  Hata: {totals['errors']}  "
                   f"İptal: {totals['cancelled']}")
-            print(f"İndirme: {totals['downloads']}  Hazırlanan: {size(totals['prepared_bytes'])}  "
+            _emit(f"İndirme: {totals['downloads']}  Hazırlanan: {size(totals['prepared_bytes'])}  "
                   f"Trafik: {size(totals['traffic_bytes'])}")
-            print(f"Üye: {len(data['users'])}")
+            _emit(f"Üye: {len(data['users'])}")
             return 0
     except (ValueError, PermissionError) as error:
-        print(f'Hata: {error}', file=sys.stderr)
+        _emit(f'Hata: {error}', err=True)
         return 1
     except KeyboardInterrupt:
-        print('\nİptal edildi.', file=sys.stderr)
+        _emit('\nİptal edildi.', err=True)
         return 130
     return 0
 

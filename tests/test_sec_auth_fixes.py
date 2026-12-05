@@ -1,11 +1,13 @@
 """Comprehensive regression tests for Auth, Session, IPv6, 2FA, Stealth-404, Scrubbing, OG Host, and CLI fixes."""
 import atexit
+import io
 import json
 import os
 from pathlib import Path
 import secrets
 import shutil
 import sqlite3
+import sys
 import tempfile
 import time
 import unittest
@@ -698,6 +700,36 @@ class SecAuthFixesTests(unittest.TestCase):
             rc2 = manage_cli.main(['--data-dir', str(data_dir2), 'delete', m2, '--yes'])
             self.assertEqual(rc2, 0)
             self.assertFalse(store2.exists(m2))
+
+    def test_manage_cli_handles_cp1252_console_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            store = accounts_mod.Accounts(data_dir / 'members.sqlite3')
+            mid = store.create('cp1252@example.com', 'StrongPassword123!', approved=True)
+            with store.db() as db:
+                db.execute('UPDATE members SET display_name=? WHERE id=?', ('Çağrı Şen', mid))
+
+            out_buf = io.BytesIO()
+            err_buf = io.BytesIO()
+            fake_out = io.TextIOWrapper(out_buf, encoding='cp1252', errors='strict')
+            fake_err = io.TextIOWrapper(err_buf, encoding='cp1252', errors='strict')
+            with patch.object(sys, 'stdout', fake_out), patch.object(sys, 'stderr', fake_err):
+                rc_list = manage_cli.main(['--data-dir', str(data_dir), 'list'])
+                rc_json = manage_cli.main(['--data-dir', str(data_dir), '--json', 'show', 'cp1252@example.com'])
+                rc_del = manage_cli.main(['--data-dir', str(data_dir), 'delete', mid, '--yes'])
+                rc_missing = manage_cli.main(['--data-dir', str(data_dir), 'delete', mid, '--yes'])
+                fake_out.flush()
+                fake_err.flush()
+
+            self.assertEqual(rc_list, 0)
+            self.assertEqual(rc_json, 0)
+            self.assertEqual(rc_del, 0)
+            self.assertEqual(rc_missing, 1)
+            self.assertFalse(store.exists(mid))
+            decoded_out = out_buf.getvalue().decode('cp1252')
+            self.assertIn('silindi', decoded_out)
+            self.assertIn('\\u011f', decoded_out)
+            self.assertIn('Hata:', err_buf.getvalue().decode('cp1252'))
 
 
 if __name__ == '__main__':
