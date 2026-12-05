@@ -358,8 +358,16 @@ def register_process_runner(ctx):
                 for stale_id in [k for k, ts in fail_jobs.items() if (now - ts) > 120.0]:
                     fail_jobs.pop(stale_id, None)
                 fail_jobs[job_id] = now
-                if is_guest_job and (other_non_guest_active or len(fail_jobs) < 2):
-                    return False
+                last_rot = getattr(ctx, '_last_warp_rotation', None)
+                if is_guest_job:
+                    if other_non_guest_active:
+                        return False
+                    # Allow a single guest (or periodic download probe) to self-heal a
+                    # bot-flagged exit when no member is active and WARP has not rotated
+                    # in the last 5 minutes; inside that window require 2 failing jobs.
+                    recent_rotation = last_rot is not None and (now - last_rot) < 300.0
+                    if recent_rotation and len(fail_jobs) < 2:
+                        return False
             last_rot = getattr(ctx, '_last_warp_rotation', None)
             if last_rot is not None and (now - last_rot) < 60.0:
                 return False
@@ -401,7 +409,12 @@ def register_process_runner(ctx):
                 ctx.time.sleep(0.4)
                 current_ip = ctx.warp_exit_ip(u.hostname, u.port)
                 chosen_ip = current_ip or chosen_ip
-                if current_ip and current_ip != previous_ip and not current_ip.startswith(BAD_WARP_PREFIXES):
+                same_v6_host = (
+                    '::' in previous_ip
+                    and '::' in current_ip
+                    and previous_ip.rsplit('::', 1)[-1] == current_ip.rsplit('::', 1)[-1]
+                )
+                if current_ip and current_ip != previous_ip and not same_v6_host and not current_ip.startswith(BAD_WARP_PREFIXES):
                     break
             if connected:
                 ctx.app.logger.warning('WARP rotated for YouTube (%s -> %s)', previous_ip or 'unknown', chosen_ip or 'connected')

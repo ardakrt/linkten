@@ -457,13 +457,24 @@ class FFmpegWhitelistGuestCapsAndPipelineTests(unittest.TestCase):
             ctx.subprocess.run.return_value = MagicMock(returncode=0, stdout='Status update: Connected\n')
             ctx.time.sleep = lambda _s: None
 
-            with patch.object(ctx, 'warp_exit_ip', side_effect=['1.1.1.1', '2.2.2.2']):
-                # Guest 1 blocked when member active (and single failure)
+            with patch.object(ctx, 'warp_exit_ip', side_effect=[
+                '2a09:bac5:27b9:2478::3a2:7',
+                '2a09:bac5:27bb:2478::3a2:7',  # same IPv6 host suffix -> retry
+                '2a09:bac5:27ba:2496::3a5:5c',  # genuinely new exit host -> stop
+                '2a09:bac5:27ba:2496::3a5:5c',
+                '2a09:bac5:27bc:2499::3a6:99',
+            ]):
+                # Guest 1 blocked when member active
                 self.assertFalse(ctx.rotate_youtube_proxy(root, 'g1' * 16))
                 # Even with 2 distinct failing guest jobs, still blocked while member is active!
                 self.assertFalse(ctx.rotate_youtube_proxy(root, 'g2' * 16))
-                # Once member finishes, 2 distinct failing guest jobs CAN rotate
+                # Once member finishes and WARP has never rotated (quiet window), 1 guest can self-heal
                 ctx.jobs['m1' * 16]['status'] = 'complete'
+                ctx._warp_fail_jobs.clear()
+                self.assertTrue(ctx.rotate_youtube_proxy(root, 'g1' * 16))
+                # Within 5-minute guest cooldown (past 60s global cooldown), 1 guest alone is blocked,
+                # while 2 distinct failing guests are allowed.
+                ctx._last_warp_rotation = time.monotonic() - 90.0
                 ctx._warp_fail_jobs.clear()
                 self.assertFalse(ctx.rotate_youtube_proxy(root, 'g1' * 16))  # 1st guest alone blocked
                 self.assertTrue(ctx.rotate_youtube_proxy(root, 'g2' * 16))   # 2nd distinct guest allowed
