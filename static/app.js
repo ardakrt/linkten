@@ -753,8 +753,11 @@ function setActive(value) {
     $('pollNotice').hidden = true;
   }
   active=value; $('cancelButton').hidden=!value; $('cancelButton').disabled=!jobId; $('result').setAttribute('aria-busy',String(value)); $('inspectButton').disabled=addingLinks; $('url').disabled=false; $('qualitySettings').disabled=value;
+  if (value) window.closeAudioLangPicker?.();
+  window.syncAudioLangPickerState?.();
 }
 function reset() {
+  window.closeAudioLangPicker?.();
   if (inspectAbortController) { inspectAbortController.abort(); inspectAbortController = null; }
   clearFilePreview(); resetDownloadedFileState(); setResultThumbnail(null); selectedQuality=null; selectedVideoIndex=1; stopAllAudioPreviews();generation++; clearTimeout(timer); clearTimeout(inputTimer); jobId=null; autoDownloadJobId=null; currentJob=null;currentUrl='';jobQuality=null; readyForSelection=false; setActive(false);
   if($('shareLinkBox')){$('shareLinkBox').hidden=true;delete $('shareLinkBox').dataset.token;}
@@ -2281,10 +2284,6 @@ function applyMainJobState(job, token){
     if($('videoEntries'))$('videoEntries').hidden=true;
     $('busy').hidden=true; $('completed').hidden=false; setActive(false);
     renderCompletedMedia(job);$('file').href='api/jobs/'+encodeURIComponent(jobId)+'/file';
-    const completedSize=AkisCommon.formatBytes(job.size);
-    const completedKind=job.media_type==='image'?job.image_count+(window.__t ? window.__t('js.photos', ' fotoğraf'):' fotoğraf'):job.mode==='audio'?String(job.audio_format||'mp3').toUpperCase():(job.clip_format==='gif'?'GIF':job.clip_format==='webp'?'WebP':(job.mute_audio?'MP4 · '+(window.__t ? window.__t('js.muted_short', 'Sessiz'):'Sessiz'):'MP4'));
-    const expiry=AkisCommon.formatFileExpiry(job.file_expires_at);
-    $('size').textContent=[completedSize,completedKind,expiry].filter(Boolean).join(' · ');
     const sbNote=$('sponsorblockNote');
     if(sbNote){const sbText=sponsorblockSummaryText(job);sbNote.textContent=sbText;sbNote.hidden=!sbText;}
     if(lastCompletedToastId!==jobId){
@@ -2707,6 +2706,7 @@ window.addEventListener('linkten:lang-change', () => {
   setAuthQuotaTier(activeAuthQuotaTier, { animate: false });
   if (typeof applyAuthMode === 'function' && !$('login').hidden) applyAuthMode(authMode);
   syncGuestNavState();
+  window.refreshAudioLangPicker?.();
   if (typeof batchEntries !== 'undefined' && typeof renderBatchEntry === 'function') {
     for (const entry of batchEntries) renderBatchEntry(entry, true);
     if (typeof arrangeQueue === 'function') arrangeQueue();

@@ -741,7 +741,6 @@ $('shareJobButton')?.addEventListener('click',async()=>{
     const res=await api('jobs/'+encodeURIComponent(jobId)+'/share',{});
     const fullUrl=new URL(res.url.replace(/^\/indir\//,''),location.href).href;
     if($('shareLinkInput'))$('shareLinkInput').value=fullUrl;
-    if($('shareExpiry'))$('shareExpiry').textContent=AkisCommon.formatFileExpiry(res.expires_at);
     if($('shareLinkBox')){
       $('shareLinkBox').dataset.token=res.token;
       $('shareLinkBox').dataset.jobId=jobId;

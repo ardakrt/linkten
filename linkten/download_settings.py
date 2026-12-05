@@ -6,7 +6,7 @@ AUDIO_FORMATS = ('mp3', 'm4a', 'opus', 'flac')
 CLIP_FORMATS = ('mp4', 'gif', 'webp')
 MAX_ANIMATED_CLIP_SECONDS = 20.0
 SUBTITLE_MODES = ('none', 'srt', 'vtt', 'embed')
-SUBTITLE_LANG_RE = re.compile(r'^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})?$')
+SUBTITLE_LANG_RE = re.compile(r'^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,2}$')
 
 
 def _parse_bool_flag(payload, key, label):
@@ -40,7 +40,7 @@ def settings(payload, duration=None, *, mode=None, platform=None):
     raw_sub_lang = payload.get('subtitle_lang')
     if raw_sub_lang is None or (raw_sub_lang == '' and subtitle_mode == 'none'):
         subtitle_lang = None
-    elif isinstance(raw_sub_lang, str) and len(raw_sub_lang.strip()) <= 16 and SUBTITLE_LANG_RE.fullmatch(raw_sub_lang.strip()):
+    elif isinstance(raw_sub_lang, str) and len(raw_sub_lang.strip()) <= 20 and SUBTITLE_LANG_RE.fullmatch(raw_sub_lang.strip()):
         subtitle_lang = raw_sub_lang.strip()
     else:
         raise ValueError('Geçerli bir altyazı dili seç.')
@@ -85,7 +85,7 @@ def settings(payload, duration=None, *, mode=None, platform=None):
     raw_audio_lang = payload.get('audio_lang')
     if raw_audio_lang is None or raw_audio_lang == '':
         audio_lang = None
-    elif isinstance(raw_audio_lang, str) and len(raw_audio_lang.strip()) <= 16 and SUBTITLE_LANG_RE.fullmatch(raw_audio_lang.strip()):
+    elif isinstance(raw_audio_lang, str) and len(raw_audio_lang.strip()) <= 20 and SUBTITLE_LANG_RE.fullmatch(raw_audio_lang.strip()):
         audio_lang = raw_audio_lang.strip()
     else:
         raise ValueError('Geçerli bir ses dili seç.')

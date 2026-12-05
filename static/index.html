@@ -33,16 +33,16 @@
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
   <link rel="stylesheet" href="static/style.css?v=3029615">
-  <link rel="stylesheet" href="static/result.css?v=1673025">
+  <link rel="stylesheet" href="static/result.css?v=9450959">
   <link rel="stylesheet" href="static/home.css?v=7799329">
   <link rel="stylesheet" href="static/mobile.css?v=9571504">
   <link rel="stylesheet" href="static/product-flow.css?v=7932308">
   <script src="static/platforms.js?v=4063551" defer></script>
   <script src="static/common.js?v=7685470" defer></script>
   <script src="static/enhancements.js?v=8586580" defer></script>
-  <script src="static/app.js?v=5671130" defer></script>
-  <script src="static/download-options.js?v=4016076" defer></script>
-  <script src="static/preparation.js?v=6597348" defer></script>
+  <script src="static/app.js?v=1647204" defer></script>
+  <script src="static/download-options.js?v=2361195" defer></script>
+  <script src="static/preparation.js?v=1338119" defer></script>
   <script src="static/extras.js?v=5089857" defer></script>
   <script src="static/music-search.js?v=3125527" defer></script>
   <script src="static/home.js?v=7083561" defer></script>
@@ -574,11 +574,22 @@
             </div>
             <div id="qualityOptions" class="quality-options"></div>
             <div id="audioTrackBar" class="audio-track-bar" hidden>
-              <label for="audioLangSelect" class="audio-track-label">
-                <svg viewbox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18" /></svg>
-                <span data-i18n="index.audio_language">Ses dili</span>
-              </label>
-              <select id="audioLangSelect" name="audio_lang" data-option="audio_lang"></select>
+              <div class="audio-track-head">
+                <label id="audioTrackLabel" for="audioLangTrigger" class="audio-track-label">
+                  <svg viewbox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18" /></svg>
+                  <span data-i18n="index.audio_language">Ses dili</span>
+                </label>
+                <span id="audioTrackCount" class="audio-track-count" hidden></span>
+              </div>
+              <select id="audioLangSelect" name="audio_lang" data-option="audio_lang" class="sr-only" tabindex="-1" aria-hidden="true"></select>
+              <button id="audioLangTrigger" class="audio-lang-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="audioLangListbox" aria-labelledby="audioTrackLabel audioLangTriggerLabel">
+                <span class="audio-lang-trigger-main">
+                  <span id="audioLangTriggerLabel" class="audio-lang-trigger-label">Otomatik (Orijinal)</span>
+                  <span id="audioLangTriggerOrig" class="audio-lang-trigger-orig" hidden></span>
+                  <span id="audioLangTriggerCode" class="audio-lang-trigger-code" hidden></span>
+                </span>
+                <svg class="audio-lang-chevron" viewbox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+              </button>
             </div>
           </div>
           <details id="downloadTuning" class="fine-download-options">
@@ -712,9 +723,7 @@
             <input id="shareLinkInput" type="text" readonly aria-label="Paylaşım bağlantısı" data-i18n-aria-label="js.share_link">
             <button id="copyShareLinkButton" class="quiet" type="button" data-i18n="common.copy">Kopyala</button>
             <button id="revokeShareLinkButton" class="quiet" type="button" data-i18n="index.cancel">İptal et</button>
-            <p id="shareExpiry" class="hint" style="flex-basis:100%"></p>
           </div>
-          <p id="size" class="hint"></p>
           <p id="sponsorblockNote" class="sponsorblock-note" hidden></p>
         </div>
       </section>

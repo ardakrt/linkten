@@ -15,15 +15,54 @@ AUDIO_QUALITIES=(128,192,320,'lossless')
 AUDIO_MIMETYPES={'mp3':'audio/mpeg','m4a':'audio/mp4','opus':'audio/ogg','flac':'audio/flac'}
 CLIP_FORMATS=('mp4','gif','webp')
 VIDEO_MIMETYPES={'mp4':'video/mp4','gif':'image/gif','webp':'image/webp'}
-_AUDIO_LANG_RE=re.compile(r'^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})?$')
-_AUDIO_LANG_NAMES={
-    'tr':'Türkçe','en':'English','de':'Deutsch','es':'Español','fr':'Français',
-    'pt':'Português','ar':'العربية','ru':'Русский','ja':'日本語','ko':'한국어',
-    'hi':'हिन्दी','it':'Italiano','nl':'Nederlands','pl':'Polski','id':'Bahasa Indonesia',
-    'vi':'Tiếng Việt','zh':'中文','uk':'Українська','az':'Azərbaycanca','sv':'Svenska',
-    'th':'ไทย','el':'Ελληνικά','he':'עברית','ro':'Română','cs':'Čeština',
-    'hu':'Magyar','fa':'فارسی','bn':'বাংলা','ur':'اردو','ms':'Bahasa Melayu',
-    'fi':'Suomi','no':'Norsk','da':'Dansk','bg':'Български','sr':'Српски',
+_AUDIO_LANG_RE = re.compile(r'^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,2}$')
+_AUDIO_LANG_NAMES = {
+    'tr': 'Türkçe', 'en': 'English', 'de': 'Deutsch', 'es': 'Español', 'fr': 'Français',
+    'pt': 'Português', 'ar': 'العربية', 'ru': 'Русский', 'ja': '日本語', 'ko': '한국어',
+    'hi': 'हिन्दी', 'it': 'Italiano', 'nl': 'Nederlands', 'pl': 'Polski', 'id': 'Bahasa Indonesia',
+    'vi': 'Tiếng Việt', 'zh': '中文', 'uk': 'Українська', 'az': 'Azərbaycanca', 'sv': 'Svenska',
+    'th': 'ไทย', 'el': 'Ελληνικά', 'he': 'עברית', 'ro': 'Română', 'cs': 'Čeština',
+    'hu': 'Magyar', 'fa': 'فارسی', 'bn': 'বাংলা', 'ur': 'اردو', 'ms': 'Bahasa Melayu',
+    'fi': 'Suomi', 'no': 'Norsk', 'da': 'Dansk', 'bg': 'Български', 'sr': 'Српски',
+    'ml': 'മലയാളം', 'ta': 'தமிழ்', 'te': 'తెలుగు', 'kn': 'ಕನ್ನಡ', 'gu': 'ગુજરાતી',
+    'mr': 'मराठी', 'pa': 'ਪੰਜਾਬੀ', 'as': 'অসমীয়া', 'or': 'ଓଡ଼ିଆ', 'si': 'සිංහල',
+    'ne': 'नेपाली', 'my': 'မြန်မာ', 'km': 'ខ្មែរ', 'lo': 'ລາວ', 'fil': 'Filipino',
+    'tl': 'Filipino', 'sw': 'Kiswahili', 'am': 'አማርኛ', 'zu': 'isiZulu', 'af': 'Afrikaans',
+    'ka': 'ქართული', 'hy': 'Հայերեն', 'kk': 'Қазақша', 'uz': 'Oʻzbekcha', 'ky': 'Кыргызча',
+    'mn': 'Монгол', 'sk': 'Slovenčina', 'hr': 'Hrvatski', 'sl': 'Slovenščina', 'lt': 'Lietuvių',
+    'lv': 'Latviešu', 'et': 'Eesti', 'ca': 'Català', 'gl': 'Galego', 'eu': 'Euskara',
+    'is': 'Íslenska', 'mk': 'Македонски', 'sq': 'Shqip', 'bs': 'Bosanski', 'be': 'Беларуская',
+    'yue': '粵語', 'nb': 'Norsk', 'nn': 'Norsk', 'yi': 'ייִדיש',
+    'iw': 'עברית', 'in': 'Bahasa Indonesia', 'ji': 'ייִדיש',
+    'ha': 'Hausa', 'yo': 'Yorùbá', 'ig': 'Igbo', 'so': 'Soomaali', 'ps': 'پښتو',
+    'ku': 'Kurdî', 'tg': 'Тоҷикӣ', 'tk': 'Türkmençe', 'ga': 'Gaeilge', 'cy': 'Cymraeg',
+    'mt': 'Malti', 'lb': 'Lëtzebuergesch', 'jv': 'Basa Jawa', 'su': 'Basa Sunda',
+    'ceb': 'Cebuano', 'ht': 'Kreyòl ayisyen', 'xh': 'isiXhosa', 'st': 'Sesotho',
+    'rw': 'Kinyarwanda', 'ny': 'Chichewa', 'mg': 'Malagasy', 'eo': 'Esperanto', 'la': 'Latina',
+}
+_AUDIO_LANG_SPECIAL_LABELS = {
+    'zh-hans': '中文（简体）',
+    'zh-hant': '中文（繁體）',
+    'zh-cn': '中文（简体）',
+    'zh-hans-cn': '中文（简体）',
+    'zh-sg': '中文（简体·新加坡）',
+    'zh-hans-sg': '中文（简体·新加坡）',
+    'zh-tw': '中文（繁體·台灣）',
+    'zh-hant-tw': '中文（繁體·台灣）',
+    'zh-hk': '中文（香港）',
+    'zh-hant-hk': '中文（香港）',
+    'zh-mo': '中文（澳門）',
+    'zh-hant-mo': '中文（澳門）',
+    'es-419': 'Español (Latinoamérica)',
+    'sr-latn': 'Srpski (Latinica)',
+    'sr-cyrl': 'Српски (Ћирилица)',
+}
+_AUDIO_SCRIPT_NAMES = {
+    'hans': '简体',
+    'hant': '繁體',
+    'latn': 'Latin',
+    'cyrl': 'Cyrillic',
+    'arab': 'Arabic',
 }
 MIN_FREE_BYTES = 9 * 1024 ** 3  # Matches quota_policy.MIN_FREE_BYTES
 _PHOTOS_ZIP_LOCK_GUARD = threading.Lock()
@@ -137,6 +176,59 @@ def extract_subtitles(info):
     return list(seen.values())
 
 
+def _canonical_bcp47(tag):
+    parts = tag.split('-')
+    out = [parts[0].lower()]
+    for sub in parts[1:]:
+        if len(sub) == 4 and sub.isalpha():
+            out.append(sub.title())
+        elif len(sub) == 2 and sub.isalpha():
+            out.append(sub.upper())
+        else:
+            out.append(sub.lower())
+    return '-'.join(out)
+
+
+def _format_audio_lang_label(raw_lang):
+    parts = raw_lang.split('-')
+    norm_full = '-'.join(p.lower() for p in parts)
+    special = _AUDIO_LANG_SPECIAL_LABELS.get(norm_full)
+    if special:
+        return special
+    base_code = parts[0].lower()
+    subtags = parts[1:]
+    if base_code == 'zh' and subtags:
+        s0 = subtags[0].lower()
+        if s0 in ('hans', 'hant'):
+            script_zh = '简体' if s0 == 'hans' else '繁體'
+            if len(subtags) >= 2:
+                return f'中文（{script_zh}·{subtags[1].upper()}）'
+            return f'中文（{script_zh}）'
+    if base_code == 'sr' and subtags:
+        s0 = subtags[0].lower()
+        if s0 == 'latn':
+            return f'Srpski (Latinica, {subtags[1].upper()})' if len(subtags) >= 2 else 'Srpski (Latinica)'
+        if s0 == 'cyrl':
+            return f'Српски (Ћирилица, {subtags[1].upper()})' if len(subtags) >= 2 else 'Српски (Ћирилица)'
+    pretty = _AUDIO_LANG_NAMES.get(base_code)
+    if not pretty:
+        return raw_lang.upper()
+    if not subtags:
+        return pretty
+    script = None
+    region = None
+    extras = []
+    for sub in subtags:
+        if script is None and len(sub) == 4 and sub.isalpha():
+            script = _AUDIO_SCRIPT_NAMES.get(sub.lower(), sub.title())
+        elif region is None and ((len(sub) == 2 and sub.isalpha()) or (len(sub) == 3 and sub.isdigit())):
+            region = 'Latinoamérica' if sub == '419' else sub.upper()
+        else:
+            extras.append(sub.upper() if len(sub) <= 3 else sub)
+    qualifiers = [q for q in (script, region, *extras) if q]
+    return f'{pretty} ({", ".join(qualifiers)})' if qualifiers else pretty
+
+
 def extract_audio_tracks(info):
     """Return selectable dubbed/original audio tracks when >= 2 distinct audio languages exist."""
     if not isinstance(info, dict):
@@ -151,29 +243,25 @@ def extract_audio_tracks(info):
         if fmt.get('acodec') in (None, 'none'):
             continue
         raw_lang = str(fmt.get('language') or '').strip()
-        if not raw_lang or len(raw_lang) > 16 or not _AUDIO_LANG_RE.fullmatch(raw_lang):
+        if not raw_lang or len(raw_lang) > 20 or not _AUDIO_LANG_RE.fullmatch(raw_lang):
             continue
         note = str(fmt.get('format_note') or '').strip()
         low_note = note.lower()
         pref = fmt.get('language_preference')
         is_orig = ('original' in low_note) or (isinstance(pref, (int, float)) and pref >= 10)
         is_def = ('default' in low_note) or is_orig
-        entry = by_lang.get(raw_lang)
+        dedup_key = raw_lang.lower()
+        entry = by_lang.get(dedup_key)
         if entry is None:
-            base_code = raw_lang.split('-', 1)[0].lower()
-            region = raw_lang.split('-', 1)[1].upper() if '-' in raw_lang else ''
-            pretty = _AUDIO_LANG_NAMES.get(base_code)
-            if pretty:
-                label = f'{pretty} ({region})' if region and len(region) <= 3 else pretty
-            else:
-                label = raw_lang.upper()
-            by_lang[raw_lang] = {
+            by_lang[dedup_key] = {
                 'lang': raw_lang,
-                'label': label,
+                'label': _format_audio_lang_label(raw_lang),
                 'is_original': bool(is_orig),
                 'is_default': bool(is_def),
             }
         else:
+            if raw_lang == _canonical_bcp47(raw_lang) and entry['lang'] != _canonical_bcp47(entry['lang']):
+                entry['lang'] = raw_lang
             if is_orig:
                 entry['is_original'] = True
                 entry['is_default'] = True
@@ -181,11 +269,18 @@ def extract_audio_tracks(info):
                 entry['is_default'] = True
     if len(by_lang) < 2:
         return []
+    label_counts = {}
+    for entry in by_lang.values():
+        key_lbl = entry['label'].casefold()
+        label_counts[key_lbl] = label_counts.get(key_lbl, 0) + 1
+    for entry in by_lang.values():
+        if label_counts[entry['label'].casefold()] > 1:
+            entry['label'] = f"{entry['label']} ({entry['lang']})"
     tracks = sorted(
         by_lang.values(),
         key=lambda t: (not t['is_original'], not t['is_default'], t['label'].casefold(), t['lang'].casefold()),
     )
-    return tracks[:30]
+    return tracks[:50]
 
 
 def _short_edge(fmt):
@@ -369,7 +464,7 @@ def output_options(
         common.extend(['--download-sections', f'*{start_s}-{end_s}'])
     if sponsorblock and platform == 'YouTube':
         common.extend(['--sponsorblock-remove', 'sponsor,selfpromo'])
-    safe_audio_lang = audio_lang if (isinstance(audio_lang, str) and _AUDIO_LANG_RE.fullmatch(audio_lang)) else None
+    safe_audio_lang = audio_lang if (isinstance(audio_lang, str) and len(audio_lang) <= 20 and _AUDIO_LANG_RE.fullmatch(audio_lang)) else None
     if mode == 'audio':
         audio_sel = (
             f'ba[language={safe_audio_lang}][ext=m4a]/ba[language={safe_audio_lang}]/ba[ext=m4a]/ba/b'

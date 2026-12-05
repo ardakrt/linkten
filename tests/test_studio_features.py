@@ -306,6 +306,156 @@ class StudioFeaturesTests(unittest.TestCase):
         aud_cmd = media.output_options(Path('/tmp/j'), 320, 'audio', '5M', platform='YouTube', audio_lang='tr')
         self.assertIn('ba[language=tr][ext=m4a]', aud_cmd[aud_cmd.index('-f') + 1])
 
+    def test_extract_audio_tracks_native_names_bcp47_variants_dedup_and_cap(self):
+        # 1) South Asian / regional / legacy codes resolve to native endonyms (no raw ML/TA/TE)
+        info_names = {
+            'formats': [
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'en', 'format_note': 'English original (default)', 'language_preference': 10},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'ml', 'format_note': 'Malayalam'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'ta', 'format_note': 'Tamil'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'te', 'format_note': 'Telugu'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'kn', 'format_note': 'Kannada'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'gu', 'format_note': 'Gujarati'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'mr', 'format_note': 'Marathi'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'pa', 'format_note': 'Punjabi'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'fil', 'format_note': 'Filipino'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'sw', 'format_note': 'Swahili'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'yue', 'format_note': 'Cantonese'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'iw', 'format_note': 'Hebrew legacy'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'in', 'format_note': 'Indonesian legacy'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'ji', 'format_note': 'Yiddish legacy'},
+            ]
+        }
+        by_lang = {t['lang']: t['label'] for t in media.extract_audio_tracks(info_names)}
+        self.assertEqual(by_lang['ml'], 'മലയാളം')
+        self.assertEqual(by_lang['ta'], 'தமிழ்')
+        self.assertEqual(by_lang['te'], 'తెలుగు')
+        self.assertEqual(by_lang['kn'], 'ಕನ್ನಡ')
+        self.assertEqual(by_lang['gu'], 'ગુજરાતી')
+        self.assertEqual(by_lang['mr'], 'मराठी')
+        self.assertEqual(by_lang['pa'], 'ਪੰਜਾਬੀ')
+        self.assertEqual(by_lang['fil'], 'Filipino')
+        self.assertEqual(by_lang['sw'], 'Kiswahili')
+        self.assertEqual(by_lang['yue'], '粵語')
+        self.assertEqual(by_lang['iw'], 'עברית')
+        self.assertEqual(by_lang['in'], 'Bahasa Indonesia')
+        self.assertEqual(by_lang['ji'], 'ייִדיש')
+        for raw_upper in ('ML', 'TA', 'TE'):
+            self.assertNotIn(raw_upper, by_lang.values())
+
+        # 2) Script & region BCP-47 variants produce distinct, clean labels
+        info_bcp47 = {
+            'formats': [
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-Hans'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-Hant'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-TW'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-HK'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'es-419'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'pt-BR'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'pt-PT'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'en-US'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'sr-Latn'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'sr-Cyrl'},
+            ]
+        }
+        tracks_bcp47 = media.extract_audio_tracks(info_bcp47)
+        labels_bcp47 = {t['lang']: t['label'] for t in tracks_bcp47}
+        self.assertEqual(labels_bcp47['zh-Hans'], '中文（简体）')
+        self.assertEqual(labels_bcp47['zh-Hant'], '中文（繁體）')
+        self.assertNotEqual(labels_bcp47['zh-Hans'], labels_bcp47['zh-Hant'])
+        self.assertEqual(labels_bcp47['zh-TW'], '中文（繁體·台灣）')
+        self.assertEqual(labels_bcp47['zh-HK'], '中文（香港）')
+        self.assertEqual(labels_bcp47['es-419'], 'Español (Latinoamérica)')
+        self.assertEqual(labels_bcp47['pt-BR'], 'Português (BR)')
+        self.assertEqual(labels_bcp47['pt-PT'], 'Português (PT)')
+        self.assertEqual(labels_bcp47['en-US'], 'English (US)')
+        self.assertEqual(labels_bcp47['sr-Latn'], 'Srpski (Latinica)')
+        self.assertEqual(labels_bcp47['sr-Cyrl'], 'Српски (Ћирилица)')
+        # Every returned track must have a unique label and preserve exact schema keys
+        self.assertEqual(len(set(labels_bcp47.values())), len(tracks_bcp47))
+        for t in tracks_bcp47:
+            self.assertEqual(set(t.keys()), {'lang', 'label', 'is_original', 'is_default'})
+
+        # 3) Duplicate formatted labels (e.g. zh-Hans + zh-CN or nb + nn) are disambiguated with tag
+        info_collide = {
+            'formats': [
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-Hans'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-CN'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'nb'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'nn'},
+            ]
+        }
+        collide_labels = {t['lang']: t['label'] for t in media.extract_audio_tracks(info_collide)}
+        self.assertEqual(collide_labels['zh-Hans'], '中文（简体） (zh-Hans)')
+        self.assertEqual(collide_labels['zh-CN'], '中文（简体） (zh-CN)')
+        self.assertEqual(collide_labels['nb'], 'Norsk (nb)')
+        self.assertEqual(collide_labels['nn'], 'Norsk (nn)')
+
+        # 4) 3-part BCP-47 tags accepted across extract_audio_tracks, download_settings, and output_options
+        info_3part = {
+            'formats': [
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'en', 'format_note': 'original'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-Hans-CN'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-Hans;rm -rf'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'en]ba'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'abc-12345678-12345678'},  # len 21 > 20
+            ]
+        }
+        tracks_3part = media.extract_audio_tracks(info_3part)
+        self.assertEqual([t['lang'] for t in tracks_3part], ['en', 'zh-Hans-CN'])
+        self.assertEqual(tracks_3part[1]['label'], '中文（简体）')
+
+        opts_3part = download_settings(
+            {'audio_lang': 'zh-Hans-CN', 'subtitle_mode': 'srt', 'subtitle_lang': 'zh-Hans-CN'},
+            duration=60, mode='video',
+        )
+        self.assertEqual(opts_3part['audio_lang'], 'zh-Hans-CN')
+        self.assertEqual(opts_3part['subtitle_lang'], 'zh-Hans-CN')
+        cmd_3part = media.output_options(Path('/tmp/j'), 1080, 'video', '5M', platform='YouTube', audio_lang='zh-Hans-CN')
+        self.assertIn('ba[language=zh-Hans-CN][ext=m4a]', cmd_3part[cmd_3part.index('-f') + 1])
+
+        for bad_tag in ('zh-Hans;rm -rf', 'en]ba', 'en "quoted"', "en'x", 'en-a-b-c', 'abc-12345678-12345678'):
+            with self.assertRaises(ValueError, msg=f'Should reject {bad_tag!r}'):
+                download_settings({'audio_lang': bad_tag}, duration=60, mode='video')
+            with self.assertRaises(ValueError, msg=f'Should reject subtitle_lang {bad_tag!r}'):
+                download_settings({'subtitle_mode': 'srt', 'subtitle_lang': bad_tag}, duration=60, mode='video')
+            safe_cmd = media.output_options(Path('/tmp/j'), 1080, 'video', '5M', platform='YouTube', audio_lang=bad_tag)
+            self.assertNotIn(bad_tag, safe_cmd[safe_cmd.index('-f') + 1])
+
+        # 5) Case-insensitive deduplication merges EN vs en and preserves flags & canonical casing
+        info_case = {
+            'formats': [
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'EN', 'format_note': 'English'},
+                {'acodec': 'opus', 'vcodec': 'none', 'language': 'en', 'format_note': 'English original', 'language_preference': 10},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'zh-hans'},
+                {'acodec': 'opus', 'vcodec': 'none', 'language': 'zh-Hans'},
+                {'acodec': 'mp4a', 'vcodec': 'none', 'language': 'TR'},
+            ]
+        }
+        tracks_case = media.extract_audio_tracks(info_case)
+        self.assertEqual(len(tracks_case), 3)
+        self.assertEqual(tracks_case[0]['lang'], 'en')
+        self.assertTrue(tracks_case[0]['is_original'])
+        self.assertTrue(tracks_case[0]['is_default'])
+        case_map = {t['lang'].lower(): t for t in tracks_case}
+        self.assertEqual(case_map['zh-hans']['lang'], 'zh-Hans')
+        self.assertEqual(case_map['tr']['lang'], 'TR')  # verbatim preserved when only TR exists
+        self.assertEqual(case_map['tr']['label'], 'Türkçe')
+
+        # 6) Track cap expanded to 50 (not truncated at 30)
+        many_langs = [
+            'en', 'tr', 'de', 'es', 'fr', 'pt', 'ar', 'ru', 'ja', 'ko',
+            'hi', 'it', 'nl', 'pl', 'id', 'vi', 'uk', 'az', 'sv', 'th',
+            'el', 'he', 'ro', 'cs', 'hu', 'fa', 'bn', 'ur', 'ms', 'fi',
+            'no', 'da', 'bg', 'sr', 'ml', 'ta', 'te', 'kn', 'gu', 'mr',
+            'pa', 'as', 'or', 'si', 'ne', 'my', 'km', 'lo', 'fil', 'sw',
+            'am', 'zu', 'af', 'ka', 'hy',
+        ]
+        info_many = {
+            'formats': [{'acodec': 'mp4a', 'vcodec': 'none', 'language': code} for code in many_langs]
+        }
+        self.assertEqual(len(media.extract_audio_tracks(info_many)), 50)
+
     def test_reuse_output_isolates_mute_clip_format_and_audio_lang(self):
         d1 = main_app.DATA / 'reuse-src-1'
         d2 = main_app.DATA / 'reuse-dst-2'
