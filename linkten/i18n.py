@@ -155,11 +155,12 @@ def _country_to_lang(country: str | None) -> str | None:
     return None
 
 
-def _parse_accept_language_weights(header: str | None) -> list[tuple[str, float]]:
+def _parse_accept_language_weights(header: str | None) -> tuple[list[tuple[str, float]], set[str]]:
     if not header or not isinstance(header, str):
-        return []
+        return [], set()
     codes = set(supported_codes())
     best_by_lang: dict[str, float] = {}
+    rejected: set[str] = set()
     order: list[str] = []
     for raw_part in header.split(','):
         part = raw_part.strip()
@@ -178,17 +179,21 @@ def _parse_accept_language_weights(header: str | None) -> list[tuple[str, float]
                 except ValueError:
                     q = 0.0
         if not math.isfinite(q) or q <= 0:
+            if primary not in best_by_lang:
+                rejected.add(primary)
             continue
+        rejected.discard(primary)
         if primary not in best_by_lang:
             order.append(primary)
             best_by_lang[primary] = q
         elif q > best_by_lang[primary]:
             best_by_lang[primary] = q
-    return sorted(((lang, best_by_lang[lang]) for lang in order), key=lambda item: -item[1])
+    ranked = sorted(((lang, best_by_lang[lang]) for lang in order), key=lambda item: -item[1])
+    return ranked, rejected
 
 
 def parse_accept_language(header: str | None) -> str | None:
-    ranked = _parse_accept_language_weights(header)
+    ranked, _rejected = _parse_accept_language_weights(header)
     return ranked[0][0] if ranked else None
 
 
@@ -205,14 +210,19 @@ def resolve_lang(
             norm = normalize_lang(candidate)
             if norm:
                 return norm
-    ranked = _parse_accept_language_weights(accept_lang)
+    ranked, rejected = _parse_accept_language_weights(accept_lang)
     country_lang = _country_to_lang(country)
     if ranked:
         best_lang = ranked[0][0]
-        # Prefer the visitor's local country language when Chrome/OS sends an English-first
-        # bilingual header (e.g. "en-US,en;q=0.9,tr;q=0.8" in Turkey) with no explicit choice.
-        if best_lang == 'en' and country_lang and country_lang != 'en':
-            if any(lang == country_lang for lang, _q in ranked[1:]):
+        # Prefer the visitor's local country language when no explicit preference was set:
+        # - For Linkten's default locale country (TR), Chrome Incognito / anti-fingerprinting
+        #   often truncates English-first profiles (e.g. "en-US,tr,en") down to only "en-US"
+        #   or "en-US,en;q=0.9". Unless Turkish is explicitly rejected (q=0) or a non-English
+        #   language is primary (de/fr/es/pt), default to Turkish in TR.
+        # - For other mapped countries (DE/ES/FR/PT...), prefer the local language when it is
+        #   explicitly present behind English in a bilingual Accept-Language header.
+        if best_lang == 'en' and country_lang and country_lang != 'en' and country_lang not in rejected:
+            if country_lang == DEFAULT_LANG or any(lang == country_lang for lang, _q in ranked[1:]):
                 return country_lang
         return best_lang
     raw_accept = str(accept_lang or '').strip()

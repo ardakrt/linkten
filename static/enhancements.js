@@ -102,7 +102,7 @@ function updateDetectedPlatform(){
   if(row)row.classList.toggle('has-value',Boolean(raw));
   if(clearBtn)clearBtn.hidden=!raw;
   let platform=null;
-  let action=typeof flowText==='function'?flowText('Bağlantıyı aç','Open link'):'Bağlantıyı aç';
+  let action=(window.__t ? window.__t('js.open_link', 'Bağlantıyı aç'):'Bağlantıyı aç');
   try{
     if(raw){
       const detected=window.LinktenPlatforms?.detectPlatform?.(raw)||'';
@@ -132,6 +132,7 @@ function updateDetectedPlatform(){
   setPlatformBadge(badge,platform,raw,15);
 }
 document.getElementById('url').addEventListener('input',updateDetectedPlatform);
+window.addEventListener('linkten:lang-change',updateDetectedPlatform);
 document.getElementById('clearUrlButton')?.addEventListener('click',()=>{
   const input=document.getElementById('url');
   if(!input)return;
