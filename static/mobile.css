@@ -193,7 +193,7 @@
   body>header :is(.account-dropdown-item,.account-dropdown-logout){min-height:46px;font-size:14px}
 
   /* One member-page gutter and thumb-sized controls. */
-  :is(.settings-page,.profile-page,.history-page,.admin-page,.legal-page,.public-profile-page,.offline-page)>main{
+  :is(.settings-page,.profile-page,.history-page,.admin-page,.legal-page,.public-profile-page,.offline-page,.status-page)>main{
     padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right));
   }
   :is(.settings-page,.profile-page,.history-page)>main{
@@ -294,7 +294,11 @@
   /* Secondary pages share the same mobile touch rhythm. */
   .legal-page :is(.legal-card,.legal-section,.legal-toc){padding:14px;border-radius:14px;box-shadow:none}
   .legal-page .legal-toc-links a{min-height:44px}
-  :is(.offline-page,.public-profile-page) .not-found-card{padding:16px;border-radius:14px;box-shadow:none}
+  :is(.offline-page,.public-profile-page,.status-page) .not-found-card{padding:28px 20px 24px;border-radius:20px}
+  body.status-page>header{min-height:66px;padding:10px 16px}
+  body.status-page>header :is(.theme-toggle,.quiet,.brand){min-height:44px}
+  body.status-page>header .theme-toggle{min-width:44px}
+  body.status-page>footer{padding-inline:16px}
   .admin-page .admin-main,.admin-page .admin-main :is(.admin-card,.admin-table-wrap){min-width:0}
   .admin-page .admin-tabs{
     width:100%;max-width:100%;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-inline:contain;

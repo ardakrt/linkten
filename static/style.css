@@ -864,7 +864,7 @@ footer.legal-footer{justify-content:center;gap:10px 14px}
 @keyframes ready-ring{from{opacity:.2;transform:scale(.8)}to{opacity:1;transform:scale(1)}}
 @keyframes page-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:no-preference){
-  .profile-topbar-row,#sessionsPanel:not([hidden]) .settings-topbar,.history-head,body.legal-page .legal-hero,.public-profile-main .social-hero-card,.public-profile-main .not-found-card{animation:page-rise .52s cubic-bezier(.16,1,.3,1) both}
+  .profile-topbar-row,#sessionsPanel:not([hidden]) .settings-topbar,.history-head,body.legal-page .legal-hero,.public-profile-main .social-hero-card,.status-main .not-found-card,.public-profile-main .not-found-card{animation:page-rise .52s cubic-bezier(.16,1,.3,1) both}
   #profileView .social-hero-card,#sessionsPanel:not([hidden]) .settings-shell,.history-shell,body.legal-page .legal-layout,.public-profile-main .social-stats-grid{animation:page-rise .54s cubic-bezier(.16,1,.3,1) 80ms both}
   #profileView .social-stats-grid,.public-profile-main .social-insights-grid{animation:page-rise .54s cubic-bezier(.16,1,.3,1) 150ms both}
   #profileView .profile-analytics-grid{animation:page-rise .54s cubic-bezier(.16,1,.3,1) 210ms both}
@@ -1506,9 +1506,33 @@ button.activity-bar-col:hover .activity-bar-val,button.activity-bar-col:focus-vi
 .public-preview-copy strong{font-size:13px;font-weight:650;color:var(--ink)}
 .public-preview-copy span{font-size:12.5px;color:var(--muted)}
 .public-preview-banner .quiet{min-height:38px;padding:7px 14px;border-radius:10px;font-size:12.5px;flex-shrink:0}
-.public-profile-card{padding:clamp(28px,5vw,44px);border-radius:28px;display:grid;justify-items:center;text-align:center;gap:12px;min-width:0}
-.public-profile-missing h1{margin:0;font-size:clamp(24px,3.6vw,30px);letter-spacing:-.03em}
-.public-profile-actions{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+/* Standalone Status, 404 & Offline Pages */
+body.status-page{min-height:100dvh;display:flex;flex-direction:column}
+body.status-page>header,body.status-page>footer{width:min(940px,100%)}
+.status-main{flex:1;width:min(940px,100%);max-width:940px;margin:0 auto;padding:clamp(24px,5vh,56px) 24px clamp(52px,9vh,96px);display:grid;place-items:center}
+.not-found-card{position:relative;overflow:hidden;width:min(480px,100%);margin:0 auto;padding:clamp(32px,5vw,44px) clamp(24px,4.5vw,40px) clamp(26px,4vw,32px);border-radius:24px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.not-found-card::before{content:"";position:absolute;top:0;left:12%;right:12%;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.32) 36%,rgba(255,255,255,.5) 50%,rgba(255,255,255,.28) 64%,transparent);pointer-events:none}
+.not-found-card::after{content:"";position:absolute;inset:0;background:radial-gradient(320px 140px at 50% 0%,rgba(255,255,255,.05),transparent 72%);pointer-events:none;z-index:0}
+.not-found-card>*{position:relative;z-index:1}
+.status-emblem{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;color:var(--ink);border:1px solid rgba(255,255,255,.14);border-top-color:rgba(255,255,255,.26);background:linear-gradient(180deg,rgba(255,255,255,.075) 0%,rgba(255,255,255,.02) 100%);box-shadow:0 12px 28px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.14);flex:none}
+.status-emblem svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;display:block;opacity:.92}
+.not-found-card h1{margin:22px 0 0;font-size:clamp(22px,2.7vw,27px);font-weight:650;line-height:1.24;letter-spacing:-.028em;color:var(--ink);max-width:24ch;text-wrap:balance}
+.not-found-card .intro{margin:12px 0 0;font-size:14.5px;line-height:1.62;color:var(--muted);max-width:38ch;text-wrap:pretty}
+.not-found-actions{margin-top:26px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;width:100%}
+.not-found-actions .button{min-height:46px;padding:0 22px;border-radius:13px;font-size:14px;font-weight:600;gap:8px;text-decoration:none}
+.not-found-actions .button svg{flex:none;transition:transform .2s var(--ease)}
+@media(hover:hover){
+  .not-found-actions .button:hover .status-arrow{transform:translateX(2.5px)}
+  .not-found-actions .button:hover .status-refresh{transform:rotate(45deg)}
+}
+.status-code-meta{margin-top:26px;padding-top:15px;width:100%;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:550;font-variant-numeric:tabular-nums;letter-spacing:.03em;color:var(--muted)}
+.status-code-dot{width:5px;height:5px;border-radius:50%;background:var(--muted);opacity:.7;flex:none}
+:root[data-theme=light] .not-found-card::before{background:linear-gradient(90deg,transparent,rgba(25,25,29,.12) 38%,rgba(25,25,29,.2) 50%,rgba(25,25,29,.1) 62%,transparent)}
+:root[data-theme=light] .not-found-card::after{background:radial-gradient(320px 140px at 50% 0%,rgba(25,25,29,.035),transparent 72%)}
+:root[data-theme=light] .status-emblem{border-color:rgba(25,25,29,.11);border-top-color:rgba(255,255,255,.92);background:linear-gradient(180deg,#fff 0%,rgba(25,25,29,.035) 100%);box-shadow:0 8px 22px rgba(25,25,29,.08),inset 0 1px 0 #fff}
+@media(max-width:480px){
+  .not-found-actions .button{width:100%;justify-content:center}
+}
 
 /* Light theme for Profile, Social Public Profile & Visibility */
 :root[data-theme=light] .settings-form textarea,

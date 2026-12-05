@@ -522,7 +522,7 @@ def register_web(ctx):
         if not data or (not data['profile_public'] and not is_owner):
             base_href = (base.rstrip('/') + '/') if base else '/'
             resp = Response(
-                profile_view.render_not_found(base_href=base_href, lang=i18n.get_request_lang()),
+                profile_view.render_not_found(base_href=base_href, lang=i18n.get_request_lang(), kind='profile'),
                 status=404,
                 mimetype='text/html',
             )
@@ -550,7 +550,7 @@ def register_web(ctx):
                 g.video_user = viewer
             base_href = (base.rstrip('/') + '/') if base else '/'
             resp = Response(
-                profile_view.render_not_found(base_href=base_href, lang=i18n.get_request_lang()),
+                profile_view.render_not_found(base_href=base_href, lang=i18n.get_request_lang(), kind='profile'),
                 status=404,
                 mimetype='text/html',
             )

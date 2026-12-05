@@ -2076,6 +2076,7 @@ def register_jobs(ctx):
                 description='Bağlantının 24 saatlik süresi dolmuş veya sahibi tarafından iptal edilmiş olabilir.',
                 base_href=base_href,
                 lang=i18n.get_request_lang(),
+                kind='share',
             ),
             status=404,
             mimetype='text/html',
@@ -2334,7 +2335,7 @@ def register_jobs(ctx):
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
-  <link rel="stylesheet" href="static/style.css?v=4216288">
+  <link rel="stylesheet" href="static/style.css?v=9963234">
   <link rel="stylesheet" href="static/share.css?v=8720210">
   <script src="static/share.js?v=8744533" defer></script>
 </head>

@@ -181,8 +181,8 @@ def _shell(
 <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
 <script src="static/i18n.js?v=2626874"></script>
 <script src="static/theme.js?v=7419219"></script>
-<link rel="stylesheet" href="static/style.css?v=4216288">
-  <link rel="stylesheet" href="static/mobile.css?v=8407234">
+<link rel="stylesheet" href="static/style.css?v=9963234">
+  <link rel="stylesheet" href="static/mobile.css?v=9571504">
 <script src="static/legal.js?v=8737580" defer></script>
 </head>
 <body class="legal-page">

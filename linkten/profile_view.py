@@ -8,12 +8,12 @@ from flask import has_request_context, request
 from . import i18n, seo
 
 DEFAULT_ORIGIN = seo.PUBLIC_ORIGIN.rstrip('/')
-STYLE_VERSION = '4216288'
+STYLE_VERSION = '9963234'
 THEME_VERSION = '7419219'
 I18N_VERSION = '2626874'
 SVG_VERSION = '1442673'
 PUBLIC_JS_VERSION = '2035265'
-MOBILE_VERSION = '8407234'
+MOBILE_VERSION = '9571504'
 
 _MONTHS = {
     'tr': ('Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'),
@@ -357,14 +357,41 @@ def render_public_profile(profile, *, is_owner=False, is_public=False, lang=None
     return i18n.inject_html_bundle(raw, lang, preference=pref)
 
 
+_STATUS_EMBLEMS = {
+    'share': (
+        '<svg viewBox="0 0 24 24" aria-hidden="true">'
+        '<path d="M9 17H7A5 5 0 0 1 7 7h2"/>'
+        '<path d="M15 7h2a5 5 0 0 1 0 10h-2"/>'
+        '<path d="M10 3v3"/><path d="M14 18v3"/>'
+        '</svg>'
+    ),
+    'profile': (
+        '<svg viewBox="0 0 24 24" aria-hidden="true">'
+        '<circle cx="10" cy="8" r="4"/>'
+        '<path d="M2.5 20a7.5 7.5 0 0 1 11.2-6.5"/>'
+        '<path d="m17 15 4 4m0-4-4 4"/>'
+        '</svg>'
+    ),
+    'not_found': (
+        '<svg viewBox="0 0 24 24" aria-hidden="true">'
+        '<circle cx="12" cy="12" r="9"/>'
+        '<path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36Z"/>'
+        '</svg>'
+    ),
+}
+
+
 def render_not_found(
     title=None,
     heading=None,
     description=None,
     base_href='/',
     lang=None,
+    *,
+    kind='not_found',
+    status_code='404',
 ):
-    """Return a branded localized 404 page matching Linkten aesthetics."""
+    """Return a branded localized status/404 page matching Linkten monochrome glass aesthetics."""
     lang = i18n.normalize_lang(lang) or i18n.get_request_lang()
     if title is None:
         title = i18n.t('profile_view.not_found_title', lang)
@@ -377,6 +404,17 @@ def render_not_found(
     theme_aria = html.escape(i18n.t('common.switch_to_light_theme', lang))
     back_lbl = html.escape(i18n.t('profile_view.back_app', lang))
     home_lbl = html.escape(i18n.t('profile_view.back_home', lang))
+    foot_aria = html.escape(i18n.t('profile_view.footer_links', lang))
+    priv_lbl = html.escape(i18n.t('common.privacy', lang))
+    terms_lbl = html.escape(i18n.t('common.terms_of_service', lang))
+    supp_lbl = html.escape(i18n.t('common.support', lang))
+    emblem_svg = _STATUS_EMBLEMS.get(kind, _STATUS_EMBLEMS['not_found'])
+    code_meta = (
+        f'\n      <div class="status-code-meta" aria-hidden="true">'
+        f'<span class="status-code-dot"></span><span>HTTP {html.escape(str(status_code))}</span>'
+        f'</div>'
+        if status_code else ''
+    )
 
     prefix = str(base_href or '/').rstrip('/')
     if prefix and not prefix.startswith('/'):
@@ -397,7 +435,7 @@ def render_not_found(
   <link rel="stylesheet" href="{safe_prefix}/static/style.css?v={STYLE_VERSION}">
   <link rel="stylesheet" href="{safe_prefix}/static/mobile.css?v={MOBILE_VERSION}">
 </head>
-<body class="public-profile-page">
+<body class="status-page public-profile-page">
   <div class="ambient" aria-hidden="true">
     <div class="ambient-halo"></div>
     <div class="ambient-arc"></div>
@@ -415,16 +453,26 @@ def render_not_found(
       <a class="quiet" href="{root_link}">{back_lbl}</a>
     </div>
   </header>
-  <main id="main" class="public-profile-main">
-    <section class="auth-surface glass not-found-card" aria-labelledby="notFoundTitle">
-      <span class="not-found-code">404</span>
+  <main id="main" class="status-main">
+    <section class="glass not-found-card" aria-labelledby="notFoundTitle">
+      <div class="status-emblem" aria-hidden="true">{emblem_svg}</div>
       <h1 id="notFoundTitle">{html.escape(heading)}</h1>
       <p class="intro">{html.escape(description)}</p>
       <div class="not-found-actions">
-        <a class="button" href="{root_link}">{home_lbl}</a>
-      </div>
+        <a class="button" href="{root_link}"><span>{home_lbl}</span><svg class="status-arrow" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      </div>{code_meta}
     </section>
   </main>
+  <footer>
+    <span class="footer-brand">Linkten</span>
+    <div class="footer-center">
+      <nav class="footer-links" aria-label="{foot_aria}">
+        <a href="{root_link}gizlilik">{priv_lbl}</a>
+        <a href="{root_link}kullanim-sartlari">{terms_lbl}</a>
+        <a href="{root_link}destek">{supp_lbl}</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>"""
     return i18n.inject_html_bundle(raw, lang)
