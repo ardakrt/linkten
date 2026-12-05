@@ -160,13 +160,30 @@ def check_service():
     return True, 'active'
 
 
-def check_url(url, timeout):
-    started=time.monotonic()
-    request = urllib.request.Request(url, headers={'User-Agent': 'Akis-Healthcheck/1.0'})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        if response.status != 200:
-            return False, f'HTTP {response.status}'
-    return True, f'HTTP 200 · {round((time.monotonic()-started)*1000)} ms'
+def check_url(url, timeout, retries=1):
+    last_error = None
+    for attempt in range(retries + 1):
+        started = time.monotonic()
+        request = urllib.request.Request(url, headers={'User-Agent': 'Akis-Healthcheck/1.0'})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                if response.status == 200:
+                    return True, f'HTTP 200 · {round((time.monotonic() - started) * 1000)} ms'
+                if response.status not in (502, 503, 504) or attempt >= retries:
+                    return False, f'HTTP {response.status}'
+                last_error = None
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (502, 503, 504) or attempt >= retries:
+                raise
+            last_error = exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if attempt >= retries:
+                raise
+            last_error = exc
+        time.sleep(2)
+    if last_error:
+        raise last_error
+    return False, 'HTTP bağlantı hatası'
 
 
 def check_certificate():
