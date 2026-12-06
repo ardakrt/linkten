@@ -1668,7 +1668,9 @@
     "share.secs_unit": "s",
     "share.settings": "Player settings",
     "share.fit_fill": "Fill screen",
-    "share.fit_contain": "Fit to screen"
+    "share.fit_contain": "Fit to screen",
+    "index.wav_lossless": "WAV · Studio (DAW)",
+    "js.lossless_wav": "Lossless WAV (PCM)"
   },
   "backend_exact": {
     "1 sa kaldı": "1h left",
@@ -2130,7 +2132,8 @@
     "Kapak görseli alınamadı. Daha sonra tekrar dene.": "Could not fetch the cover image. Try again later.",
     "Spotify şarkıları yalnızca ses olarak indirilebilir.": "Spotify tracks can only be downloaded as audio.",
     "Kayıpsız FLAC toplu indirmede tek seferde en fazla 10 parça seçebilirsin.": "You can select up to 10 tracks at once for lossless FLAC batches.",
-    "Sessiz video dosyası hazırlanamadı.": "Could not prepare the muted video file."
+    "Sessiz video dosyası hazırlanamadı.": "Could not prepare the muted video file.",
+    "Desteklenmeyen ses biçimi. MP3, M4A, Opus, FLAC veya WAV seç.": "Unsupported audio format. Choose MP3, M4A, Opus, FLAC, or WAV."
   },
   "backend_patterns": [
     [

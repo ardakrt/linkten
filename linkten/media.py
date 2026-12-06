@@ -10,9 +10,9 @@ from urllib.parse import quote
 import zipfile
 from .ios_media import efg_duration
 AUDIO_RATES=(128,192,320)
-AUDIO_FORMATS=('mp3','m4a','opus','flac')
+AUDIO_FORMATS=('mp3','m4a','opus','flac','wav')
 AUDIO_QUALITIES=(128,192,320,'lossless')
-AUDIO_MIMETYPES={'mp3':'audio/mpeg','m4a':'audio/mp4','opus':'audio/ogg','flac':'audio/flac'}
+AUDIO_MIMETYPES={'mp3':'audio/mpeg','m4a':'audio/mp4','opus':'audio/ogg','flac':'audio/flac','wav':'audio/wav'}
 CLIP_FORMATS=('mp4','gif','webp')
 VIDEO_MIMETYPES={'mp4':'video/mp4','gif':'image/gif','webp':'image/webp'}
 _AUDIO_LANG_RE = re.compile(r'^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,2}$')
@@ -491,18 +491,20 @@ def output_options(
         if not extract_audio:
             return common + ['-f', audio_sel, '-o', str(directory / 'raw.%(ext)s')]
         fmt_name = audio_format if audio_format in AUDIO_FORMATS else 'mp3'
-        q_arg = '0' if (quality == 'lossless' or fmt_name == 'flac') else (str(quality) + 'K')
+        q_arg = '0' if (quality == 'lossless' or fmt_name in ('flac', 'wav')) else (str(quality) + 'K')
         extra = []
         ffmpeg_flags = ['-threads', '1']
         if fmt_name == 'mp3':
             ffmpeg_flags.extend(['-compression_level', '7'])
+        elif fmt_name == 'wav':
+            ffmpeg_flags.extend(['-c:a', 'pcm_s16le'])
         if loudnorm:
             ffmpeg_flags.extend(['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'])
         ffmpeg_flags.extend(['-metadata', 'comment=linkten.app'])
         extra.extend(['--postprocessor-args', 'ExtractAudio+ffmpeg:' + ' '.join(ffmpeg_flags)])
         if embed_cover:
             extra.append('--add-metadata')
-            if fmt_name != 'opus':
+            if fmt_name not in ('opus', 'wav'):
                 extra.append('--embed-thumbnail')
                 extra.extend(['--postprocessor-args', "ThumbnailsConvertor+ffmpeg:-max_pixels 36000000 -vf crop='min(iw,ih)':'min(iw,ih)'"])
                 extra.extend(['--postprocessor-args', 'EmbedThumbnail+ffmpeg:-metadata comment=linkten.app'])

@@ -2,7 +2,7 @@
 import math
 import re
 
-AUDIO_FORMATS = ('mp3', 'm4a', 'opus', 'flac')
+AUDIO_FORMATS = ('mp3', 'm4a', 'opus', 'flac', 'wav')
 CLIP_FORMATS = ('mp4', 'gif', 'webp')
 MAX_ANIMATED_CLIP_SECONDS = 20.0
 SUBTITLE_MODES = ('none', 'srt', 'vtt', 'embed')
@@ -56,7 +56,7 @@ def settings(payload, duration=None, *, mode=None, platform=None):
     if 'audio_format' in payload and payload.get('audio_format') is not None:
         raw_fmt = payload.get('audio_format')
         if not isinstance(raw_fmt, str) or raw_fmt not in AUDIO_FORMATS:
-            raise ValueError('Desteklenmeyen ses biçimi. MP3, M4A, Opus veya FLAC seç.')
+            raise ValueError('Desteklenmeyen ses biçimi. MP3, M4A, Opus, FLAC veya WAV seç.')
         audio_format = raw_fmt
     else:
         audio_format = 'mp3'

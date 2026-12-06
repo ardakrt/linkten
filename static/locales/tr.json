@@ -1668,7 +1668,9 @@
     "share.secs_unit": "sn",
     "share.settings": "Oynatıcı ayarları",
     "share.fit_fill": "Ekranı doldur",
-    "share.fit_contain": "Ekrana sığdır"
+    "share.fit_contain": "Ekrana sığdır",
+    "index.wav_lossless": "WAV · Stüdyo (DAW)",
+    "js.lossless_wav": "Kayıpsız WAV (PCM)"
   },
   "backend_exact": {},
   "backend_patterns": [],

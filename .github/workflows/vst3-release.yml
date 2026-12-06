@@ -1,0 +1,28 @@
+name: Build Linkten VST3
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "vst3-v*"
+    paths:
+      - "vst3/**"
+
+jobs:
+  build-windows:
+    name: Windows x64 (VST3 + CLAP)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Linkten.vst3 and Linkten.clap
+        working-directory: vst3
+        run: cargo xtask bundle linkten_vst3 --release
+      - name: Package Windows ZIP
+        working-directory: vst3/target/bundled
+        shell: pwsh
+        run: Compress-Archive -Path Linkten.vst3, Linkten.clap -DestinationPath ../../../Linkten-VST3-Windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linkten-VST3-Windows-x64
+          path: Linkten-VST3-Windows-x64.zip

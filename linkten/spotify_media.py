@@ -1135,8 +1135,8 @@ def _ffmpeg_binary(ffmpeg_dir):
 
 def _append_cover_and_id3(cmd, track, cover_file, *, audio_codec_args, audio_format='mp3', embed_cover=True):
     """Append audio codec, optional square-cropped cover art mapping, and metadata flags to an FFmpeg command."""
-    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
-    attach_cover = bool(embed_cover and cover_file and fmt != 'opus')
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac', 'wav') else 'mp3'
+    attach_cover = bool(embed_cover and cover_file and fmt not in ('opus', 'wav'))
     if attach_cover:
         cmd.extend(['-max_pixels', '36000000', '-protocol_whitelist', 'file,pipe', '-i', str(cover_file), '-map', '0:a:0', '-map', '1:v:0', *audio_codec_args])
         cmd.extend([
@@ -1160,8 +1160,10 @@ def _append_cover_and_id3(cmd, track, cover_file, *, audio_codec_args, audio_for
 
 
 def _audio_codec_args_for_format(audio_format, bitrate=320):
-    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac', 'wav') else 'mp3'
     rate = int(bitrate) if isinstance(bitrate, (int, float)) and bitrate in (128, 192, 320) else 320
+    if fmt == 'wav':
+        return ['-threads', '1', '-c:a', 'pcm_s16le']
     if fmt == 'flac':
         return ['-threads', '1', '-c:a', 'flac', '-compression_level', '5']
     if fmt == 'm4a':
@@ -1180,8 +1182,8 @@ def _run_spotify_ffmpeg(
     dest_audio = Path(dest_audio)
     if not source_path.is_file() or not isinstance(track, dict):
         return False
-    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
-    want_cover = bool(embed_cover and fmt != 'opus')
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac', 'wav') else 'mp3'
+    want_cover = bool(embed_cover and fmt not in ('opus', 'wav'))
     cover_file = None
     if want_cover:
         cover_file = prefetched_cover if (prefetched_cover and Path(prefetched_cover).is_file()) else _download_spotify_cover(
@@ -1217,8 +1219,8 @@ def transcode_and_tag_spotify_audio(
     source_path, dest_audio, track, directory, ffmpeg_dir, run_process,
     *, audio_format='mp3', bitrate=320, embed_cover=True, prefetched_cover=None,
 ):
-    """Encode raw downloaded audio to MP3/M4A/Opus/FLAC and embed metadata + square cover art in one pass."""
-    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
+    """Encode raw downloaded audio to MP3/M4A/Opus/FLAC/WAV and embed metadata + square cover art in one pass."""
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac', 'wav') else 'mp3'
     return _run_spotify_ffmpeg(
         source_path, dest_audio, f'video.encoding.{fmt}', track, directory, ffmpeg_dir, run_process,
         audio_codec_args=_audio_codec_args_for_format(fmt, bitrate),
@@ -1230,8 +1232,8 @@ def tag_spotify_audio(
     audio_path, track, directory, ffmpeg_dir, run_process,
     *, audio_format='mp3', embed_cover=True, prefetched_cover=None,
 ):
-    """Embed metadata and square cover art into an encoded MP3/M4A/Opus/FLAC file without re-encoding audio."""
-    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac') else 'mp3'
+    """Embed metadata and square cover art into an encoded MP3/M4A/Opus/FLAC/WAV file without re-encoding audio."""
+    fmt = audio_format if audio_format in ('mp3', 'm4a', 'opus', 'flac', 'wav') else 'mp3'
     return _run_spotify_ffmpeg(
         audio_path, audio_path, f'video.tagged.{fmt}', track, directory, ffmpeg_dir, run_process,
         audio_codec_args=['-c:a', 'copy'],

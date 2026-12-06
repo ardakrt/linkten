@@ -1,0 +1,44 @@
+[package]
+name = "linkten_vst3"
+version = "1.0.0"
+edition = "2021"
+authors = ["Arda Karatas"]
+license = "MIT"
+description = "Linkten DAW Sampler — Pull, trim, audition, and drag WAV/FLAC/MP3 samples from 14 platforms straight into FL Studio, Ableton, and any VST3 host."
+homepage = "https://linkten.app"
+
+[workspace]
+members = ["xtask"]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["assert_process_allocs"] }
+nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+ureq = { version = "2.12", features = ["json", "cookies"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+hound = "3.5"
+parking_lot = "0.12"
+directories = "5.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.58"
+windows = { version = "0.58", features = [
+  "implement",
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_SystemServices",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 1
+opt-level = 3

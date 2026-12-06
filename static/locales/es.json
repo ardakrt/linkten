@@ -1668,7 +1668,9 @@
     "share.secs_unit": "s",
     "share.settings": "Ajustes del reproductor",
     "share.fit_fill": "Rellenar pantalla",
-    "share.fit_contain": "Ajustar a la pantalla"
+    "share.fit_contain": "Ajustar a la pantalla",
+    "index.wav_lossless": "WAV · Estudio (DAW)",
+    "js.lossless_wav": "WAV sin pérdida (PCM)"
   },
   "backend_exact": {
     "1 sa kaldı": "Queda 1 hora",
@@ -2130,7 +2132,8 @@
     "Kapak görseli alınamadı. Daha sonra tekrar dene.": "No se pudo obtener la portada. Inténtalo más tarde.",
     "Spotify şarkıları yalnızca ses olarak indirilebilir.": "Las canciones de Spotify solo pueden descargarse como audio.",
     "Kayıpsız FLAC toplu indirmede tek seferde en fazla 10 parça seçebilirsin.": "Puedes elegir hasta 10 pistas a la vez para lotes FLAC sin pérdida.",
-    "Sessiz video dosyası hazırlanamadı.": "No se pudo preparar el archivo de video sin sonido."
+    "Sessiz video dosyası hazırlanamadı.": "No se pudo preparar el archivo de video sin sonido.",
+    "Desteklenmeyen ses biçimi. MP3, M4A, Opus, FLAC veya WAV seç.": "Formato de audio no compatible. Elige MP3, M4A, Opus, FLAC o WAV."
   },
   "backend_patterns": [
     [

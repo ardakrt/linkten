@@ -1083,9 +1083,9 @@ function renderQualities(values) {
   $('quickDownload').hidden=false;
   const audioFmt=document.getElementById('audioFormatSelect')?.value||'mp3';
   const audio=outputMode==='audio';
-  const options=audio?(audioFmt==='flac'?['lossless',320,192,128]:[320,192,128]):['best',...heights];
+  const options=audio?((audioFmt==='flac'||audioFmt==='wav')?['lossless',320,192,128]:[320,192,128]):['best',...heights];
   if(!options.includes(selectedQuality)){
-    if(audio)selectedQuality=visible?192:options[0];
+    if(audio)selectedQuality=(audioFmt==='flac'||audioFmt==='wav')?'lossless':(visible?192:options[0]);
     else selectedQuality=visible?(heights.find(height=>height<=1080)??heights.at(-1)??'best'):'best';
   }
   const estimateFor=quality=>quality==='best'?source?.best_source_bytes:source?.estimates?.[outputMode]?.[String(quality)];
@@ -1097,7 +1097,7 @@ function renderQualities(values) {
     button.append(top);
     const bytes=estimateFor(height);
     const estimate=document.createElement('span');estimate.className='quality-size';
-    estimate.textContent=bytes?sizeLabel(bytes):height==='lossless'?(window.__t ? window.__t('js.lossless_flac', 'Kayıpsız FLAC'):'Kayıpsız FLAC'):(window.__t?.('js.output_size_unknown','Boyut henüz bilinmiyor')||'Boyut henüz bilinmiyor');
+    estimate.textContent=bytes?sizeLabel(bytes):height==='lossless'?(audioFmt==='wav'?(window.__t ? window.__t('js.lossless_wav', 'Kayıpsız WAV (PCM)'):'Kayıpsız WAV (PCM)'):(window.__t ? window.__t('js.lossless_flac', 'Kayıpsız FLAC'):'Kayıpsız FLAC')):(window.__t?.('js.output_size_unknown','Boyut henüz bilinmiyor')||'Boyut henüz bilinmiyor');
     button.append(estimate);
     button.setAttribute('aria-pressed',String(selectedQuality===height));
     button.addEventListener('click',()=>{

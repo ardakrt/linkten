@@ -891,7 +891,7 @@ def register_jobs(ctx):
                 'audio_lang', 'video_index',
             ) if isinstance(stored, dict) and key in stored
         }
-        if quality == 'lossless':
+        if quality == 'lossless' and options.get('audio_format') not in ('flac', 'wav'):
             options['audio_format'] = 'flac'
         return enqueue_inspection(dict(
             url=row['url'], quality=quality, mode=row['mode'],
@@ -1413,7 +1413,7 @@ def register_jobs(ctx):
                     item_tracks_by_url[url] = sanitized
         except (ValueError, TypeError, OSError):
             return jsonify(error='Listedeki tüm bağlantılar geçerli ve desteklenen bağlantılar olmalı.'), 400
-        is_lossless = (raw_audio_fmt == 'flac') or (batch_quality == 'lossless')
+        is_lossless = (raw_audio_fmt in ('flac', 'wav')) or (batch_quality == 'lossless')
         all_spotify = bool(entries) and all(p == 'Spotify' for _, p, _ in entries)
         audio_search_batch = (
             bool(entries)
@@ -1511,7 +1511,7 @@ def register_jobs(ctx):
                             opt_payload['loudnorm'] = raw_loudnorm
                         batch_options = download_settings(opt_payload, mode='audio', platform=platform)
                     eff_quality = batch_quality if batch_mode in ('audio', 'video') else None
-                    if eff_mode == 'audio' and raw_audio_fmt == 'flac':
+                    if eff_mode == 'audio' and raw_audio_fmt in ('flac', 'wav'):
                         eff_quality = 'lossless'
                     jid = _create_inspection_job(
                         ctx, url, platform,

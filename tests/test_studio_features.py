@@ -649,8 +649,34 @@ class StudioFeaturesTests(unittest.TestCase):
             )
             self.assertNotIn('attached_pic', opus_cmd)
             self.assertIn('libopus', opus_cmd)
+
+            wav_cmd = ['ffmpeg', '-i', 'in.webm']
+            spotify_media._append_cover_and_id3(
+                wav_cmd, track, tmp_cover,
+                audio_codec_args=spotify_media._audio_codec_args_for_format('wav', 320),
+                audio_format='wav', embed_cover=True,
+            )
+            self.assertNotIn('attached_pic', wav_cmd)
+            self.assertIn('pcm_s16le', wav_cmd)
         finally:
             tmp_cover.unlink(missing_ok=True)
+
+    def test_wav_studio_format_settings_and_output_options(self):
+        opts = download_settings({'audio_format': 'wav', 'loudnorm': True, 'embed_cover': True}, duration=60, mode='audio')
+        self.assertEqual(opts['audio_format'], 'wav')
+        self.assertTrue(opts['loudnorm'])
+        self.assertEqual(media.extension({'mode': 'audio', 'audio_format': 'wav'}), 'wav')
+        mime, fname, _disp = media.download_details({'mode': 'audio', 'audio_format': 'wav', 'title': 'Beat Loop'})
+        self.assertEqual(mime, 'audio/wav')
+        self.assertTrue(fname.endswith('.wav'))
+        args = media.output_options(
+            Path('/tmp/wav_test'), 'lossless', 'audio', '5M',
+            audio_format='wav', loudnorm=True, embed_cover=True,
+        )
+        self.assertIn('--audio-format', args)
+        self.assertEqual(args[args.index('--audio-format') + 1], 'wav')
+        self.assertNotIn('--embed-thumbnail', args)
+        self.assertIn('pcm_s16le', ' '.join(args))
 
 
 if __name__ == '__main__':

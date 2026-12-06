@@ -245,7 +245,7 @@ def register_media_pipeline(ctx):
         with ctx.lock:
             ctx.check_job_access(job)
             req_q = job.get('requested_quality')
-            is_flac = (job.get('audio_format') == 'flac') or (req_q == 'lossless')
+            is_lossless_fmt = (job.get('audio_format') in ('flac', 'wav')) or (req_q == 'lossless')
             job.update(
                 qualities=[],
                 max_height=None,
@@ -254,11 +254,11 @@ def register_media_pipeline(ctx):
                 audio_available=True,
                 audio_only=True,
                 mode='audio',
-                quality='lossless' if is_flac else (req_q if req_q in AUDIO_RATES else 320),
+                quality='lossless' if is_lossless_fmt else (req_q if req_q in AUDIO_RATES else 320),
                 _preseeded_inspect=True,
                 updated=time.time(),
             )
-            if is_flac:
+            if is_lossless_fmt and job.get('audio_format') not in ('flac', 'wav'):
                 job['audio_format'] = 'flac'
             job.update(download_settings(job, dur, mode='audio', platform='YouTube'))
             job['timings']['inspect'] = round(time.monotonic() - phase_start, 3)
@@ -642,10 +642,10 @@ def register_media_pipeline(ctx):
             if job.get('auto_prepare'):
                 job.update(download_settings(job, job.get('duration') or 0, mode='audio', platform='Spotify'))
                 req_q = job.get('requested_quality')
-                is_flac = (job.get('audio_format') == 'flac') or (req_q == 'lossless')
+                is_lossless_fmt = (job.get('audio_format') in ('flac', 'wav')) or (req_q == 'lossless')
                 job['mode'] = 'audio'
-                job['quality'] = 'lossless' if is_flac else (req_q if req_q in AUDIO_RATES else 320)
-                if is_flac:
+                job['quality'] = 'lossless' if is_lossless_fmt else (req_q if req_q in AUDIO_RATES else 320)
+                if is_lossless_fmt and job.get('audio_format') not in ('flac', 'wav'):
                     job['audio_format'] = 'flac'
                 rw = getattr(ctx, 'remote_worker', None)
                 use_remote_dl = bool(rw is not None and rw.enabled() and not getattr(ctx, 'IS_REMOTE_WORKER', False))
@@ -1217,9 +1217,9 @@ def register_media_pipeline(ctx):
                 job['timings']['transfer_merge'] = round(time.monotonic() - phase_start, 3)
         elif job.get('platform') == 'Spotify':
             sp_fmt = job.get('audio_format') or 'mp3'
-            if sp_fmt not in ('mp3', 'm4a', 'opus', 'flac'):
+            if sp_fmt not in ('mp3', 'm4a', 'opus', 'flac', 'wav'):
                 sp_fmt = 'mp3'
-            height = 'lossless' if (sp_fmt == 'flac' or job.get('quality') == 'lossless') else (job['quality'] if job.get('quality') in AUDIO_RATES else 320)
+            height = 'lossless' if (sp_fmt in ('flac', 'wav') or job.get('quality') == 'lossless') else (job['quality'] if job.get('quality') in AUDIO_RATES else 320)
             want_sp_cover = bool(job.get('embed_cover', True)) if job.get('_embed_cover_set') else True
             track_path = directory / 'spotify-track.json'
             authoritative_track = False
@@ -1242,7 +1242,7 @@ def register_media_pipeline(ctx):
             cover_dest = directory / 'spotify-cover-bg.img'
             cover_holder = [None]
             cover_thread = None
-            if want_sp_cover and sp_fmt != 'opus':
+            if want_sp_cover and sp_fmt not in ('opus', 'wav'):
                 def _fetch_cover_bg():
                     cover_holder[0] = spotify_media.download_spotify_cover(track.get('thumbnail'), cover_dest)
                 cover_thread = threading.Thread(target=_fetch_cover_bg, daemon=True)
@@ -1268,7 +1268,7 @@ def register_media_pipeline(ctx):
                 raise ctx.DownloadError('Bu Spotify şarkısı için eşleşen bir ses kaynağı bulunamadı.', 'no_media')
 
             single_pass_mp3 = (
-                sp_fmt in ('mp3', 'm4a', 'opus', 'flac')
+                sp_fmt in ('mp3', 'm4a', 'opus', 'flac', 'wav')
                 and not bool(job.get('loudnorm'))
                 and job.get('clip_start') is None
                 and job.get('clip_end') is None
@@ -1363,7 +1363,7 @@ def register_media_pipeline(ctx):
                     with _ffmpeg_slot(job):
                         ok = spotify_media.transcode_and_tag_spotify_audio(
                             raw_audio, file, track, directory, ctx.FFMPEG,
-                            lambda cmd: ctx.run_process(cmd, directory, 180 if sp_fmt == 'flac' else 120, job_id),
+                            lambda cmd: ctx.run_process(cmd, directory, 180 if sp_fmt in ('flac', 'wav') else 120, job_id),
                             audio_format=sp_fmt, bitrate=height, embed_cover=want_sp_cover,
                             prefetched_cover=cover_holder[0],
                         )
@@ -1425,12 +1425,12 @@ def register_media_pipeline(ctx):
             platform = job.get('platform')
             search_track = job.get('_music_search_track') if (platform == 'YouTube' and job.get('mode') == 'audio') else None
             yt_aud_fmt = job.get('audio_format') or 'mp3'
-            if yt_aud_fmt not in ('mp3', 'm4a', 'opus', 'flac'):
+            if yt_aud_fmt not in ('mp3', 'm4a', 'opus', 'flac', 'wav'):
                 yt_aud_fmt = 'mp3'
             want_yt_cover = bool(job.get('embed_cover', True)) if job.get('_embed_cover_set') else True
             yt_single_pass_mp3 = bool(
                 isinstance(search_track, dict)
-                and yt_aud_fmt in ('mp3', 'm4a', 'opus', 'flac')
+                and yt_aud_fmt in ('mp3', 'm4a', 'opus', 'flac', 'wav')
                 and not bool(job.get('loudnorm'))
                 and job.get('clip_start') is None
                 and job.get('clip_end') is None
@@ -1439,7 +1439,7 @@ def register_media_pipeline(ctx):
             if yt_single_pass_mp3 and not reuse:
                 yt_cover_holder = [None]
                 yt_cover_thread = None
-                if want_yt_cover and yt_aud_fmt != 'opus':
+                if want_yt_cover and yt_aud_fmt not in ('opus', 'wav'):
                     def _fetch_yt_cover():
                         yt_cover_holder[0] = spotify_media.download_spotify_cover(search_track.get('thumbnail'), directory / 'ytm-cover-bg.img')
                     yt_cover_thread = threading.Thread(target=_fetch_yt_cover, daemon=True)
@@ -1463,7 +1463,7 @@ def register_media_pipeline(ctx):
                     with _ffmpeg_slot(job):
                         ok = spotify_media.transcode_and_tag_spotify_audio(
                             raw_src, file, search_track, directory, ctx.FFMPEG,
-                            lambda cmd: ctx.run_process(cmd, directory, 180 if yt_aud_fmt == 'flac' else 120, job_id),
+                            lambda cmd: ctx.run_process(cmd, directory, 180 if yt_aud_fmt in ('flac', 'wav') else 120, job_id),
                             audio_format=yt_aud_fmt, bitrate=height, embed_cover=want_yt_cover,
                             prefetched_cover=yt_cover_holder[0],
                         )

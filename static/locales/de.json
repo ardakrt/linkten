@@ -1668,7 +1668,9 @@
     "share.secs_unit": "s",
     "share.settings": "Player-Einstellungen",
     "share.fit_fill": "Bildschirm füllen",
-    "share.fit_contain": "An Bildschirm anpassen"
+    "share.fit_contain": "An Bildschirm anpassen",
+    "index.wav_lossless": "WAV · Studio (DAW)",
+    "js.lossless_wav": "Verlustfreies WAV (PCM)"
   },
   "backend_exact": {
     "1 sa kaldı": "Noch 1 Stunde übrig",
@@ -2130,7 +2132,8 @@
     "Kapak görseli alınamadı. Daha sonra tekrar dene.": "Coverbild konnte nicht geladen werden. Bitte später erneut versuchen.",
     "Spotify şarkıları yalnızca ses olarak indirilebilir.": "Spotify-Titel können nur als Audio heruntergeladen werden.",
     "Kayıpsız FLAC toplu indirmede tek seferde en fazla 10 parça seçebilirsin.": "Für verlustfreies FLAC kannst du maximal 10 Titel pro Stapel auswählen.",
-    "Sessiz video dosyası hazırlanamadı.": "Stummes Video konnte nicht erstellt werden."
+    "Sessiz video dosyası hazırlanamadı.": "Stummes Video konnte nicht erstellt werden.",
+    "Desteklenmeyen ses biçimi. MP3, M4A, Opus, FLAC veya WAV seç.": "Nicht unterstütztes Audioformat. Wähle MP3, M4A, Opus, FLAC oder WAV."
   },
   "backend_patterns": [
     [
