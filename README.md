@@ -85,13 +85,22 @@
 
 ## Supported Platforms
 
-| Video & Streams | Social & Short-Form | Audio & Music |
-| --- | --- | --- |
-| YouTube | X (Twitter) | Spotify |
-| Vimeo | Instagram | YouTube Music |
-| Twitch | TikTok | SoundCloud |
-| Reddit | Facebook | |
-| | Threads · Bluesky · Pinterest | |
+<p>
+  <img src="https://img.shields.io/badge/YouTube-111114?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube">
+  <img src="https://img.shields.io/badge/YouTube%20Music-111114?style=for-the-badge&logo=youtubemusic&logoColor=white" alt="YouTube Music">
+  <img src="https://img.shields.io/badge/Spotify-111114?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify">
+  <img src="https://img.shields.io/badge/X-111114?style=for-the-badge&logo=x&logoColor=white" alt="X">
+  <img src="https://img.shields.io/badge/Instagram-111114?style=for-the-badge&logo=instagram&logoColor=white" alt="Instagram">
+  <img src="https://img.shields.io/badge/TikTok-111114?style=for-the-badge&logo=tiktok&logoColor=white" alt="TikTok">
+  <img src="https://img.shields.io/badge/Facebook-111114?style=for-the-badge&logo=facebook&logoColor=white" alt="Facebook">
+  <img src="https://img.shields.io/badge/Reddit-111114?style=for-the-badge&logo=reddit&logoColor=white" alt="Reddit">
+  <img src="https://img.shields.io/badge/SoundCloud-111114?style=for-the-badge&logo=soundcloud&logoColor=white" alt="SoundCloud">
+  <img src="https://img.shields.io/badge/Twitch-111114?style=for-the-badge&logo=twitch&logoColor=white" alt="Twitch">
+  <img src="https://img.shields.io/badge/Pinterest-111114?style=for-the-badge&logo=pinterest&logoColor=white" alt="Pinterest">
+  <img src="https://img.shields.io/badge/Threads-111114?style=for-the-badge&logo=threads&logoColor=white" alt="Threads">
+  <img src="https://img.shields.io/badge/Bluesky-111114?style=for-the-badge&logo=bluesky&logoColor=white" alt="Bluesky">
+  <img src="https://img.shields.io/badge/Vimeo-111114?style=for-the-badge&logo=vimeo&logoColor=white" alt="Vimeo">
+</p>
 
 ---
 
