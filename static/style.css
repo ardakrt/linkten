@@ -110,13 +110,13 @@ label{display:block;margin-bottom:12px}
 .input-row .paste-button{width:46px;min-width:46px;min-height:46px;padding:10px;gap:0;border-radius:12px;background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.12)}
 .input-row .paste-button:hover{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.24)}
 .paste-button svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;display:block}
-#inspectButton{min-height:46px;padding:12px 20px;border-radius:13px;gap:14px;background:linear-gradient(180deg,#ffffff 0%,#e7e8ee 100%);color:#0f1014;box-shadow:0 6px 20px rgba(255,255,255,.1),inset 0 1px 0 #fff}
-#inspectButton:hover:not(:disabled){background:#fff;box-shadow:0 10px 26px rgba(255,255,255,.16),inset 0 1px 0 #fff}
+#inspectButton{min-height:46px;padding:12px 20px;border-radius:13px;gap:14px;background-color:#e8e9ef;background-image:linear-gradient(180deg,rgba(255,255,255,.92) 0%,rgba(255,255,255,0) 100%);color:#0f1014;box-shadow:0 6px 20px rgba(255,255,255,.1),inset 0 1px 0 #fff}
+#inspectButton:hover:not(:disabled){background-color:#fff;box-shadow:0 10px 26px rgba(255,255,255,.16),inset 0 1px 0 #fff}
 input,button,.button,a.quiet{font:inherit}
 input{min-width:0;flex:1;border:0;background:transparent;color:var(--ink);padding:14px 6px;font-size:15px;outline:0;caret-color:#fff}
 input::placeholder,textarea::placeholder{color:color-mix(in srgb,var(--ink) 72%,transparent);opacity:1}
 input:disabled{opacity:.6}
-button,.button,a.quiet{min-height:48px;border:1px solid transparent;border-radius:12px;background:#f2f2f4;color:#111216;font-size:14px;font-weight:650;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:24px;padding:14px 22px;text-decoration:none;transition:background .18s,color .18s,border-color .18s,opacity .15s,transform .18s var(--ease),box-shadow .18s}
+button,.button,a.quiet{min-height:48px;border:1px solid transparent;border-radius:12px;background:#f2f2f4;color:#111216;font-size:14px;font-weight:650;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:24px;padding:14px 22px;text-decoration:none;transition:background-color .18s,color .18s,border-color .18s,opacity .15s,transform .18s var(--ease),box-shadow .18s}
 button:hover,.button:hover,a.quiet:hover{background:#fff;box-shadow:0 5px 18px #ffffff12;transform:translateY(-1px)}
 button:active,.button:active,a.quiet:active{transform:scale(.98)}
 button:disabled{cursor:not-allowed;opacity:.55;transform:none;box-shadow:none}
@@ -975,8 +975,8 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
 :root[data-theme=light] .input-row .clear-url-button:hover{background:rgba(25,25,29,.07);color:var(--ink)}
 :root[data-theme=light] .input-row .paste-button{background:rgba(25,25,29,.045);border-color:var(--line);color:var(--ink)}
 :root[data-theme=light] .input-row .paste-button:hover{background:rgba(25,25,29,.09);border-color:rgba(25,25,29,.28)}
-:root[data-theme=light] #inspectButton{background:linear-gradient(180deg,#262830 0%,#14151a 100%);color:#fff;box-shadow:0 8px 20px rgba(25,25,29,.18)}
-:root[data-theme=light] #inspectButton:hover:not(:disabled){background:#0c0d10;box-shadow:0 10px 24px rgba(25,25,29,.24)}
+:root[data-theme=light] #inspectButton{background-color:#15161b;background-image:linear-gradient(180deg,rgba(255,255,255,.1) 0%,rgba(255,255,255,0) 100%);color:#fff;box-shadow:0 8px 20px rgba(25,25,29,.18)}
+:root[data-theme=light] #inspectButton:hover:not(:disabled){background-color:#090a0d;box-shadow:0 10px 24px rgba(25,25,29,.24)}
 :root[data-theme=light] .otp-slot{background:rgba(255,255,255,.72);border-color:var(--line);box-shadow:inset 0 1px 0 #fff;color:var(--ink)}
 :root[data-theme=light] .otp-field:hover:not(.is-focused) .otp-slot:not(.is-filled){border-color:rgba(25,25,29,.32)}
 :root[data-theme=light] .otp-slot.is-filled{background:#fff;border-color:rgba(25,25,29,.34)}

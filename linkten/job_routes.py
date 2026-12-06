@@ -2475,7 +2475,7 @@ def register_jobs(ctx):
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
   <script src="static/i18n.js?v=2626874"></script>
   <script src="static/theme.js?v=7419219"></script>
-  <link rel="stylesheet" href="static/style.css?v=3029615">
+  <link rel="stylesheet" href="static/style.css?v=7495550">
   <link rel="stylesheet" href="static/share.css?v=8790385">
   <script src="static/share.js?v=6673298" defer></script>
 </head>
