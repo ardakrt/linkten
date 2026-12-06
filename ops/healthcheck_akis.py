@@ -36,7 +36,7 @@ MAX_BACKUP_AGE_HOURS = 26
 CERT_MIN_DAYS = 14
 THROTTLE_SECONDS = int(os.environ.get('HEALTH_ALERT_THROTTLE_SECONDS', '21600'))
 PING_URL = os.environ.get('HEALTHCHECK_PING_URL', '').strip()
-TELEGRAM_ENV = Path(os.environ.get('TELEGRAM_ENV', '/etc/jellypanel/telegram-alerts.env'))
+TELEGRAM_ENV = Path(os.environ.get('TELEGRAM_ENV', '/etc/linkten/telegram-alerts.env'))
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '').strip()
 
 

@@ -17,7 +17,7 @@ ORACLE_ENV = Path('/etc/video-downloader.env')
 AWS_APP = '/opt/akis-worker/app'
 AWS_COOKIES = '/opt/akis-worker/data/youtube-cookies.txt'
 AWS_WATERMARK = '/opt/akis-worker/app/static/watermark-linkten.png'
-SSH_CFG = '/home/opc/.ssh/akis-aws-worker.conf'
+SSH_CFG = os.environ.get('WORKER_SSH_CONFIG', '/etc/linkten/worker-ssh.conf')
 
 SHARED_MODULES = [
     'download_errors.py',
@@ -76,9 +76,11 @@ def read_env_value(key: str) -> str:
 
 def ssh_run(cmd: str, input_bytes=None) -> subprocess.CompletedProcess:
     ssh_cmd = ['ssh', '-F', SSH_CFG, 'akis-aws-worker', cmd]
-    env = dict(os.environ, HOME='/home/opc')
+    env = dict(os.environ)
     if os.geteuid() == 0:
-        ssh_cmd = ['sudo', '-u', 'opc', 'HOME=/home/opc'] + ssh_cmd
+        ssh_user = os.environ.get('WORKER_SSH_USER', '').strip()
+    if ssh_user:
+        ssh_cmd = ['sudo', '-u', ssh_user] + ssh_cmd
     return subprocess.run(
         ssh_cmd,
         input=input_bytes,

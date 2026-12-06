@@ -22,15 +22,17 @@ assert receipt['file']['signed_sha256'] == digest and receipt['workflow_actions_
 assert receipt['file']['input_sha256'] == hashlib.sha256(next(root.glob('*_unsigned.shortcut')).read_bytes()).hexdigest()
 
 key = os.environ.get('SSH_KEY') or str(Path.home() / '.ssh/oci-2026-09-14.key')
-target_host = os.environ.get('OCI_HOST') or 'opc@203.0.113.10'
+target_host = os.environ.get('OCI_HOST') or ''
+if not target_host:
+    raise SystemExit('Set OCI_HOST=user@your-server before publishing.')
 common = ['-i', key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10']
-subprocess.run(['scp', *common, str(source), f'{target_host}:/home/opc/linkten-v16-signed.shortcut'], check=True)
+subprocess.run(['scp', *common, str(source), f'{target_host}:/tmp/linkten-v16-signed.shortcut'], check=True)
 
 remote_script = f'''from pathlib import Path
 import hashlib, os, subprocess
 
 expected = {digest!r}
-src = Path('/home/opc/linkten-v16-signed.shortcut')
+src = Path('/tmp/linkten-v16-signed.shortcut')
 assert hashlib.sha256(src.read_bytes()).hexdigest() == expected
 
 ios_dir = Path('/opt/video-downloader/static/ios')

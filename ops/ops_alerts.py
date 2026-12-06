@@ -1,3 +1,4 @@
+import os
 """Per-check Telegram incidents in plain Turkish. No network or service mutation on import."""
 import copy
 from contextlib import closing
@@ -9,8 +10,8 @@ import time
 from pathlib import Path
 
 TURKEY = dt.timezone(dt.timedelta(hours=3))
-DASHBOARD_URL = 'https://admin.example.com/'
-MAINTENANCE_DB = Path('/var/lib/jellypanel-control/control.sqlite3')
+DASHBOARD_URL = os.environ.get('DASHBOARD_URL', 'https://linkten.app/admin')
+MAINTENANCE_DB = Path(os.environ.get('MAINTENANCE_DB', '/var/lib/linkten-control/control.sqlite3'))
 
 NAMES = {
     'jellyfin': 'Jellyfin Medya Sunucusu',
