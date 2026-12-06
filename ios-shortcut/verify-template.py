@@ -5,6 +5,7 @@ No production requests or real credentials are used.
 """
 from pathlib import Path
 import json
+import os
 import plistlib
 import re
 import base64
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 WORKFLOW = plistlib.loads(next(ROOT.glob('*_unsigned.shortcut')).read_bytes())
 ACTIONS = WORKFLOW['WFWorkflowActions']
 PREFIX = 'is.workflow.actions.'
-BASE = 'https://video.ardakaratas.com.tr/indir/api/shortcut'
+BASE = os.environ.get('LINKTEN_BASE_URL', 'https://linkten.app/api/shortcut').rstrip('/')
 TOKEN = 'akis_' + 'A' * 43  # Synthetic local test value, never a real key.
 JOB = 'a' * 32
 VIDEO = 'https://youtu.be/jNQXAC9IVRw'

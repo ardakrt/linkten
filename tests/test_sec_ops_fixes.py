@@ -185,6 +185,25 @@ class DeployHardeningTests(unittest.TestCase):
         self.assertIn('top-level', api_loc.lower())
         self.assertIn('top-level', domain.lower())
 
+    def test_video_domain_conf_has_no_empty_server_name_directive(self):
+        domain = (DEPLOY / 'video-domain.conf').read_text(encoding='utf-8')
+        directives = re.findall(r'(?m)^\s*server_name\b([^;]*);', domain)
+        self.assertGreaterEqual(len(directives), 2)
+        for args in directives:
+            self.assertTrue(args.strip(), f'Empty server_name; directive found in video-domain.conf: {directives!r}')
+        self.assertIn('server_name legacy.example.com;', domain)
+
+    def test_locale_files_contain_no_private_ardakaratas_domain(self):
+        locale_files = sorted((ROOT / 'static' / 'locales').glob('*.json'))
+        self.assertGreaterEqual(len(locale_files), 6)
+        for path in locale_files:
+            text = path.read_text(encoding='utf-8')
+            self.assertNotIn(
+                'ardakaratas',
+                text.lower(),
+                f'Private domain leaked in {path.relative_to(ROOT)}',
+            )
+
 
 class BackupHardeningTests(unittest.TestCase):
     @classmethod
@@ -418,6 +437,44 @@ class HealthcheckHardeningTests(unittest.TestCase):
             self.assertTrue(recorded[0][0].startswith('.health-state.json.'))
             self.assertTrue(recorded[0][1] & os.O_EXCL)
             self.assertEqual(recorded[0][2], 0o640)
+
+
+class SyncWorkerHardeningTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sync_worker = _load_module('test_sync_worker_mod', OPS / 'sync_worker.py')
+
+    def test_ssh_run_handles_non_root_and_root_sudo_modes(self):
+        fake_proc = mock.Mock(returncode=0, stdout=b'ok\n', stderr=b'')
+
+        # Non-root (euid=1000): must NOT raise UnboundLocalError and must NOT prepend sudo
+        with mock.patch.dict(os.environ, {'WORKER_SSH_USER': 'opc'}, clear=False), \
+             mock.patch.object(os, 'geteuid', return_value=1000, create=True), \
+             mock.patch.object(self.sync_worker.subprocess, 'run', return_value=fake_proc) as run_mock:
+            res = self.sync_worker.ssh_run('echo ok')
+        self.assertIs(res, fake_proc)
+        cmd = run_mock.call_args[0][0]
+        self.assertEqual(cmd[0], 'ssh')
+        self.assertNotIn('sudo', cmd)
+
+        # Root (euid=0) with WORKER_SSH_USER=opc: prepends sudo -u opc
+        with mock.patch.dict(os.environ, {'WORKER_SSH_USER': 'opc'}, clear=False), \
+             mock.patch.object(os, 'geteuid', return_value=0, create=True), \
+             mock.patch.object(self.sync_worker.subprocess, 'run', return_value=fake_proc) as run_mock:
+            self.sync_worker.ssh_run('echo ok')
+        cmd = run_mock.call_args[0][0]
+        self.assertEqual(cmd[:3], ['sudo', '-u', 'opc'])
+        self.assertEqual(cmd[3], 'ssh')
+
+        # Root (euid=0) without WORKER_SSH_USER: runs ssh directly without sudo
+        with mock.patch.dict(os.environ, {}, clear=False), \
+             mock.patch.object(os, 'geteuid', return_value=0, create=True), \
+             mock.patch.object(self.sync_worker.subprocess, 'run', return_value=fake_proc) as run_mock:
+            os.environ.pop('WORKER_SSH_USER', None)
+            self.sync_worker.ssh_run('echo ok')
+        cmd = run_mock.call_args[0][0]
+        self.assertEqual(cmd[0], 'ssh')
+        self.assertNotIn('sudo', cmd)
 
 
 if __name__ == '__main__':

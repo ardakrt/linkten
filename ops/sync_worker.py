@@ -77,6 +77,7 @@ def read_env_value(key: str) -> str:
 def ssh_run(cmd: str, input_bytes=None) -> subprocess.CompletedProcess:
     ssh_cmd = ['ssh', '-F', SSH_CFG, 'akis-aws-worker', cmd]
     env = dict(os.environ)
+    ssh_user = ''
     if os.geteuid() == 0:
         ssh_user = os.environ.get('WORKER_SSH_USER', '').strip()
     if ssh_user:

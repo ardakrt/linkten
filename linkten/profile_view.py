@@ -8,7 +8,7 @@ from flask import has_request_context, request
 from . import i18n, seo
 
 DEFAULT_ORIGIN = seo.PUBLIC_ORIGIN.rstrip('/')
-STYLE_VERSION = '7495550'
+STYLE_VERSION = '5512136'
 THEME_VERSION = '7419219'
 I18N_VERSION = '2626874'
 SVG_VERSION = '1442673'
