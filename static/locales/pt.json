@@ -1650,6 +1650,7 @@
     "js.audio_lang_original_tag": "Original",
     "js.audio_lang_search": "Pesquisar idioma…",
     "js.audio_lang_no_match": "Nenhum idioma de áudio encontrado.",
+    "js.lang_no_match": "Nenhum idioma encontrado.",
     "js.audio_lang_count": "{count} idiomas",
     "js.audio_short": "Áudio",
     "js.flac_max_10_tracks": "Você pode selecionar até 10 faixas por vez para FLAC sem perda.",

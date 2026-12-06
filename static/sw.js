@@ -1,22 +1,22 @@
-const CACHE = 'linkten-shell-v4352824';
+const CACHE = 'linkten-shell-v4850601';
 const BASE = new URL('./', self.registration.scope).pathname;
 const OFFLINE_HOME = BASE + '?shell=1';
 const OFFLINE_PAGE = BASE + 'offline';
 const SHELL = [
-  'static/product-flow.css?v=7932308',
+  'static/product-flow.css?v=2003201',
   'static/i18n.js?v=2626874',
   'static/common.js?v=7685470',
   'static/theme.js?v=7419219',
   'static/style.css?v=7495550',
-  'static/result.css?v=6796526',
+  'static/result.css?v=9648834',
   'static/home.css?v=6150908',
   'static/mobile.css?v=9571504',
   'static/grain.svg?v=2780108',
   'static/platforms.js?v=4063551',
   'static/enhancements.js?v=8586580',
   'static/app.js?v=1647204',
-  'static/download-options.js?v=2361195',
-  'static/preparation.js?v=1338119',
+  'static/download-options.js?v=5870071',
+  'static/preparation.js?v=6567800',
   'static/extras.js?v=5089857',
   'static/music-search.js?v=3125527',
   'static/home.js?v=7083561',

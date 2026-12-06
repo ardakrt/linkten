@@ -1650,6 +1650,7 @@
     "js.audio_lang_original_tag": "Original",
     "js.audio_lang_search": "Search language…",
     "js.audio_lang_no_match": "No matching audio language.",
+    "js.lang_no_match": "No matching language.",
     "js.audio_lang_count": "{count} languages",
     "js.audio_short": "Audio",
     "js.flac_max_10_tracks": "You can select up to 10 tracks at once for lossless FLAC.",

@@ -147,35 +147,6 @@ def extract_chapters(info):
     return out
 
 
-def extract_subtitles(info):
-    """Collect available manual and automatic subtitle tracks."""
-    if not isinstance(info, dict):
-        return []
-    seen = {}
-    for is_auto, bucket in ((False, info.get('subtitles')), (True, info.get('automatic_captions'))):
-        if not isinstance(bucket, dict):
-            continue
-        for lang, tracks in bucket.items():
-            if not isinstance(lang, str) or not lang or lang == 'live_chat' or len(lang) > 16:
-                continue
-            if not re.fullmatch(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})?', lang):
-                continue
-            if lang in seen:
-                continue
-            name = lang
-            if isinstance(tracks, list):
-                for tr in tracks:
-                    if isinstance(tr, dict) and tr.get('name'):
-                        name = str(tr['name']).strip()[:60]
-                        break
-            seen[lang] = {'lang': lang, 'name': name, 'auto': is_auto}
-            if len(seen) >= 40:
-                break
-        if len(seen) >= 40:
-            break
-    return list(seen.values())
-
-
 def _canonical_bcp47(tag):
     parts = tag.split('-')
     out = [parts[0].lower()]
@@ -227,6 +198,53 @@ def _format_audio_lang_label(raw_lang):
             extras.append(sub.upper() if len(sub) <= 3 else sub)
     qualifiers = [q for q in (script, region, *extras) if q]
     return f'{pretty} ({", ".join(qualifiers)})' if qualifiers else pretty
+
+
+def extract_subtitles(info):
+    """Collect available manual and automatic subtitle tracks."""
+    if not isinstance(info, dict):
+        return []
+    seen = {}
+    for is_auto, bucket in ((False, info.get('subtitles')), (True, info.get('automatic_captions'))):
+        if not isinstance(bucket, dict):
+            continue
+        for raw_key, tracks in bucket.items():
+            if not isinstance(raw_key, str):
+                continue
+            lang = raw_key.strip()
+            if not lang or lang == 'live_chat' or len(lang) > 20:
+                continue
+            if not _AUDIO_LANG_RE.fullmatch(lang):
+                continue
+            dedup_key = lang.lower()
+            if dedup_key in seen:
+                continue
+            raw_name = ''
+            if isinstance(tracks, list):
+                for tr in tracks:
+                    if isinstance(tr, dict) and tr.get('name'):
+                        raw_name = str(tr['name']).strip()[:60]
+                        break
+            base_code = lang.split('-', 1)[0].lower()
+            if base_code in _AUDIO_LANG_NAMES or dedup_key in _AUDIO_LANG_SPECIAL_LABELS:
+                name = _format_audio_lang_label(lang)
+            elif raw_name and raw_name.lower() != dedup_key:
+                name = raw_name
+            else:
+                name = lang.upper()
+            seen[dedup_key] = {'lang': lang, 'name': name, 'auto': is_auto}
+            if len(seen) >= 50:
+                break
+        if len(seen) >= 50:
+            break
+    name_counts = {}
+    for entry in seen.values():
+        key_name = entry['name'].casefold()
+        name_counts[key_name] = name_counts.get(key_name, 0) + 1
+    for entry in seen.values():
+        if name_counts[entry['name'].casefold()] > 1:
+            entry['name'] = f"{entry['name']} ({entry['lang']})"
+    return list(seen.values())
 
 
 def extract_audio_tracks(info):

@@ -456,6 +456,72 @@ class StudioFeaturesTests(unittest.TestCase):
         }
         self.assertEqual(len(media.extract_audio_tracks(info_many)), 50)
 
+    def test_extract_subtitles_native_labels_bcp47_dedup_and_schema(self):
+        info = {
+            'subtitles': {
+                'tr': [{'ext': 'vtt', 'name': 'Turkish'}],
+                'ml': [{'ext': 'vtt'}],
+                'ta': [{'ext': 'vtt', 'name': 'ta'}],
+                'te': [],
+                'zh-Hans': [{'ext': 'vtt', 'name': 'Chinese'}],
+                'zh-Hant': [{'ext': 'vtt', 'name': 'Chinese'}],
+                'es-419': [{'ext': 'vtt', 'name': 'Spanish (Latin America)'}],
+                'pt-BR': [{'ext': 'vtt'}],
+                'en-US': [{'ext': 'srt', 'name': 'English (US)'}],
+                'zh-Hans-TW': [{'ext': 'vtt'}],
+                'haw': [{'ext': 'vtt', 'name': 'Hawaiian'}],
+                'qxx': [{'ext': 'vtt'}],
+                'live_chat': [{'ext': 'json'}],
+                'bad;rm -rf': [{'ext': 'vtt'}],
+                'abc-12345678-12345678': [{'ext': 'vtt'}],
+            },
+            'automatic_captions': {
+                'TR': [{'ext': 'vtt', 'name': 'Turkish (auto)'}],  # duplicate of manual 'tr'
+                'ja': [{'ext': 'vtt'}],
+                'zh-Hans-CN': [{'ext': 'vtt'}],  # collides in label with zh-Hans -> disambiguated
+            },
+        }
+        subs = media.extract_subtitles(info)
+        by_lang = {s['lang']: s for s in subs}
+        self.assertNotIn('live_chat', by_lang)
+        self.assertNotIn('bad;rm -rf', by_lang)
+        self.assertNotIn('abc-12345678-12345678', by_lang)
+        self.assertNotIn('TR', by_lang)
+
+        # Schema preserved: {'lang', 'name', 'auto'}
+        for s in subs:
+            self.assertEqual(set(s.keys()), {'lang', 'name', 'auto'})
+
+        self.assertEqual(by_lang['tr'], {'lang': 'tr', 'name': 'Türkçe', 'auto': False})
+        self.assertEqual(by_lang['ml'], {'lang': 'ml', 'name': 'മലയാളം', 'auto': False})
+        self.assertEqual(by_lang['ta'], {'lang': 'ta', 'name': 'தமிழ்', 'auto': False})
+        self.assertEqual(by_lang['te'], {'lang': 'te', 'name': 'తెలుగు', 'auto': False})
+        self.assertEqual(by_lang['zh-Hant'], {'lang': 'zh-Hant', 'name': '中文（繁體）', 'auto': False})
+        self.assertEqual(by_lang['zh-Hans']['name'], '中文（简体） (zh-Hans)')
+        self.assertEqual(by_lang['zh-Hans-CN'], {'lang': 'zh-Hans-CN', 'name': '中文（简体） (zh-Hans-CN)', 'auto': True})
+        self.assertEqual(by_lang['zh-Hans-TW']['name'], '中文（简体·TW）')
+        self.assertEqual(by_lang['es-419']['name'], 'Español (Latinoamérica)')
+        self.assertEqual(by_lang['pt-BR']['name'], 'Português (BR)')
+        self.assertEqual(by_lang['en-US']['name'], 'English (US)')
+        self.assertEqual(by_lang['haw']['name'], 'Hawaiian')
+        self.assertEqual(by_lang['qxx']['name'], 'QXX')
+        self.assertEqual(by_lang['ja'], {'lang': 'ja', 'name': '日本語', 'auto': True})
+
+        # Manual subtitles without duplicate zh-Hans/zh-Hans-CN keep clean script names
+        clean_zh = media.extract_subtitles({
+            'subtitles': {
+                'zh-Hans': [{'ext': 'vtt'}],
+                'zh-Hant': [{'ext': 'vtt'}],
+            }
+        })
+        self.assertEqual(
+            clean_zh,
+            [
+                {'lang': 'zh-Hans', 'name': '中文（简体）', 'auto': False},
+                {'lang': 'zh-Hant', 'name': '中文（繁體）', 'auto': False},
+            ],
+        )
+
     def test_reuse_output_isolates_mute_clip_format_and_audio_lang(self):
         d1 = main_app.DATA / 'reuse-src-1'
         d2 = main_app.DATA / 'reuse-dst-2'

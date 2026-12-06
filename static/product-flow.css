@@ -192,6 +192,23 @@
   background:rgba(255,255,255,.04);
   border-color:rgba(255,255,255,.12);
 }
+.fine-download-options #subtitleControls .power-field button.glass-select-trigger {
+  min-width:196px;
+  max-width:270px;
+  width:auto;
+  flex:0 1 auto;
+}
+.fine-download-options #audioAdvancedControls {
+  align-items:flex-end;
+  gap:10px 12px;
+}
+.fine-download-options #audioAdvancedControls .power-field {
+  flex:0 1 200px;
+  min-width:160px;
+}
+.fine-download-options #sponsorblockRow {
+  padding-top:2px;
+}
 :root[data-theme=light] .fine-download-options #subtitleControls .power-field select {
   background:rgba(25,25,29,.04);
   border-color:rgba(25,25,29,.14);
@@ -362,8 +379,11 @@ html:has(.account-sheet[open]) { overflow:hidden }
   .compact-download .fine-download-options:not([open]) > summary { width:100% }
   .trim-options .power-trim-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
   .trim-options .power-field { width:auto; min-width:0 }
-  .fine-download-options #subtitleControls .power-field { flex:1 1 100%; justify-content:space-between }
+  .fine-download-options #subtitleControls .power-field { flex:1 1 100%; flex-direction:column; align-items:stretch; gap:6px }
   .fine-download-options #subtitleControls .power-field select { min-width:0; flex:1 }
+  .fine-download-options #subtitleControls .power-field button.glass-select-trigger { width:100%; min-width:0; max-width:none; min-height:44px }
+  .fine-download-options #audioAdvancedControls .power-field { flex:1 1 100%; min-width:0 }
+  .fine-download-options #audioAdvancedControls .power-field button.glass-select-trigger { width:100%; min-height:44px }
   #panel #result .quality-options { grid-template-columns:repeat(2,minmax(0,1fr)) }
   #panel #completed .result-actions #file { flex-basis:100% }
   #panel #mobilePlatforms { margin-top:0 }

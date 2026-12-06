@@ -1650,6 +1650,7 @@
     "js.audio_lang_original_tag": "Orijinal",
     "js.audio_lang_search": "Dil ara…",
     "js.audio_lang_no_match": "Eşleşen ses dili bulunamadı.",
+    "js.lang_no_match": "Eşleşen dil bulunamadı.",
     "js.audio_lang_count": "{count} dil",
     "js.audio_short": "Ses",
     "js.flac_max_10_tracks": "FLAC kayıpsız indirmede tek seferde en fazla 10 parça seçilebilir.",

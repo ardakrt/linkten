@@ -731,7 +731,10 @@ $('muteAudioToggle')?.addEventListener('change',()=>{
   if(typeof updatePrepareButton==='function'&&readyForSelection&&inspectedJob)updatePrepareButton(activeEntrySource(inspectedJob));
 });
 $('audioFormatSelect')?.addEventListener('change',()=>{
+  const tuning=$('downloadTuning');
+  const wasOpen=Boolean(tuning?.open);
   if(typeof renderQualities==='function'&&readyForSelection&&inspectedJob)renderQualities(activeEntrySource(inspectedJob)?.qualities||[]);
+  if(wasOpen&&tuning)tuning.open=true;
 });
 $('shareJobButton')?.addEventListener('click',async()=>{
   if(!jobId)return;
