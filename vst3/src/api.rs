@@ -35,11 +35,12 @@ fn load_stored_config() -> StoredConfig {
         .unwrap_or_default()
 }
 
-fn make_agent() -> ureq::Agent {
+fn make_no_redirect_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(12))
         .timeout_read(Duration::from_secs(90))
         .timeout_write(Duration::from_secs(15))
+        .redirects(0)
         .user_agent("Linkten-VST3/1.0")
         .build()
 }
@@ -112,7 +113,7 @@ pub fn restore_session_async(state: Arc<SharedState>) {
             return;
         }
         let base = base_url(&state);
-        let agent = make_agent();
+        let agent = state.http_agent.clone();
         let req = apply_auth_header(agent.get(&format!("{base}/api/session")), &cookie);
         if let Ok(resp) = req.call() {
             if let Ok(v) = resp.into_json::<Value>() {
@@ -154,7 +155,7 @@ pub fn login_async(state: Arc<SharedState>, email: String, password: String) {
     }
     std::thread::spawn(move || {
         let base = base_url(&state);
-        let agent = make_agent();
+        let agent = state.http_agent.clone();
         let res = agent
             .post(&format!("{base}/api/login"))
             .set("Accept-Language", "en")
@@ -231,15 +232,15 @@ pub fn search_music_async(state: Arc<SharedState>, query: String, source: Search
     std::thread::spawn(move || {
         let base = base_url(&state);
         let cookie = state.session_cookie.lock().clone();
-        let agent = make_agent();
+        let agent = state.http_agent.clone();
         let req = apply_auth_header(
-            agent
-                .get(&format!("{base}/api/music/search"))
-                .query("q", query.trim())
-                .query("source", source.as_api_str()),
+            agent.post(&format!("{base}/api/music/search")),
             &cookie,
         );
-        match req.call() {
+        match req.send_json(json!({
+            "query": query.trim(),
+            "source": source.as_api_str(),
+        })) {
             Ok(resp) => {
                 let body = resp.into_json::<Value>().unwrap_or(Value::Null);
                 let mut tracks = Vec::new();
@@ -264,7 +265,8 @@ pub fn search_music_async(state: Arc<SharedState>, query: String, source: Search
                             continue;
                         }
                         let platform = item
-                            .get("platform")
+                            .get("source_label")
+                            .or_else(|| item.get("platform"))
                             .and_then(|s| s.as_str())
                             .unwrap_or("YouTube Music")
                             .to_string();
@@ -339,8 +341,8 @@ pub fn cancel_active_job(state: Arc<SharedState>) {
     if let Some(jid) = job_id {
         let base = base_url(&state);
         let cookie = state.session_cookie.lock().clone();
+        let agent = state.http_agent.clone();
         std::thread::spawn(move || {
-            let agent = make_agent();
             let req = apply_auth_header(
                 agent.post(&format!("{base}/api/jobs/{jid}/cancel")),
                 &cookie,
@@ -435,8 +437,8 @@ fn run_pull_pipeline(
     }
 
     let cookie = state.session_cookie.lock().clone();
-    // Single ureq Agent keeps guest session cookie automatically across inspect -> download -> file!
-    let agent = make_agent();
+    // Shared ureq Agent keeps guest session cookie automatically across inspect -> download -> file -> cancel!
+    let agent = state.http_agent.clone();
 
     let quality_val: Value = if format.is_lossless() {
         json!("lossless")
@@ -460,7 +462,7 @@ fn run_pull_pipeline(
         inspect_body["clip_end"] = json!(e);
     }
     if let Some(track) = signed_track {
-        inspect_body["music_search_track"] = track;
+        inspect_body["track"] = track;
     }
 
     let inspect_resp = apply_auth_header(agent.post(&format!("{base}/api/inspect")), &cookie)
@@ -589,12 +591,37 @@ fn run_pull_pipeline(
         ui.job.progress = 0.92;
     }
 
-    let file_resp = apply_auth_header(
-        agent.get(&format!("{base}/api/jobs/{job_id}/file")),
-        &cookie,
-    )
-    .call()
-    .map_err(extract_error_msg)?;
+    let file_url = format!("{base}/api/jobs/{job_id}/file");
+    let file_resp = if cookie.is_some() {
+        // When signed in, don't forward the manual Cookie header across cross-origin OCI redirects.
+        let no_redir = make_no_redirect_agent();
+        let first = apply_auth_header(no_redir.get(&file_url), &cookie)
+            .call()
+            .map_err(extract_error_msg)?;
+        if (300..400).contains(&first.status()) {
+            let loc = first
+                .header("Location")
+                .ok_or("Missing redirect location for sample file.")?
+                .to_string();
+            ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(12))
+                .timeout_read(Duration::from_secs(120))
+                .user_agent("Linkten-VST3/1.0")
+                .build()
+                .get(&loc)
+                .call()
+                .map_err(extract_error_msg)?
+        } else {
+            first
+        }
+    } else {
+        // Guest mode uses ureq's host-scoped cookie jar (never leaks cookies to third-party redirect hosts).
+        agent
+            .get(&file_url)
+            .set("Accept-Language", "en")
+            .call()
+            .map_err(extract_error_msg)?
+    };
 
     let dest_path = audio::unique_sample_path(&final_title, format.ext());
     let mut reader = file_resp.into_reader();

@@ -200,10 +200,18 @@ pub struct SharedState {
     pub ui: Mutex<UiSnapshot>,
     /// Persistent session cookie value (`video_auth=<token>`) when signed in.
     pub session_cookie: Mutex<Option<String>>,
+    /// Shared HTTP agent (keeps guest session cookies across inspect/poll/download/cancel).
+    pub http_agent: ureq::Agent,
 }
 
 impl SharedState {
     pub fn new() -> Arc<Self> {
+        let http_agent = ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(12))
+            .timeout_read(std::time::Duration::from_secs(90))
+            .timeout_write(std::time::Duration::from_secs(15))
+            .user_agent("Linkten-VST3/1.0")
+            .build();
         Arc::new(Self {
             active_sample: RwLock::new(None),
             playhead_frame: AtomicUsize::new(0),
@@ -212,6 +220,7 @@ impl SharedState {
             cancel_flag: AtomicBool::new(false),
             ui: Mutex::new(UiSnapshot::default()),
             session_cookie: Mutex::new(None),
+            http_agent,
         })
     }
 

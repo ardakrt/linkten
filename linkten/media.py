@@ -476,10 +476,16 @@ def output_options(
               '--postprocessor-args', 'ffmpeg_i:-protocol_whitelist file,pipe']
     if platform in ('YouTube', 'Spotify') and mode != 'audio':
         common.extend(['--http-chunk-size', str(chunk) + 'M'])
-    if clip_start is not None and clip_end is not None:
-        start_s = f'{float(clip_start):.3f}'.rstrip('0').rstrip('.') or '0'
-        end_s = f'{float(clip_end):.3f}'.rstrip('0').rstrip('.') or '0'
-        common.extend(['--download-sections', f'*{start_s}-{end_s}'])
+    has_clip = clip_start is not None and clip_end is not None
+    start_s = end_s = dur_s = None
+    if has_clip:
+        s_val = float(clip_start)
+        e_val = float(clip_end)
+        start_s = f'{s_val:.3f}'.rstrip('0').rstrip('.') or '0'
+        end_s = f'{e_val:.3f}'.rstrip('0').rstrip('.') or '0'
+        dur_s = f'{max(0.1, e_val - s_val):.3f}'.rstrip('0').rstrip('.') or '0.1'
+        if mode != 'audio':
+            common.extend(['--download-sections', f'*{start_s}-{end_s}'])
     if sponsorblock and platform == 'YouTube':
         common.extend(['--sponsorblock-remove', 'sponsor,selfpromo'])
     safe_audio_lang = audio_lang if (isinstance(audio_lang, str) and len(audio_lang) <= 20 and _AUDIO_LANG_RE.fullmatch(audio_lang)) else None
@@ -498,8 +504,13 @@ def output_options(
             ffmpeg_flags.extend(['-compression_level', '7'])
         elif fmt_name == 'wav':
             ffmpeg_flags.extend(['-c:a', 'pcm_s16le'])
-        if loudnorm:
-            ffmpeg_flags.extend(['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'])
+        if has_clip and loudnorm:
+            ffmpeg_flags.extend(['-af', f'atrim=start={start_s}:end={end_s},asetpts=PTS-STARTPTS,loudnorm=I=-14:TP=-1.5:LRA=11'])
+        else:
+            if has_clip:
+                ffmpeg_flags.extend(['-ss', start_s, '-t', dur_s])
+            if loudnorm:
+                ffmpeg_flags.extend(['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'])
         ffmpeg_flags.extend(['-metadata', 'comment=linkten.app'])
         extra.extend(['--postprocessor-args', 'ExtractAudio+ffmpeg:' + ' '.join(ffmpeg_flags)])
         if embed_cover:

@@ -678,6 +678,21 @@ class StudioFeaturesTests(unittest.TestCase):
         self.assertNotIn('--embed-thumbnail', args)
         self.assertIn('pcm_s16le', ' '.join(args))
 
+        # Trimmed audio uses local sample-accurate FFmpeg trimming (avoids FFmpegFD SOCKS5 failure)
+        trim_args = media.output_options(
+            Path('/tmp/wav_trim'), 'lossless', 'audio', '5M', platform='YouTube',
+            audio_format='wav', clip_start=12.5, clip_end=20,
+        )
+        self.assertNotIn('--download-sections', trim_args)
+        self.assertIn('-ss 12.5 -t 7.5', ' '.join(trim_args))
+
+        trim_norm_args = media.output_options(
+            Path('/tmp/wav_trim_norm'), 'lossless', 'audio', '5M', platform='YouTube',
+            audio_format='wav', clip_start=10, clip_end=18, loudnorm=True,
+        )
+        self.assertNotIn('--download-sections', trim_norm_args)
+        self.assertIn('atrim=start=10:end=18,asetpts=PTS-STARTPTS,loudnorm=', ' '.join(trim_norm_args))
+
 
 if __name__ == '__main__':
     unittest.main()
