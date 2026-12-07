@@ -356,7 +356,7 @@ def register_web(ctx):
                     ctx.COOKIE, request.cookies[ctx.COOKIE], max_age=ctx.COOKIE_DAYS * 86400,
                     secure=True, httponly=True, samesite='Strict', path='/',
                 )
-        cacheable_og = request.path.startswith(base + '/static/og-') and response.status_code == 200
+        cacheable_og = request.path.startswith((base + '/static/og-', base + '/static/og/')) and response.status_code == 200
         cacheable_static = request.path.startswith(base + '/static/') and request.args.get('v') and response.status_code == 200
         cacheable_admin_static = request.path.startswith(base + '/admin/assets/') and request.args.get('v') and response.status_code == 200
         cacheable_avatar = request.path == base + '/api/profile/avatar' and request.method == 'GET' and request.args.get('v') and response.status_code == 200

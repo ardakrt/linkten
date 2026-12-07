@@ -210,7 +210,7 @@ def render_public_profile(profile, *, is_owner=False, is_public=False, lang=None
         avatar_inner = f'<span>{html.escape(_initial_letter(display_name, username))}</span>'
         cover_ambient_class = ''
         cover_ambient_html = ''
-        og_image = html.escape(f'{origin}/static/og-cover.jpg?v=3')
+        og_image = html.escape(seo.profile_og_image(lang))
         og_image_type = 'image/jpeg'
         og_image_w = '1200'
         og_image_h = '630'
@@ -251,10 +251,14 @@ def render_public_profile(profile, *, is_owner=False, is_public=False, lang=None
 
     og_meta = ''
     if is_public:
-        og_meta = f"""  <meta name="description" content="{og_desc}">
+        og_alt_block = seo.og_locale_alternates_html(lang)
+        og_alt_lines = (og_alt_block + '\n') if og_alt_block else ''
+        og_meta = f"""  <link rel="canonical" href="{og_url}">
+  <meta name="description" content="{og_desc}">
   <meta property="og:type" content="profile">
+  <meta property="profile:username" content="{html.escape(username)}">
   <meta property="og:locale" content="{html.escape(meta['og_locale'])}">
-  <meta property="og:site_name" content="Linkten">
+{og_alt_lines}  <meta property="og:site_name" content="Linkten">
   <meta property="og:title" content="{page_title}">
   <meta property="og:description" content="{og_desc}">
   <meta property="og:url" content="{og_url}">
@@ -268,6 +272,7 @@ def render_public_profile(profile, *, is_owner=False, is_public=False, lang=None
   <meta name="twitter:title" content="{page_title}">
   <meta name="twitter:description" content="{og_desc}">
   <meta name="twitter:image" content="{og_image}">
+  <meta name="twitter:image:alt" content="{page_title}">
 """
 
     stats_html = _stats_section_html(stats, lang=lang)

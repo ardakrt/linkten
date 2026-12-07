@@ -29,6 +29,7 @@ from .media import (
     extract_audio_tracks, extract_chapters, extract_subtitles,
 )
 from . import profile_view
+from . import seo
 from .shortcut_details import alternatives, resolve_quality
 from .spotify_media import (
     MUSIC_COVER_HOSTS, USER_AGENT as _COVER_USER_AGENT,
@@ -2150,6 +2151,9 @@ def register_jobs(ctx):
                 ext=ext,
                 size=job.get('size') or 0,
                 expires_at=expires_at,
+                thumbnail=job.get('thumbnail') or '',
+                duration=job.get('duration'),
+                quality='' if job.get('quality') is None else str(job.get('quality')),
             )
         return jsonify(ok=True, token=token, url=f'{base}/s/{token}', expires_at=expires_at), 201
 
@@ -2202,13 +2206,18 @@ def register_jobs(ctx):
             if viewer:
                 g.video_user = viewer
         base_href = (base.rstrip('/') + '/') if base else '/'
+        share_lang = i18n.get_request_lang()
         return Response(
             profile_view.render_not_found(
-                title='Paylaşım bulunamadı · Linkten',
-                heading='Bu paylaşım bağlantısı artık geçerli değil',
-                description='Bağlantının 24 saatlik süresi dolmuş veya sahibi tarafından iptal edilmiş olabilir.',
+                title=i18n.t('profile_view.share_not_found_title', share_lang, default='Paylaşım bulunamadı · Linkten'),
+                heading=i18n.t('profile_view.share_not_found_heading', share_lang, default='Bu paylaşım bağlantısı artık geçerli değil'),
+                description=i18n.t(
+                    'profile_view.share_not_found_desc',
+                    share_lang,
+                    default='Bağlantının 24 saatlik süresi dolmuş veya sahibi tarafından iptal edilmiş olabilir.',
+                ),
                 base_href=base_href,
-                lang=i18n.get_request_lang(),
+                lang=share_lang,
                 kind='share',
             ),
             status=404,
@@ -2346,9 +2355,11 @@ def register_jobs(ctx):
         expiry_esc = _html.escape(expiry_text)
         urgent_cls = ' is-urgent' if rem_s <= 600 else ''
 
-        raw_thumb = (job or {}).get('thumbnail') or ''
+        raw_thumb = (job or {}).get('thumbnail') or share.get('thumbnail') or ''
         thumb_esc = _html.escape(raw_thumb) if isinstance(raw_thumb, str) and raw_thumb.startswith('https://') else ''
         raw_dur = (job or {}).get('duration')
+        if not (isinstance(raw_dur, (int, float)) and raw_dur > 0):
+            raw_dur = share.get('duration')
         dur_seconds = int(round(raw_dur)) if isinstance(raw_dur, (int, float)) and raw_dur > 0 else 0
         dur_text = ''
         if dur_seconds > 0:
@@ -2356,13 +2367,16 @@ def register_jobs(ctx):
             m, s = divmod(rem, 60)
             dur_text = f'{h}:{m:02d}:{s:02d}' if h else f'{m}:{s:02d}'
         raw_q = (job or {}).get('quality')
+        if raw_q is None or raw_q == '':
+            raw_q = share.get('quality')
         q_text = ''
         if raw_q == 'best':
             q_text = i18n.t('share.quality_source', share_lang, default='Kaynak')
         elif raw_q == 'lossless':
             q_text = i18n.t('share.quality_lossless', share_lang, default='Kayıpsız')
-        elif isinstance(raw_q, int):
-            q_text = f'{raw_q} kbps' if is_audio else f'{raw_q}p'
+        elif isinstance(raw_q, int) or (isinstance(raw_q, str) and raw_q.isdigit()):
+            q_num = int(raw_q)
+            q_text = f'{q_num} kbps' if is_audio else f'{q_num}p'
 
         vid_w, vid_h = (0, 0)
         if not is_audio and _target is not None and share['ext'].lower() in ('mp4', 'm4v', 'mov'):
@@ -2398,10 +2412,24 @@ def register_jobs(ctx):
             spec_entries.append(('SponsorBlock', ''))
         specs_html = ''.join(f'<span class="share-spec-item"{attr}>{val}</span>' for val, attr in spec_entries)
 
+        is_animated_img = (not is_audio) and share['ext'].lower() in ('gif', 'webp')
         og_parts = [platform_esc] + [val for val, _attr in spec_entries]
         og_desc_esc = ' · '.join(og_parts)
-        og_image_meta = f'\n  <meta property="og:image" content="{thumb_esc}">' if thumb_esc else ''
-        tw_card = 'summary_large_image' if thumb_esc else 'summary'
+        share_meta = i18n.lang_meta(share_lang)
+        og_locale_esc = _html.escape(share_meta['og_locale'])
+        og_url_esc = _html.escape(f'{seo.PUBLIC_ORIGIN}/s/{token}')
+        og_type = 'music.song' if is_audio else ('website' if is_animated_img else 'video.other')
+        og_alt_esc = _html.escape(f"{share['title']} · Linkten")
+        if thumb_esc:
+            og_img_url_esc = thumb_esc
+            og_img_dims = ''
+        else:
+            og_img_url_esc = _html.escape(seo.share_og_image(share_lang))
+            og_img_dims = (
+                '\n  <meta property="og:image:type" content="image/jpeg">'
+                '\n  <meta property="og:image:width" content="1200">'
+                '\n  <meta property="og:image:height" content="630">'
+            )
 
         file_url = _html.escape(f'{base}/s/{token}/file')
         inline_url = _html.escape(f'{base}/s/{token}/file?inline=1')
@@ -2411,7 +2439,6 @@ def register_jobs(ctx):
             f'<img id="pageAmbientImg" class="ambient-scene is-ready" src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
             if thumb_esc else ''
         )
-        is_animated_img = (not is_audio) and share['ext'].lower() in ('gif', 'webp')
         if is_audio:
             cover_inner = (
                 f'<img src="{thumb_esc}" alt="" referrerpolicy="no-referrer">'
@@ -2467,10 +2494,19 @@ def register_jobs(ctx):
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#08090b">
   <meta property="og:site_name" content="Linkten">
-  <meta property="og:type" content="{'music.song' if is_audio else 'video.other'}">
+  <meta property="og:locale" content="{og_locale_esc}">
+  <meta property="og:url" content="{og_url_esc}">
+  <meta property="og:type" content="{og_type}">
   <meta property="og:title" content="{title_esc}">
-  <meta property="og:description" content="{og_desc_esc}">{og_image_meta}
-  <meta name="twitter:card" content="{tw_card}">
+  <meta property="og:description" content="{og_desc_esc}">
+  <meta property="og:image" content="{og_img_url_esc}">
+  <meta property="og:image:secure_url" content="{og_img_url_esc}">{og_img_dims}
+  <meta property="og:image:alt" content="{og_alt_esc}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{title_esc}">
+  <meta name="twitter:description" content="{og_desc_esc}">
+  <meta name="twitter:image" content="{og_img_url_esc}">
+  <meta name="twitter:image:alt" content="{og_alt_esc}">
   <title>{title_esc} · {s_share} · Linkten</title>
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
   <script src="static/i18n.js?v=2626874"></script>

@@ -91,8 +91,13 @@ def _shell(
     support_current = ' aria-current="page"' if active_slug == 'destek' else ''
     origin = _origin()
     slug = active_slug
-    og_kind = 'terms' if active_slug == 'kullanim-sartlari' else 'privacy'
-    og_image = html.escape(f'{origin}/static/og-{og_kind}.jpg?v=3')
+    if active_slug == 'kullanim-sartlari':
+        og_kind = 'terms'
+    elif active_slug == 'destek':
+        og_kind = 'support'
+    else:
+        og_kind = 'privacy'
+    og_image = html.escape(seo.legal_og_image(og_kind, lang))
     og_url = html.escape(f'{origin}/{slug}')
     if og_desc_override is not None:
         og_desc = html.escape(og_desc_override)
@@ -177,6 +182,7 @@ def _shell(
 <meta name="twitter:title" content="{full_title}">
 <meta name="twitter:description" content="{og_desc}">
 <meta name="twitter:image" content="{og_image}">
+<meta name="twitter:image:alt" content="{full_title}">
 {jsonld_block}
 <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
 <script src="static/i18n.js?v=2626874"></script>

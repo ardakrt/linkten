@@ -43,13 +43,14 @@ class AccountEndpointTests(unittest.TestCase):
             self.assertIn('data-theme-toggle', body)
             self.assertIn('property="og:image"', body)
             self.assertIn('name="twitter:card" content="summary_large_image"', body)
+            self.assertIn('name="twitter:image:alt"', body)
             if path.endswith('kullanim-sartlari'):
                 self.assertNotIn('11. İletişim', body)
-                self.assertIn('/static/og-terms.jpg?v=3', body)
+                self.assertRegex(body, r'property="og:image" content="https://linkten\.app/static/og-terms\.jpg\?v=\d+"')
             else:
                 self.assertIn('profil fotoğrafı', body)
                 self.assertNotIn('sunucuya gönderilmez', body)
-                self.assertIn('/static/og-privacy.jpg?v=3', body)
+                self.assertRegex(body, r'property="og:image" content="https://linkten\.app/static/og-privacy\.jpg\?v=\d+"')
             self.assertIn('class="legal-page"', body)
             self.assertIn('class="glass legal-card', body)
             self.assertIn('class="glass legal-toc"', body)
@@ -71,13 +72,23 @@ class AccountEndpointTests(unittest.TestCase):
         home_body = home.get_data(as_text=True)
         self.assertRegex(home_body, r'property="og:image" content="https://linkten\.app/static/og-cover\.jpg\?v=\d+"')
         self.assertIn('name="twitter:card" content="summary_large_image"', home_body)
+        self.assertIn('name="twitter:image:alt"', home_body)
 
-        for img_path in ('/indir/static/og-cover.jpg?v=3', '/indir/static/og-privacy.jpg?v=3', '/indir/static/og-terms.jpg?v=3'):
+        for img_path in (
+            '/indir/static/og-cover.jpg?v=1',
+            '/indir/static/og-privacy.jpg?v=1',
+            '/indir/static/og-terms.jpg?v=1',
+            '/indir/static/og-support.jpg?v=1',
+            '/indir/static/og/cover-en.jpg?v=1',
+            '/indir/static/og/privacy-en.jpg?v=1',
+            '/indir/static/og/terms-en.jpg?v=1',
+            '/indir/static/og/support-en.jpg?v=1',
+        ):
             with guest.get(img_path) as resp:
-                self.assertEqual(resp.status_code, 200)
-                self.assertEqual(resp.mimetype, 'image/jpeg')
-                self.assertEqual(resp.headers.get('Cache-Control'), 'public, max-age=86400')
-                self.assertEqual(resp.data[:2], b'\xff\xd8')
+                self.assertEqual(resp.status_code, 200, img_path)
+                self.assertEqual(resp.mimetype, 'image/jpeg', img_path)
+                self.assertEqual(resp.headers.get('Cache-Control'), 'public, max-age=86400', img_path)
+                self.assertEqual(resp.data[:2], b'\xff\xd8', img_path)
 
         self.assertEqual(home.headers.get('X-Robots-Tag'), 'index, follow')
         robots = guest.get('/robots.txt')
@@ -107,11 +118,27 @@ class AccountEndpointTests(unittest.TestCase):
         en_html = home_en.get_data(as_text=True)
         self.assertIn('<link rel="canonical" href="https://linkten.app/?lang=en">', en_html)
         self.assertIn('<meta property="og:url" content="https://linkten.app/?lang=en">', en_html)
+        self.assertRegex(en_html, r'property="og:image" content="https://linkten\.app/static/og/cover-en\.jpg\?v=\d+"')
+
+        for path, expected_rel in (
+            ('/indir/gizlilik?lang=en', 'og/privacy-en.jpg'),
+            ('/indir/kullanim-sartlari?lang=en', 'og/terms-en.jpg'),
+            ('/indir/destek?lang=en', 'og/support-en.jpg'),
+        ):
+            lres = guest.get(path)
+            self.assertEqual(lres.status_code, 200, path)
+            self.assertRegex(
+                lres.get_data(as_text=True),
+                r'property="og:image" content="https://linkten\.app/static/' + re.escape(expected_rel) + r'\?v=\d+"',
+                path,
+            )
 
         support_resp = guest.get('/indir/destek')
         self.assertEqual(support_resp.status_code, 200)
         sup_html = support_resp.get_data(as_text=True)
         self.assertIn('<link rel="canonical" href="https://linkten.app/destek">', sup_html)
+        self.assertRegex(sup_html, r'property="og:image" content="https://linkten\.app/static/og-support\.jpg\?v=\d+"')
+        self.assertNotIn('og-privacy', sup_html)
         self.assertIn('"@type":"FAQPage"', sup_html)
         self.assertIn('"@type":"BreadcrumbList"', sup_html)
 

@@ -1,17 +1,28 @@
 """Multi-language SEO metadata, canonical/hreflang helpers, JSON-LD schemas, and sitemap builder."""
+import hashlib
 import html as _html
 import json
 import os
+from pathlib import Path
 import re
+import threading
 
 from . import i18n
 from . import landing_pages
 
 PUBLIC_ORIGIN = 'https://linkten.app'
+STATIC_DIR = Path(__file__).resolve().parent.parent / 'static'
 SITEMAP_LASTMOD = '2026-12-04'
 INDEXNOW_KEY = os.environ.get('INDEXNOW_KEY', '4e8c9a1f7b2d6053c8e4a91b3f6d207a').strip() or '4e8c9a1f7b2d6053c8e4a91b3f6d207a'
 _TAG_RE = re.compile(r'<[^>]+>')
 _WS_RE = re.compile(r'\s+')
+_OG_IMAGE_RE = re.compile(r'<meta\s+property="og:image"\s+content="[^"]*"[^>]*>', re.IGNORECASE)
+_OG_IMAGE_SECURE_RE = re.compile(r'<meta\s+property="og:image:secure_url"\s+content="[^"]*"[^>]*>', re.IGNORECASE)
+_OG_IMAGE_ALT_RE = re.compile(r'<meta\s+property="og:image:alt"[^>]*>', re.IGNORECASE)
+_TW_IMAGE_RE = re.compile(r'<meta\s+name="twitter:image"\s+content="[^"]*"[^>]*>', re.IGNORECASE)
+_TW_IMAGE_ALT_RE = re.compile(r'<meta\s+name="twitter:image:alt"[^>]*>', re.IGNORECASE)
+_OG_HASH_LOCK = threading.Lock()
+_OG_HASH_CACHE: dict[tuple[str, int, int], str] = {}
 
 _HOME_FEATURES = {
     'tr': [
@@ -55,6 +66,139 @@ _HOME_FEATURES = {
 
 def _clean_slug(slug: str) -> str:
     return str(slug or '').strip().strip('/')
+
+
+def og_asset_version(rel_path: str) -> str:
+    """Return deterministic 7-digit SHA-256 hash for static/<rel_path>, auto-refreshing on stat change."""
+    clean = str(rel_path or '').lstrip('/')
+    if not clean or '..' in Path(clean).parts:
+        return '1'
+    path = STATIC_DIR / clean
+    try:
+        st = path.stat()
+        if not path.is_file():
+            return '1'
+    except OSError:
+        return '1'
+    cache_key = (clean, st.st_mtime_ns, st.st_size)
+    with _OG_HASH_LOCK:
+        cached = _OG_HASH_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return '1'
+    ver = str((int(digest[:8], 16) % 8999999) + 1000000)
+    with _OG_HASH_LOCK:
+        if len(_OG_HASH_CACHE) >= 512:
+            _OG_HASH_CACHE.clear()
+        _OG_HASH_CACHE[cache_key] = ver
+    return ver
+
+
+def og_image_url(rel_path: str) -> str:
+    """Build a canonical PUBLIC_ORIGIN OpenGraph image URL with content-derived ?v= hash."""
+    clean = str(rel_path or '').lstrip('/')
+    ver = og_asset_version(clean)
+    return f'{PUBLIC_ORIGIN}/static/{clean}?v={ver}'
+
+
+def _resolve_og_rel(preferred: str, fallback: str) -> str:
+    if (STATIC_DIR / preferred).is_file():
+        return preferred
+    if fallback and (STATIC_DIR / fallback).is_file():
+        return fallback
+    return preferred
+
+
+def home_og_image(lang: str | None = None) -> str:
+    clean = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
+    preferred = 'og-cover.jpg' if clean == i18n.DEFAULT_LANG else f'og/cover-{clean}.jpg'
+    return og_image_url(_resolve_og_rel(preferred, 'og-cover.jpg'))
+
+
+def landing_og_image(slug: str, lang: str | None = None) -> str:
+    clean_slug = _clean_slug(slug)
+    clean_lang = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
+    preferred = f'og/p-{clean_slug}-{clean_lang}.jpg'
+    if (STATIC_DIR / preferred).is_file():
+        return og_image_url(preferred)
+    tr_fallback = f'og/p-{clean_slug}-{i18n.DEFAULT_LANG}.jpg'
+    if (STATIC_DIR / tr_fallback).is_file():
+        return og_image_url(tr_fallback)
+    return home_og_image(clean_lang)
+
+
+def legal_og_image(kind: str, lang: str | None = None) -> str:
+    clean_kind = kind if kind in ('privacy', 'terms', 'support') else 'privacy'
+    clean_lang = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
+    tr_default = f'og-{clean_kind}.jpg'
+    preferred = tr_default if clean_lang == i18n.DEFAULT_LANG else f'og/{clean_kind}-{clean_lang}.jpg'
+    if (STATIC_DIR / preferred).is_file():
+        return og_image_url(preferred)
+    if (STATIC_DIR / tr_default).is_file():
+        return og_image_url(tr_default)
+    return og_image_url(_resolve_og_rel('og-cover.jpg', tr_default))
+
+
+def share_og_image(lang: str | None = None) -> str:
+    clean_lang = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
+    preferred = f'og/share-{clean_lang}.jpg'
+    if (STATIC_DIR / preferred).is_file():
+        return og_image_url(preferred)
+    tr_fallback = f'og/share-{i18n.DEFAULT_LANG}.jpg'
+    if (STATIC_DIR / tr_fallback).is_file():
+        return og_image_url(tr_fallback)
+    return home_og_image(clean_lang)
+
+
+def profile_og_image(lang: str | None = None) -> str:
+    clean_lang = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
+    preferred = f'og/profile-{clean_lang}.jpg'
+    if (STATIC_DIR / preferred).is_file():
+        return og_image_url(preferred)
+    tr_fallback = f'og/profile-{i18n.DEFAULT_LANG}.jpg'
+    if (STATIC_DIR / tr_fallback).is_file():
+        return og_image_url(tr_fallback)
+    return home_og_image(clean_lang)
+
+
+def _rewrite_og_images(
+    html_text: str,
+    *,
+    image_url: str,
+    image_alt: str,
+    rewrite_og_alt: bool = False,
+) -> str:
+    esc_url = _html.escape(image_url)
+    esc_alt = _html.escape(image_alt)
+    html_text = _OG_IMAGE_RE.sub(lambda _m: f'<meta property="og:image" content="{esc_url}">', html_text, count=1)
+    html_text = _OG_IMAGE_SECURE_RE.sub(
+        lambda _m: f'<meta property="og:image:secure_url" content="{esc_url}">',
+        html_text,
+        count=1,
+    )
+    if rewrite_og_alt:
+        html_text = _OG_IMAGE_ALT_RE.sub(
+            lambda _m: f'<meta property="og:image:alt" content="{esc_alt}">',
+            html_text,
+            count=1,
+        )
+    if _TW_IMAGE_ALT_RE.search(html_text):
+        html_text = _TW_IMAGE_RE.sub(lambda _m: f'<meta name="twitter:image" content="{esc_url}">', html_text, count=1)
+        html_text = _TW_IMAGE_ALT_RE.sub(
+            lambda _m: f'<meta name="twitter:image:alt" content="{esc_alt}">',
+            html_text,
+            count=1,
+        )
+    else:
+        html_text = _TW_IMAGE_RE.sub(
+            lambda _m: f'<meta name="twitter:image" content="{esc_url}">\n  <meta name="twitter:image:alt" content="{esc_alt}">',
+            html_text,
+            count=1,
+        )
+    return html_text
 
 
 def page_url_for(slug: str, lang: str | None = None) -> str:
@@ -123,7 +267,7 @@ def home_jsonld_tag(lang: str, canonical: str, description: str) -> str:
             'browserRequirements': 'Requires JavaScript',
             'inLanguage': clean,
             'description': description,
-            'image': f'{PUBLIC_ORIGIN}/static/og-cover.jpg',
+            'image': home_og_image(clean),
             'offers': {
                 '@type': 'Offer',
                 'price': '0',
@@ -237,6 +381,17 @@ def apply_home_seo(html_text: str, *, lang: str, explicit_lang: str | None = Non
         f'<meta property="og:url" content="{_html.escape(canonical)}">',
         1,
     )
+    og_alt = i18n.t(
+        'index.og_alt',
+        clean,
+        default='Linkten — Video, ses ve fotoğraf indirici',
+    )
+    html_text = _rewrite_og_images(
+        html_text,
+        image_url=home_og_image(clean),
+        image_alt=og_alt,
+        rewrite_og_alt=False,
+    )
     alt_locales = og_locale_alternates_html(clean)
     if alt_locales and 'og:locale:alternate' not in html_text:
         html_text = re.sub(
@@ -270,7 +425,7 @@ def landing_jsonld_tag(*, slug: str, lang: str, canonical: str) -> str:
             'browserRequirements': 'Requires JavaScript',
             'inLanguage': clean,
             'description': data['desc'],
-            'image': f'{PUBLIC_ORIGIN}/static/og-cover.jpg',
+            'image': landing_og_image(slug, clean),
             'offers': {
                 '@type': 'Offer',
                 'price': '0',
@@ -325,6 +480,18 @@ def apply_landing_seo(html_text: str, *, slug: str, lang: str, explicit_lang: st
         '<meta property="og:url" content="https://linkten.app/">',
         f'<meta property="og:url" content="{_html.escape(canonical)}">',
         1,
+    )
+    landing_data = landing_pages.get_landing_copy(slug, clean)
+    landing_alt = (
+        landing_data['title']
+        if landing_data else
+        i18n.t('index.og_alt', clean, default='Linkten — Video, ses ve fotoğraf indirici')
+    )
+    html_text = _rewrite_og_images(
+        html_text,
+        image_url=landing_og_image(slug, clean),
+        image_alt=landing_alt,
+        rewrite_og_alt=True,
     )
     alt_locales = og_locale_alternates_html(clean)
     if alt_locales and 'og:locale:alternate' not in html_text:

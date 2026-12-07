@@ -32,11 +32,20 @@ class JobState:
                 expires_at REAL NOT NULL,
                 created REAL NOT NULL,
                 revoked INTEGER NOT NULL DEFAULT 0,
-                downloads INTEGER NOT NULL DEFAULT 0
+                downloads INTEGER NOT NULL DEFAULT 0,
+                thumbnail TEXT NOT NULL DEFAULT '',
+                duration REAL,
+                quality TEXT NOT NULL DEFAULT ''
             )''')
             share_cols = {row[1] for row in db.execute('PRAGMA table_info(share_links)').fetchall()}
             if 'downloads' not in share_cols:
                 db.execute('ALTER TABLE share_links ADD COLUMN downloads INTEGER NOT NULL DEFAULT 0')
+            if 'thumbnail' not in share_cols:
+                db.execute("ALTER TABLE share_links ADD COLUMN thumbnail TEXT NOT NULL DEFAULT ''")
+            if 'duration' not in share_cols:
+                db.execute('ALTER TABLE share_links ADD COLUMN duration REAL')
+            if 'quality' not in share_cols:
+                db.execute("ALTER TABLE share_links ADD COLUMN quality TEXT NOT NULL DEFAULT ''")
             db.execute('CREATE INDEX IF NOT EXISTS share_links_active ON share_links(revoked, expires_at)')
             db.execute('CREATE INDEX IF NOT EXISTS share_links_owner_job ON share_links(owner, job_id, revoked, expires_at)')
         Path(self.path).chmod(0o600)
@@ -93,17 +102,25 @@ class JobState:
         with self.db() as db:
             return [json.loads(row[0]) for row in db.execute('SELECT body FROM snapshots')]
 
-    def create_share(self, token, job_id, owner, *, title, platform, media_type, mode, ext, size, expires_at):
+    def create_share(
+        self, token, job_id, owner, *, title, platform, media_type, mode, ext, size, expires_at,
+        thumbnail='', duration=None, quality='',
+    ):
         now = time.time()
+        clean_thumb = str(thumbnail or '').strip()[:1024]
+        if not clean_thumb.startswith('https://'):
+            clean_thumb = ''
+        clean_dur = float(duration) if isinstance(duration, (int, float)) and duration > 0 else None
+        clean_q = '' if quality is None else str(quality).strip()[:24]
         with self.db() as db:
             db.execute(
                 '''INSERT INTO share_links
-                (token, job_id, owner, title, platform, media_type, mode, ext, size, expires_at, created, revoked)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,0)''',
+                (token, job_id, owner, title, platform, media_type, mode, ext, size, expires_at, created, revoked, thumbnail, duration, quality)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)''',
                 (
                     token, job_id, owner, str(title or 'Dosya')[:180], str(platform or 'Medya')[:40],
                     str(media_type or 'video')[:16], str(mode or 'video')[:16], str(ext or 'mp4')[:12],
-                    int(size or 0), float(expires_at), now,
+                    int(size or 0), float(expires_at), now, clean_thumb, clean_dur, clean_q,
                 ),
             )
 
@@ -111,13 +128,16 @@ class JobState:
         now = time.time()
         with self.db() as db:
             row = db.execute(
-                'SELECT token, job_id, owner, title, platform, media_type, mode, ext, size, expires_at, created, revoked, downloads '
+                'SELECT token, job_id, owner, title, platform, media_type, mode, ext, size, expires_at, created, revoked, downloads, thumbnail, duration, quality '
                 'FROM share_links WHERE token=?',
                 (token,),
             ).fetchone()
         if not row:
             return None
-        keys = ('token', 'job_id', 'owner', 'title', 'platform', 'media_type', 'mode', 'ext', 'size', 'expires_at', 'created', 'revoked', 'downloads')
+        keys = (
+            'token', 'job_id', 'owner', 'title', 'platform', 'media_type', 'mode', 'ext',
+            'size', 'expires_at', 'created', 'revoked', 'downloads', 'thumbnail', 'duration', 'quality',
+        )
         data = dict(zip(keys, row))
         if data['revoked'] or data['expires_at'] <= now:
             return None
@@ -127,14 +147,17 @@ class JobState:
         now = time.time()
         with self.db() as db:
             row = db.execute(
-                'SELECT token, job_id, owner, title, platform, media_type, mode, ext, size, expires_at, created, revoked, downloads '
+                'SELECT token, job_id, owner, title, platform, media_type, mode, ext, size, expires_at, created, revoked, downloads, thumbnail, duration, quality '
                 'FROM share_links WHERE owner=? AND job_id=? AND revoked=0 AND expires_at>? '
                 'ORDER BY created DESC LIMIT 1',
                 (owner, job_id, now),
             ).fetchone()
         if not row:
             return None
-        keys = ('token', 'job_id', 'owner', 'title', 'platform', 'media_type', 'mode', 'ext', 'size', 'expires_at', 'created', 'revoked', 'downloads')
+        keys = (
+            'token', 'job_id', 'owner', 'title', 'platform', 'media_type', 'mode', 'ext',
+            'size', 'expires_at', 'created', 'revoked', 'downloads', 'thumbnail', 'duration', 'quality',
+        )
         return dict(zip(keys, row))
 
     def count_active_shares(self, owner):
