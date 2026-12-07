@@ -25,8 +25,8 @@ impl AudioFormat {
 
     pub fn label(self) -> &'static str {
         match self {
-            AudioFormat::Wav => "WAV · Studio",
-            AudioFormat::Flac => "FLAC · Lossless",
+            AudioFormat::Wav => "WAV · Stüdyo",
+            AudioFormat::Flac => "FLAC · Kayıpsız",
             AudioFormat::Mp3 => "MP3 · 320k",
         }
     }
@@ -58,6 +58,18 @@ impl SearchSource {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MusicalKey {
+    /// Human-readable label, e.g. `"A min"` or `"C# maj"`.
+    pub name: String,
+    /// Compact filename-safe tag, e.g. `"Am"` or `"C#maj"`.
+    pub short: String,
+    /// MIDI root note around C4..B4 (`60..=71`) for WAV ACID/smpl chunks.
+    pub root_midi: u8,
+    #[allow(dead_code)]
+    pub is_minor: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct DecodedSample {
     pub title: String,
@@ -68,6 +80,9 @@ pub struct DecodedSample {
     pub sample_rate: u32,
     pub duration_secs: f32,
     pub estimated_bpm: Option<u16>,
+    pub estimated_key: Option<MusicalKey>,
+    /// True when stored in the silent temp drag cache rather than `Documents\Linkten Samples\`.
+    pub is_temp: bool,
     /// Interleaved stereo [L, R, L, R, ...] resampled to host sample rate (or native if not yet set).
     pub stereo_pcm: Vec<f32>,
     /// Native sample rate of `stereo_pcm` before host playback ratio.
@@ -140,6 +155,10 @@ pub struct UiSnapshot {
     pub trim_end: String,
     pub loudnorm: bool,
     pub sponsorblock: bool,
+    /// When false ("Sadece Sürükle"), downloads go to silent temp cache instead of Documents\Linkten Samples\.
+    pub save_to_samples_folder: bool,
+    /// When true ("BPM Eşitle"), embeds ACID tempo/key metadata in WAV + copies BPM on drag.
+    pub sync_bpm_on_drag: bool,
     pub tab: UiTab,
     pub search_query: String,
     pub search_source: SearchSource,
@@ -167,6 +186,8 @@ impl Default for UiSnapshot {
             trim_end: "15".to_string(),
             loudnorm: false,
             sponsorblock: false,
+            save_to_samples_folder: false,
+            sync_bpm_on_drag: true,
             tab: UiTab::Link,
             search_query: String::new(),
             search_source: SearchSource::YouTubeMusic,
@@ -194,6 +215,8 @@ pub struct SharedState {
     pub is_playing: AtomicBool,
     /// Current DAW host sample rate (stored as u32 Hz).
     pub host_sample_rate: AtomicU32,
+    /// Current DAW host project tempo * 100 (e.g. 13000 = 130.00 BPM, 0 = unknown).
+    pub host_bpm_x100: AtomicU32,
     /// Cancel signal for active HTTP/download job.
     pub cancel_flag: AtomicBool,
     /// UI state synchronized between background worker and egui editor.
@@ -202,6 +225,10 @@ pub struct SharedState {
     pub session_cookie: Mutex<Option<String>>,
     /// Shared HTTP agent (keeps guest session cookies across inspect/poll/download/cancel).
     pub http_agent: ureq::Agent,
+    /// Clipboard text queued by our Win32 Ctrl+V hook for immediate insertion into the active TextEdit.
+    pub pending_paste: Mutex<Option<String>>,
+    /// Signals that the focused text input should be copied to clipboard (Ctrl+C backup).
+    pub pending_copy_request: AtomicBool,
 }
 
 impl SharedState {
@@ -210,17 +237,20 @@ impl SharedState {
             .timeout_connect(std::time::Duration::from_secs(12))
             .timeout_read(std::time::Duration::from_secs(90))
             .timeout_write(std::time::Duration::from_secs(15))
-            .user_agent("Linkten-VST3/1.0")
+            .user_agent("Linkten-VST3/1.1")
             .build();
         Arc::new(Self {
             active_sample: RwLock::new(None),
             playhead_frame: AtomicUsize::new(0),
             is_playing: AtomicBool::new(false),
             host_sample_rate: AtomicU32::new(44100),
+            host_bpm_x100: AtomicU32::new(0),
             cancel_flag: AtomicBool::new(false),
             ui: Mutex::new(UiSnapshot::default()),
             session_cookie: Mutex::new(None),
             http_agent,
+            pending_paste: Mutex::new(None),
+            pending_copy_request: AtomicBool::new(false),
         })
     }
 

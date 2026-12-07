@@ -12,20 +12,42 @@ use std::time::Duration;
 struct StoredConfig {
     server_url: Option<String>,
     video_auth: Option<String>,
+    save_to_samples_folder: Option<bool>,
+    sync_bpm_on_drag: Option<bool>,
 }
 
 fn config_file_path() -> std::path::PathBuf {
     audio::config_dir().join("vst3_session.json")
 }
 
-fn save_stored_config(server_url: &str, cookie: Option<&str>) {
+fn save_stored_config(
+    server_url: &str,
+    cookie: Option<&str>,
+    save_to_samples_folder: bool,
+    sync_bpm_on_drag: bool,
+) {
     let cfg = StoredConfig {
         server_url: Some(server_url.to_string()),
         video_auth: cookie.map(str::to_string),
+        save_to_samples_folder: Some(save_to_samples_folder),
+        sync_bpm_on_drag: Some(sync_bpm_on_drag),
     };
     if let Ok(raw) = serde_json::to_string_pretty(&cfg) {
         let _ = fs::write(config_file_path(), raw);
     }
+}
+
+pub fn persist_preferences(state: &SharedState) {
+    let (base, save_folder, sync_bpm) = {
+        let ui = state.ui.lock();
+        (
+            base_url_from_str(&ui.server_url),
+            ui.save_to_samples_folder,
+            ui.sync_bpm_on_drag,
+        )
+    };
+    let cookie = state.session_cookie.lock().clone();
+    save_stored_config(&base, cookie.as_deref(), save_folder, sync_bpm);
 }
 
 fn load_stored_config() -> StoredConfig {
@@ -41,7 +63,7 @@ fn make_no_redirect_agent() -> ureq::Agent {
         .timeout_read(Duration::from_secs(90))
         .timeout_write(Duration::from_secs(15))
         .redirects(0)
-        .user_agent("Linkten-VST3/1.0")
+        .user_agent("Linkten-VST3/1.1")
         .build()
 }
 
@@ -49,7 +71,7 @@ fn apply_auth_header(
     mut req: ureq::Request,
     cookie_opt: &Option<String>,
 ) -> ureq::Request {
-    req = req.set("Accept-Language", "en");
+    req = req.set("Accept-Language", "tr");
     if let Some(tok) = cookie_opt {
         if !tok.is_empty() {
             req = req.set("Cookie", &format!("video_auth={tok}"));
@@ -80,32 +102,45 @@ fn extract_error_msg(err: ureq::Error) -> String {
                     return msg.to_string();
                 }
             }
-            format!("Server returned HTTP {code}")
+            format!("Sunucu hatası (HTTP {code})")
         }
-        ureq::Error::Transport(t) => format!("Network error: {t}"),
+        ureq::Error::Transport(t) => format!("Bağlantı hatası: {t}"),
     }
 }
 
-fn base_url(state: &SharedState) -> String {
-    let raw = state.ui.lock().server_url.trim().trim_end_matches('/').to_string();
-    if raw.starts_with("http://") || raw.starts_with("https://") {
-        raw
+fn base_url_from_str(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
     } else {
         "https://linkten.app".to_string()
     }
 }
 
+fn base_url(state: &SharedState) -> String {
+    let raw = state.ui.lock().server_url.clone();
+    base_url_from_str(&raw)
+}
+
 pub fn restore_session_async(state: Arc<SharedState>) {
     let cfg = load_stored_config();
-    if let Some(srv) = cfg.server_url.filter(|s| s.starts_with("http")) {
-        state.ui.lock().server_url = srv;
+    {
+        let mut ui = state.ui.lock();
+        if let Some(srv) = cfg.server_url.filter(|s| s.starts_with("http")) {
+            ui.server_url = srv;
+        }
+        if let Some(save_f) = cfg.save_to_samples_folder {
+            ui.save_to_samples_folder = save_f;
+        }
+        if let Some(sync_b) = cfg.sync_bpm_on_drag {
+            ui.sync_bpm_on_drag = sync_b;
+        }
+        // Load local library immediately (works offline)
+        ui.library = audio::scan_library();
     }
     if let Some(tok) = cfg.video_auth.filter(|s| !s.is_empty()) {
         *state.session_cookie.lock() = Some(tok);
     }
-    // Load local library immediately (works offline!)
-    let lib = audio::scan_library();
-    state.ui.lock().library = lib;
 
     std::thread::spawn(move || {
         let cookie = state.session_cookie.lock().clone();
@@ -125,7 +160,7 @@ pub fn restore_session_async(state: Arc<SharedState>) {
                             .get("display_name")
                             .and_then(|s| s.as_str())
                             .or_else(|| v.get("email").and_then(|s| s.as_str()))
-                            .unwrap_or("Member")
+                            .unwrap_or("Üye")
                             .to_string(),
                         email: v
                             .get("email")
@@ -137,7 +172,7 @@ pub fn restore_session_async(state: Arc<SharedState>) {
                         } else if v.get("plan").and_then(|s| s.as_str()) == Some("plus") {
                             "Linkten+".to_string()
                         } else {
-                            "Member".to_string()
+                            "Üye".to_string()
                         },
                     };
                 }
@@ -158,7 +193,7 @@ pub fn login_async(state: Arc<SharedState>, email: String, password: String) {
         let agent = state.http_agent.clone();
         let res = agent
             .post(&format!("{base}/api/login"))
-            .set("Accept-Language", "en")
+            .set("Accept-Language", "tr")
             .send_json(json!({
                 "email": email.trim(),
                 "password": password,
@@ -175,24 +210,25 @@ pub fn login_async(state: Arc<SharedState>, email: String, password: String) {
                 });
                 if let Some(t) = token {
                     *state.session_cookie.lock() = Some(t.clone());
-                    save_stored_config(&base, Some(&t));
-                    let mut ui = state.ui.lock();
-                    ui.login_busy = false;
-                    ui.login_password.clear();
-                    ui.show_account_drawer = false;
-                    ui.account = AccountState {
-                        signed_in: true,
-                        display_name: body
-                            .get("display_name")
-                            .and_then(|s| s.as_str())
-                            .unwrap_or_else(|| email.trim())
-                            .to_string(),
-                        email: email.trim().to_string(),
-                        plan: "Member".to_string(),
+                    let (save_f, sync_b) = {
+                        let mut ui = state.ui.lock();
+                        ui.login_busy = false;
+                        ui.login_password.clear();
+                        ui.show_account_drawer = false;
+                        ui.account = AccountState {
+                            signed_in: true,
+                            display_name: body
+                                .get("display_name")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or_else(|| email.trim())
+                                .to_string(),
+                            email: email.trim().to_string(),
+                            plan: "Üye".to_string(),
+                        };
+                        ui.notice = Some("Linkten hesabına giriş yapıldı.".to_string());
+                        (ui.save_to_samples_folder, ui.sync_bpm_on_drag)
                     };
-                    ui.notice = Some("Signed in to Linkten.".to_string());
-                    drop(ui);
-                    // Refresh full session plan info
+                    save_stored_config(&base, Some(&t), save_f, sync_b);
                     restore_session_async(state);
                 } else {
                     let mut ui = state.ui.lock();
@@ -200,7 +236,7 @@ pub fn login_async(state: Arc<SharedState>, email: String, password: String) {
                     ui.error = Some(
                         body.get("error")
                             .and_then(|s| s.as_str())
-                            .unwrap_or("Login requires 2FA or did not return a session.")
+                            .unwrap_or("Giriş 2FA gerektiriyor veya oturum döndürmedi.")
                             .to_string(),
                     );
                 }
@@ -217,10 +253,13 @@ pub fn login_async(state: Arc<SharedState>, email: String, password: String) {
 pub fn logout(state: &SharedState) {
     let base = base_url(state);
     *state.session_cookie.lock() = None;
-    save_stored_config(&base, None);
-    let mut ui = state.ui.lock();
-    ui.account = AccountState::default();
-    ui.notice = Some("Signed out — running in guest mode.".to_string());
+    let (save_f, sync_b) = {
+        let mut ui = state.ui.lock();
+        ui.account = AccountState::default();
+        ui.notice = Some("Çıkış yapıldı — misafir modundasın.".to_string());
+        (ui.save_to_samples_folder, ui.sync_bpm_on_drag)
+    };
+    save_stored_config(&base, None, save_f, sync_b);
 }
 
 pub fn search_music_async(state: Arc<SharedState>, query: String, source: SearchSource) {
@@ -249,7 +288,7 @@ pub fn search_music_async(state: Arc<SharedState>, query: String, source: Search
                         let title = item
                             .get("title")
                             .and_then(|s| s.as_str())
-                            .unwrap_or("Track")
+                            .unwrap_or("Parça")
                             .to_string();
                         let artist = item
                             .get("artist")
@@ -285,7 +324,7 @@ pub fn search_music_async(state: Arc<SharedState>, query: String, source: Search
                 ui.search_busy = false;
                 ui.search_results = tracks;
                 if ui.search_results.is_empty() {
-                    ui.notice = Some("No tracks matched your search.".to_string());
+                    ui.notice = Some("Aramayla eşleşen parça bulunamadı.".to_string());
                 }
             }
             Err(err) => {
@@ -301,13 +340,15 @@ fn parse_trim(enabled: bool, start_s: &str, end_s: &str) -> Result<Option<(f64, 
     if !enabled {
         return Ok(None);
     }
-    let s: f64 = parse_timecode(start_s).ok_or("Invalid trim start time (e.g. 0 or 0:15).")?;
-    let e: f64 = parse_timecode(end_s).ok_or("Invalid trim end time (e.g. 15 or 0:30).")?;
+    let s: f64 = parse_timecode(start_s)
+        .ok_or("Geçersiz başlangıç süresi (örn. 0 veya 0:15).")?;
+    let e: f64 =
+        parse_timecode(end_s).ok_or("Geçersiz bitiş süresi (örn. 15 veya 0:30).")?;
     if !s.is_finite() || !e.is_finite() || s < 0.0 || e <= s {
-        return Err("Trim end must be greater than start.".to_string());
+        return Err("Bitiş süresi başlangıçtan büyük olmalı.".to_string());
     }
     if e - s < 1.0 {
-        return Err("Trimmed clip must be at least 1 second long.".to_string());
+        return Err("Kırpılan kesit en az 1 saniye olmalı.".to_string());
     }
     Ok(Some((s, e)))
 }
@@ -357,7 +398,7 @@ pub fn pull_sample_async(
     url: String,
     signed_track: Option<Value>,
 ) {
-    let (base, format, trim_res, loudnorm, sponsorblock) = {
+    let (base, format, trim_res, loudnorm, sponsorblock, save_to_folder) = {
         let mut ui = state.ui.lock();
         if ui.job.active {
             return;
@@ -371,16 +412,17 @@ pub fn pull_sample_async(
         ui.notice = None;
         ui.job.active = true;
         ui.job.job_id = None;
-        ui.job.phase = "Inspecting link...".to_string();
+        ui.job.phase = "Bağlantı inceleniyor...".to_string();
         ui.job.progress = 0.06;
         ui.job.title = None;
-        ui.job.detail = "Connecting to Linkten".to_string();
+        ui.job.detail = "Linkten'e bağlanılıyor".to_string();
         (
             base_url(&state),
             ui.format,
             trim_res.unwrap(),
             ui.loudnorm,
             ui.sponsorblock,
+            ui.save_to_samples_folder,
         )
     };
 
@@ -395,26 +437,29 @@ pub fn pull_sample_async(
             trim_res,
             loudnorm,
             sponsorblock,
+            save_to_folder,
             signed_track,
         );
         let mut ui = state.ui.lock();
         ui.job.active = false;
         match res {
-            Ok((title, playable)) => {
-                ui.job.phase = "Ready".to_string();
+            Ok((title, meta_hint)) => {
+                ui.job.phase = "Hazır".to_string();
                 ui.job.progress = 1.0;
-                ui.library = audio::scan_library();
-                ui.notice = Some(if playable {
-                    format!("Ready — drag \"{title}\" straight into FL Studio!")
+                if save_to_folder {
+                    ui.library = audio::scan_library();
+                }
+                ui.notice = Some(if meta_hint.is_empty() {
+                    format!("Hazır — \"{title}\" direkt FL Studio'ya sürüklenebilir!")
                 } else {
-                    format!("Saved \"{title}\" — drag straight into FL Studio!")
+                    format!("Hazır ({meta_hint}) — \"{title}\" direkt FL Studio'ya sürükle!")
                 });
             }
             Err(msg) => {
                 if !state.cancel_flag.load(Ordering::Acquire) {
                     ui.error = Some(msg);
                 } else {
-                    ui.notice = Some("Cancelled.".to_string());
+                    ui.notice = Some("İptal edildi.".to_string());
                 }
             }
         }
@@ -430,14 +475,14 @@ fn run_pull_pipeline(
     trim: Option<(f64, f64)>,
     loudnorm: bool,
     sponsorblock: bool,
+    save_to_folder: bool,
     signed_track: Option<Value>,
-) -> Result<(String, bool), String> {
+) -> Result<(String, String), String> {
     if url.is_empty() {
-        return Err("Paste a media link first.".to_string());
+        return Err("Önce bir medya bağlantısı yapıştır.".to_string());
     }
 
     let cookie = state.session_cookie.lock().clone();
-    // Shared ureq Agent keeps guest session cookie automatically across inspect -> download -> file -> cancel!
     let agent = state.http_agent.clone();
 
     let quality_val: Value = if format.is_lossless() {
@@ -470,31 +515,33 @@ fn run_pull_pipeline(
         .map_err(extract_error_msg)?;
     let inspect_json: Value = inspect_resp
         .into_json()
-        .map_err(|e| format!("Invalid inspect response: {e}"))?;
+        .map_err(|e| format!("Sunucu yanıtı okunamadı: {e}"))?;
 
     let job_id = inspect_json
         .get("id")
         .or_else(|| inspect_json.get("job").and_then(|j| j.get("id")))
         .and_then(|v| v.as_str())
-        .ok_or("Server did not return a job ID.")?
+        .ok_or("Sunucu işlem kimliği döndürmedi.")?
         .to_string();
 
     {
         let mut ui = state.ui.lock();
         ui.job.job_id = Some(job_id.clone());
-        ui.job.phase = "Analyzing media...".to_string();
+        ui.job.phase = "Medya analiz ediliyor...".to_string();
         ui.job.progress = 0.14;
     }
 
     let mut download_triggered = false;
     let mut final_title = String::from("Linkten Sample");
-    let mut final_platform = String::from("Media");
+    let mut final_platform = String::from("Medya");
 
-    for _ in 0..540 {
+    for poll_idx in 0..720 {
         if state.cancel_flag.load(Ordering::Acquire) {
-            return Err("Cancelled".to_string());
+            return Err("İptal edildi".to_string());
         }
-        std::thread::sleep(Duration::from_millis(350));
+        // Fast 180ms poll at the start so quick pulls land in FL Studio almost instantly
+        let wait_ms = if poll_idx < 35 { 180 } else { 300 };
+        std::thread::sleep(Duration::from_millis(wait_ms));
 
         let poll_resp = apply_auth_header(
             agent.get(&format!("{base}/api/jobs/{job_id}")),
@@ -504,7 +551,7 @@ fn run_pull_pipeline(
         .map_err(extract_error_msg)?;
         let job: Value = poll_resp
             .into_json()
-            .map_err(|e| format!("Invalid job status: {e}"))?;
+            .map_err(|e| format!("İşlem durumu okunamadı: {e}"))?;
 
         let status = job.get("status").and_then(|s| s.as_str()).unwrap_or("");
         let phase = job.get("phase").and_then(|s| s.as_str()).unwrap_or(status);
@@ -524,14 +571,17 @@ fn run_pull_pipeline(
             let mut ui = state.ui.lock();
             ui.job.title = Some(final_title.clone());
             ui.job.phase = match phase {
-                "queued" => "Queued...".to_string(),
-                "inspect" | "inspecting" => "Inspecting source...".to_string(),
-                "match" => "Matching studio audio...".to_string(),
-                "download" | "downloading" => format!("Downloading ({:.0}%)...", pct.clamp(0.0, 100.0)),
-                "convert" | "merge" => format!("Encoding {}...", format.ext().to_uppercase()),
-                _ => format!("Preparing ({:.0}%)...", pct.clamp(0.0, 100.0)),
+                "queued" => "Sırada...".to_string(),
+                "inspect" | "inspecting" => "Kaynak inceleniyor...".to_string(),
+                "match" => "Stüdyo sesi eşleştiriliyor...".to_string(),
+                "download" | "downloading" => {
+                    format!("İndiriliyor (%{:.0})...", pct.clamp(0.0, 100.0))
+                }
+                "convert" | "merge" => format!("{} hazırlanıyor...", format.ext().to_uppercase()),
+                _ => format!("Hazırlanıyor (%{:.0})...", pct.clamp(0.0, 100.0)),
             };
-            ui.job.progress = (0.15 + (pct.clamp(0.0, 100.0) / 100.0) * 0.72).clamp(0.15, 0.90);
+            ui.job.progress =
+                (0.15 + (pct.clamp(0.0, 100.0) / 100.0) * 0.72).clamp(0.15, 0.90);
             ui.job.detail = final_platform.clone();
         }
 
@@ -540,14 +590,13 @@ fn run_pull_pipeline(
                 let err = job
                     .get("error")
                     .and_then(|s| s.as_str())
-                    .unwrap_or("Preparation failed on Linkten.");
+                    .unwrap_or("Linkten tarafında hazırlama başarısız oldu.");
                 return Err(err.to_string());
             }
-            "cancelled" => return Err("Cancelled".to_string()),
+            "cancelled" => return Err("İptal edildi".to_string()),
             "ready" => {
                 if !download_triggered {
                     download_triggered = true;
-                    // Validate clip bounds against discovered duration
                     let dur = job.get("duration").and_then(|d| d.as_f64());
                     let mut dl_body = json!({
                         "mode": "audio",
@@ -582,18 +631,17 @@ fn run_pull_pipeline(
     }
 
     if state.cancel_flag.load(Ordering::Acquire) {
-        return Err("Cancelled".to_string());
+        return Err("İptal edildi".to_string());
     }
 
     {
         let mut ui = state.ui.lock();
-        ui.job.phase = "Transferring sample to DAW...".to_string();
-        ui.job.progress = 0.92;
+        ui.job.phase = "Ses DAW'a aktarılıyor...".to_string();
+        ui.job.progress = 0.91;
     }
 
     let file_url = format!("{base}/api/jobs/{job_id}/file");
     let file_resp = if cookie.is_some() {
-        // When signed in, don't forward the manual Cookie header across cross-origin OCI redirects.
         let no_redir = make_no_redirect_agent();
         let first = apply_auth_header(no_redir.get(&file_url), &cookie)
             .call()
@@ -601,12 +649,12 @@ fn run_pull_pipeline(
         if (300..400).contains(&first.status()) {
             let loc = first
                 .header("Location")
-                .ok_or("Missing redirect location for sample file.")?
+                .ok_or("Dosya yönlendirme adresi eksik.")?
                 .to_string();
             ureq::AgentBuilder::new()
                 .timeout_connect(Duration::from_secs(12))
                 .timeout_read(Duration::from_secs(120))
-                .user_agent("Linkten-VST3/1.0")
+                .user_agent("Linkten-VST3/1.1")
                 .build()
                 .get(&loc)
                 .call()
@@ -615,46 +663,45 @@ fn run_pull_pipeline(
             first
         }
     } else {
-        // Guest mode uses ureq's host-scoped cookie jar (never leaks cookies to third-party redirect hosts).
         agent
             .get(&file_url)
-            .set("Accept-Language", "en")
+            .set("Accept-Language", "tr")
             .call()
             .map_err(extract_error_msg)?
     };
 
-    let dest_path = audio::unique_sample_path(&final_title, format.ext());
+    let dest_path = audio::unique_sample_path(&final_title, format.ext(), save_to_folder);
     let mut reader = file_resp.into_reader();
     let mut out_file =
-        fs::File::create(&dest_path).map_err(|e| format!("Cannot create sample file: {e}"))?;
+        fs::File::create(&dest_path).map_err(|e| format!("Dosya oluşturulamadı: {e}"))?;
     let mut buf = [0u8; 65536];
     let mut total_written = 0u64;
     loop {
         if state.cancel_flag.load(Ordering::Acquire) {
             drop(out_file);
             let _ = fs::remove_file(&dest_path);
-            return Err("Cancelled".to_string());
+            return Err("İptal edildi".to_string());
         }
         let n = std::io::Read::read(&mut reader, &mut buf)
-            .map_err(|e| format!("Download read error: {e}"))?;
+            .map_err(|e| format!("İndirme okuma hatası: {e}"))?;
         if n == 0 {
             break;
         }
         out_file
             .write_all(&buf[..n])
-            .map_err(|e| format!("Disk write error: {e}"))?;
+            .map_err(|e| format!("Disk yazma hatası: {e}"))?;
         total_written += n as u64;
         if total_written > 400 * 1024 * 1024 {
             drop(out_file);
             let _ = fs::remove_file(&dest_path);
-            return Err("Downloaded audio exceeded 400 MB safety cap.".to_string());
+            return Err("İndirilen ses 400 MB güvenlik sınırını aştı.".to_string());
         }
     }
     drop(out_file);
 
     {
         let mut ui = state.ui.lock();
-        ui.job.phase = "Decoding waveform...".to_string();
+        ui.job.phase = "BPM & Key analiz ediliyor...".to_string();
         ui.job.progress = 0.97;
     }
 
@@ -664,9 +711,16 @@ fn run_pull_pipeline(
         Some(final_title.clone()),
         final_platform,
         host_sr,
+        !save_to_folder,
     )?;
-    let playable = sample.playable;
+
+    let meta_hint = match (sample.estimated_bpm, sample.estimated_key.as_ref()) {
+        (Some(b), Some(k)) => format!("{b} BPM · {}", k.name),
+        (Some(b), None) => format!("{b} BPM"),
+        (None, Some(k)) => k.name.clone(),
+        (None, None) => String::new(),
+    };
     state.load_sample(Arc::new(sample), true);
 
-    Ok((final_title, playable))
+    Ok((final_title, meta_hint))
 }

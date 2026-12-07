@@ -1,10 +1,10 @@
 [package]
 name = "linkten_vst3"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 authors = ["Arda Karatas"]
 license = "MIT"
-description = "Linkten DAW Sampler — Pull, trim, audition, and drag WAV/FLAC/MP3 samples from 14 platforms straight into FL Studio, Ableton, and any VST3 host."
+description = "Linkten DAW Sampler — Pull, trim, audition, detect BPM/Key, and drag WAV/FLAC/MP3 samples from 14 platforms straight into FL Studio, Ableton, and any VST3 host."
 homepage = "https://linkten.app"
 
 [workspace]
@@ -33,6 +33,9 @@ windows = { version = "0.58", features = [
   "Win32_System_Memory",
   "Win32_System_Ole",
   "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_UI_Controls",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }

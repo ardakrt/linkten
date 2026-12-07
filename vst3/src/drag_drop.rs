@@ -1,6 +1,6 @@
 use std::path::Path;
 
-/// Read plain UTF-8 text from the OS clipboard (used by the Paste button).
+/// Read plain UTF-8 text from the OS clipboard (used by Ctrl+V and Paste button).
 pub fn read_clipboard_text() -> Option<String> {
     #[cfg(windows)]
     {
@@ -38,6 +38,61 @@ pub fn read_clipboard_text() -> Option<String> {
     #[cfg(not(windows))]
     {
         None
+    }
+}
+
+/// Write plain UTF-8 text to the OS clipboard (for BPM copy & Ctrl+C).
+pub fn write_clipboard_text(text: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::Foundation::{GlobalFree, HANDLE};
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+        };
+        use windows::Win32::System::Memory::{
+            GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE,
+        };
+        use windows::Win32::System::Ole::CF_UNICODETEXT;
+
+        let wide: Vec<u16> = std::ffi::OsStr::new(text)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let byte_len = wide.len() * std::mem::size_of::<u16>();
+
+        unsafe {
+            if OpenClipboard(None).is_err() {
+                return false;
+            }
+            let ok = (|| {
+                if EmptyClipboard().is_err() {
+                    return false;
+                }
+                let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, byte_len) else {
+                    return false;
+                };
+                let ptr = GlobalLock(hmem) as *mut u16;
+                if ptr.is_null() {
+                    let _ = GlobalFree(hmem);
+                    return false;
+                }
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+                let _ = GlobalUnlock(hmem);
+                if SetClipboardData(CF_UNICODETEXT.0 as u32, HANDLE(hmem.0)).is_err() {
+                    let _ = GlobalFree(hmem);
+                    return false;
+                }
+                true
+            })();
+            let _ = CloseClipboard();
+            ok
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = text;
+        false
     }
 }
 

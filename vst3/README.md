@@ -1,23 +1,24 @@
 # Linkten VST3 / CLAP — DAW Sampler Plugin
 
-Pull, trim, audition, and drag studio-quality **WAV / FLAC / MP3** samples from **14 platforms** (YouTube, YouTube Music, Spotify, SoundCloud, TikTok, Instagram, X, Reddit, Vimeo, Twitch, and more) directly inside **FL Studio, Ableton Live, Reaper, Cubase, or Bitwig**.
+Pull, trim, detect **BPM & Musical Key**, audition, and drag studio-quality **WAV / FLAC / MP3** samples from **14 platforms** (YouTube, YouTube Music, Spotify, SoundCloud, TikTok, Instagram, X, Reddit, Vimeo, Twitch, and more) directly inside **FL Studio, Ableton Live, Reaper, Cubase, or Bitwig**.
 
 ## What It Does
-- **Paste Link or Search Songs Inside Your DAW:** Paste any supported media link or search YouTube Music / Spotify directly inside the plugin window.
-- **Lossless WAV + Trim:** Grab just the section you want (`Start – End` seconds) as uncompressed **16-bit PCM WAV**, **FLAC**, or **320 kbps MP3**, with optional `-14 LUFS` loudness normalization and SponsorBlock skip.
-- **Live Mixer Audition + Waveform + BPM Estimate:** Click or scrub the monochrome waveform to audition samples **directly through your FL Studio Mixer track** (complete with your live EQ, reverb, or sidechain!) plus automatic BPM estimation (`~124 BPM`) and DAW-automatable Gain & Loop controls.
-- **Native FL Studio Drag & Drop:** Grab **`⠿ Drag to FL Studio`** to drop the `.wav` sample straight onto the Playlist, Channel Rack, Sampler, Edison, or Slicex (identical to dragging from File Explorer).
-- **Persistent Offline Library:** Every downloaded sample is saved permanently to `Documents\Linkten Samples\` so saved `.flp` projects never lose their audio files, and your **Library** tab works offline anytime.
-- **Guest or Linkten Member Sign-In:** Works immediately in guest mode, or sign in with your Linkten account inside the plugin to unlock member / Linkten+ / VIP quotas.
+- **Turkish UI (`Türkçe Arayüz`) & Native FL Studio Keyboard Focus:** Built-in Win32 native edit-focus proxy prevents FL Studio's *Typing Keyboard to Piano* and Spacebar from stealing keystrokes while typing, with full **`Ctrl+V`** paste and right-click menu support.
+- **Auto BPM & Musical Key Detection:** Automatically analyzes pulled WAV audio to detect tempo (e.g. `124 BPM`) and tonal key (`A min`, `F# min`, `C maj`, etc.) with one-click copy.
+- **Drag-Only Mode (`Sadece Sürükle`) vs Save to Folder:** Enabled by default — downloads quickly to a managed temp cache without cluttering `Documents\Linkten Samples\`, ready to drag immediately. Switch to `Klasöre Kaydet` anytime (or click `+ Klasöre Kaydet` on a single sample) to keep it in your offline Library.
+- **BPM Sync (`BPM Eşitle` — ACIDized WAV):** When enabled, embeds spec-compliant RIFF **`acid`** (BPM + beat count + loop flags) and **`smpl`** (MIDI root key) chunks into the dragged WAV so FL Studio locks it to the tempo grid automatically, and copies the exact BPM to the clipboard.
+- **Live Mixer Audition + Waveform:** Scrub and audition WAV samples directly through your FL Studio Mixer insert with DAW-automatable Gain & Loop controls.
+- **Native FL Studio Drag & Drop:** Grab **`⠿ FL Studio'ya Sürükle`** to drop the sample straight onto the Playlist, Channel Rack, Sampler, Edison, or Slicex.
+- **Guest or Linkten Member Sign-In:** Works immediately in guest mode, or sign in with your Linkten account inside the plugin for higher quotas.
 
 ## Install in FL Studio (Windows)
-1. Download `Linkten-VST3-Windows-x64.zip` (or build from source below).
+1. Download `Linkten-VST3-Windows-x64.zip` from [GitHub Releases](https://github.com/ardakrt/linkten/releases).
 2. Copy the `Linkten.vst3` folder into:
    ```text
    C:\Program Files\Common Files\VST3\Linkten.vst3
    ```
 3. Open **FL Studio** → **Options** → **Manage plugins** → **Find installed plugins**.
-4. Load **Linkten** on any **Mixer Insert** (recommended so you can audition samples through mixer FX) or Master track!
+4. Load **Linkten** on any **Mixer Insert** (Effect slot).
 
 ## Build from Source (Rust + MSVC)
 Requires Rust (`rustup`) and Visual Studio C++ Build Tools on Windows:

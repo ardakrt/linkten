@@ -3,6 +3,7 @@ mod audio;
 mod drag_drop;
 mod editor;
 mod state;
+mod win_focus;
 
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
@@ -120,8 +121,14 @@ impl Plugin for LinktenPlugin {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        if let Some(tempo) = context.transport().tempo {
+            if tempo.is_finite() && (20.0..=999.0).contains(&tempo) {
+                let encoded = (tempo * 100.0).round() as u32;
+                self.shared.host_bpm_x100.store(encoded, Ordering::Relaxed);
+            }
+        }
         if !self.shared.is_playing.load(Ordering::Acquire) {
             return ProcessStatus::Normal;
         }
