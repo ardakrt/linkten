@@ -100,8 +100,8 @@ class SubscriptionSystemTests(unittest.TestCase):
         self.assertTrue(data['subscription']['can_activate'])
         self.assertFalse(data['subscription']['can_cancel'])
         self.assertEqual(len(data['plans']), 2)
-        self.assertEqual(data['usage']['pending_limit'], 4)
-        self.assertEqual(data['usage']['hourly_limit'], 60)
+        self.assertEqual(data['usage']['pending_limit'], subscriptions.PLANS['free']['quotas']['pending'])
+        self.assertEqual(data['usage']['hourly_limit'], subscriptions.PLANS['free']['quotas']['hourly_jobs'])
 
         # 2. Activate free Linkten+
         res = self.client.post('/indir/api/subscription/activate', json={}, headers=self._headers())
@@ -113,8 +113,8 @@ class SubscriptionSystemTests(unittest.TestCase):
         self.assertEqual(data['subscription']['provider'], 'free_launch')
         self.assertEqual(data['subscription']['price_amount'], 0)
         self.assertTrue(data['subscription']['can_cancel'])
-        self.assertEqual(data['usage']['pending_limit'], 12)
-        self.assertEqual(data['usage']['hourly_limit'], 200)
+        self.assertEqual(data['usage']['pending_limit'], subscriptions.PLANS['plus']['quotas']['pending'])
+        self.assertEqual(data['usage']['hourly_limit'], subscriptions.PLANS['plus']['quotas']['hourly_jobs'])
         self.assertFalse(data['usage']['unlimited'])
 
         # Session reflects Plus immediately

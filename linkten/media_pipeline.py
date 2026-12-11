@@ -2175,6 +2175,7 @@ def register_media_pipeline(ctx):
         expired_ids = []
         with ctx.lock:
             now = ctx.time.time()
+            shared = ctx.state.shared_job_ids(now)
             terminal_ttl = min(300, int(getattr(ctx, 'TTL', 3600) or 3600))
             for job_id, job in list(ctx.jobs.items()):
                 owner = job.get('owner', '')
@@ -2186,7 +2187,15 @@ def register_media_pipeline(ctx):
                     job['status'] in ('error', 'cancelled')
                     and (now - float(job.get('updated') or 0)) >= terminal_ttl
                 )
-                if job['status'] not in ctx.ACTIVE and not job.get('_action') and (ctx.job_expired(job) or is_terminal_failed):
+                cleared = job.get('_queue_hidden') and job_id not in shared
+                if job['status'] not in ctx.ACTIVE and not job.get('_action') and (
+                    ctx.job_expired(job) or is_terminal_failed or cleared
+                ):
+                    if job_id in shared and job['status'] == 'complete':
+                        if not job.get('_queue_hidden'):
+                            job['_queue_hidden'] = True
+                            ctx.state.save(job)
+                        continue
                     expired_ids.append(job_id)
                     del ctx.jobs[job_id]
                     ctx.state.delete(job_id)
@@ -2257,6 +2266,7 @@ def register_media_pipeline(ctx):
             part_path.unlink(missing_ok=True)
         with ctx.accounts.db(invalidate_cache=False) as db:
             members = {row[0] for row in db.execute('SELECT id FROM members')}
+        shared = ctx.state.shared_job_ids()
         for job in sorted(ctx.state.load(), key=lambda j: j.get('_order', 0)):
             key = job['id']
             if not re.fullmatch('[a-f0-9]{32}', key):
@@ -2268,10 +2278,12 @@ def register_media_pipeline(ctx):
                 ctx.state.delete(key)
                 shutil.rmtree(ctx.DATA / key, ignore_errors=True)
                 continue
-            if job['status'] not in ctx.ACTIVE and ctx.job_expired(job):
+            if job['status'] not in ctx.ACTIVE and ctx.job_expired(job) and key not in shared:
                 ctx.state.delete(key)
                 shutil.rmtree(ctx.DATA / key, ignore_errors=True)
                 continue
+            if key in shared and ctx.job_expired(job):
+                job['_queue_hidden'] = True
             job['_started'] = time.monotonic()
             job.pop('_observed_process_phase', None)
             if job['status'] == 'cancelling':

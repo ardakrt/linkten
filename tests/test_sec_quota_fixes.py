@@ -490,6 +490,28 @@ class SecQuotaHardeningTests(unittest.TestCase):
         self.assertEqual(self.state.count_active_shares(self.owner), 0)
         self.assertTrue(oci_mock2.revoke_read_par.called)
 
+    def test_shared_reused_oci_file_survives_private_expiry_until_revoke(self):
+        store = OciDownloads(self.state, 'test-bucket', 10 * 1024 ** 3, logging.getLogger('test-oci'))
+        source, reused = 'a' * 32, 'b' * 32
+        now = time.time()
+        self.state.save(dict(id=reused, owner=self.owner, status='complete'))
+        store.register_ref(reused, source)
+        with self.state.db() as db:
+            db.execute('INSERT INTO oci_downloads (name,bucket,job_id,bytes,expires,uploaded) '
+                       'VALUES (?,?,?,?,?,1)', ('clip', 'test-bucket', source, 1024, now - 1))
+        self.state.create_share('reused-share', reused, self.owner, title='Clip', platform='YouTube',
+                                media_type='video', mode='video', ext='mp4', size=1024, expires_at=now + 600)
+        with patch.object(store, '_call', return_value={'id': 'read', 'url': 'https://example.invalid/read'}) as rpc:
+            store.purge_expired()
+            rpc.assert_not_called()
+            self.assertIsNone(store.download_url(source, now - 1))
+            self.assertTrue(store.share_download_url(source, now + 600))
+            self.assertLessEqual(rpc.call_args.kwargs['expires'], time.time() + 300)
+            self.state.revoke_share('reused-share', self.owner)
+            store.purge_expired()
+            self.assertIn('delete_object', [call.args[0] for call in rpc.call_args_list])
+            self.assertIsNone(store.share_download_url(source, now + 600))
+
     def test_oci_short_share_par_revoke_reserve_and_reuse_ref_dedup(self):
         store = OciDownloads(self.state, 'test-bucket', 10 * 1024 ** 3, logging.getLogger('test-oci'))
         self.assertEqual(store._remote_reserve_bytes, 512 * 1024 * 1024)

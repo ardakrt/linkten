@@ -430,11 +430,15 @@ class TestTier2F7AudioBoundaries(unittest.TestCase):
         return r
 
     def test_f7_b01_invalid_audio_format_rejected_400(self):
-        for bad in ('wav', 'exe', 'mp3;id', ''):
+        for bad in ('exe', 'mp3;id', ''):
             r = self._post_download_fresh({
                 'mode': 'audio', 'quality': 320, 'audio_format': bad,
             })
             self.assertEqual(r.status, 400, f'Invalid audio_format {bad!r} must return 400')
+
+    def test_wav_is_a_supported_studio_format(self):
+        r = self._post_download_fresh({'mode': 'audio', 'quality': 320, 'audio_format': 'wav'})
+        self.assertEqual(r.status, 202)
 
     def test_f7_b02_invalid_audio_quality_rejected_400(self):
         for bad_q in (9999, -128, 'high'):

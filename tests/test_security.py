@@ -51,7 +51,9 @@ class SecurityTests(unittest.TestCase):
     def test_owner_quota_applies_to_inspect_batch_retry_and_download(self):
         url='https://www.youtube.com/watch?v=jNQXAC9IVRw'
         with patch.object(self.app,'validate_url',return_value=(url,'YouTube')):
-            for _ in range(4):self.assertEqual(self.client.post('/indir/api/inspect',json=dict(url=url)).status_code,202)
+            from linkten.subscriptions import PLANS
+            for _ in range(PLANS['free']['quotas']['pending']):
+                self.assertEqual(self.client.post('/indir/api/inspect',json=dict(url=url)).status_code,202)
             self.assertEqual(self.client.post('/indir/api/inspect',json=dict(url=url)).status_code,429)
             self.assertEqual(self.client.post('/indir/api/batch',json=dict(urls=[url])).status_code,429)
             retry=self.job('error',key='b')

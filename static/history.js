@@ -259,13 +259,56 @@ for(const id of ['historyPlatform','historyPeriod','historyKind']){
 }
 document.addEventListener('click',event=>{if(!event.target.closest('.filter-select'))closeAllFilterMenus();});
 
+async function loadShares(){
+  const section=$('activeShares'), rows=$('shareRows');
+  if(!section || !rows)return;
+  const {items=[]}=await api('shares');
+  rows.replaceChildren();
+  const date=new Intl.DateTimeFormat(window.LinktenI18n?.getLocale?.()||'tr-TR',{dateStyle:'medium',timeStyle:'short'});
+  for(const item of items){
+    const row=document.createElement('article');
+    row.className='history-row';
+    const content=document.createElement('div');
+    content.className='history-copy';
+    const link=document.createElement('a');
+    link.className='source';
+    link.href='s/'+encodeURIComponent(item.token);
+    link.textContent=item.title;
+    const expiry=document.createElement('p');
+    expiry.className='hint';
+    expiry.textContent=window.__t('history.share_expiry','Bitiş')+' · '+date.format(new Date(item.expires_at*1000));
+    content.append(link,expiry);
+    const revoke=document.createElement('button');
+    revoke.type='button';
+    revoke.className='quiet history-action';
+    revoke.textContent=window.__t('history.revoke_share','Paylaşımı iptal et');
+    revoke.addEventListener('click',async()=>{
+      revoke.disabled=true;
+      try{
+        const response=await fetch('api/shares/'+encodeURIComponent(item.token),{method:'DELETE'});
+        if(!response.ok && response.status!==404)throw new Error();
+        row.remove();
+        section.hidden=!rows.childElementCount;
+        message(window.__t('js.share_link_revoked','Paylaşım iptal edildi'));
+      }catch{
+        revoke.disabled=false;
+        message(window.__t('js.could_not_revoke_share_link','Paylaşım iptal edilemedi.'));
+      }
+    });
+    row.append(content,revoke);
+    rows.append(row);
+  }
+  section.hidden=!rows.childElementCount;
+}
+
 AkisCommon.bindPwaShell();
 
 Promise.all([
   api('session').then(result=>{
     if(!result.authenticated){location.replace('./?auth=1');return;}
     AkisCommon.hydrateAccount(result);
+    return loadShares();
   }),
   loadHistory(),
 ]).catch(e=>message(e&&e.status?e.message:(navigator.onLine?(window.__t ? window.__t('js.cannot_reach_panel_refresh_the_page', 'Panele erişilemiyor. Sayfayı yenile.'):'Panele erişilemiyor. Sayfayı yenile.'):(window.__t ? window.__t('js.internet_connection_required', 'İnternet bağlantısı gerekiyor.'):'İnternet bağlantısı gerekiyor.'))));
-window.addEventListener('linkten:lang-change',()=>{loadHistory();});
+window.addEventListener('linkten:lang-change',()=>{loadHistory();loadShares().catch(e=>message(e.message));});

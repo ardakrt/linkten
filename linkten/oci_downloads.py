@@ -15,6 +15,14 @@ class OciOperationError(Exception):
 
 
 class OciDownloads:
+    # A reused job can be the last live reference to its source object.
+    # Keep the owner's private deadline separate from public link retention.
+    _SHARED_OBJECTS = (
+        "SELECT COALESCE(r.source_job_id, s.job_id) AS object_id, MAX(s.expires_at) AS until_ts "
+        "FROM share_links s LEFT JOIN oci_job_refs r ON r.job_id=s.job_id "
+        "WHERE s.revoked=0 AND s.expires_at>? GROUP BY COALESCE(r.source_job_id, s.job_id)"
+    )
+
     def __init__(self, state, bucket, max_bytes, logger, socket_path='/run/akis-oci-downloads/oci.sock'):
         self.state = state
         self.bucket = bucket
@@ -235,9 +243,11 @@ class OciDownloads:
                         return None
                     with self.state.db() as db:
                         item = db.execute(
-                            "SELECT name, expires FROM oci_downloads WHERE bucket=? AND job_id=? "
-                            "AND expires>? AND uploaded=1 ORDER BY rowid DESC LIMIT 1",
-                            (self.bucket, job_id, now),
+                            "SELECT d.name, MAX(d.expires, COALESCE(p.until_ts, 0)) "
+                            "FROM oci_downloads d LEFT JOIN (" + self._SHARED_OBJECTS + ") p ON p.object_id=d.job_id "
+                            "WHERE d.bucket=? AND d.job_id=? AND d.uploaded=1 "
+                            "AND (d.expires>? OR p.until_ts IS NOT NULL) ORDER BY d.rowid DESC LIMIT 1",
+                            (now, self.bucket, job_id, now),
                         ).fetchone()
                         if item is None:
                             return None
@@ -248,8 +258,8 @@ class OciDownloads:
                         reuse_floor = now + min(60.0, ttl_val * 0.5)
                         cached_share = db.execute(
                             "SELECT access_uri FROM oci_read_pars WHERE bucket=? AND job_id=? AND name=? "
-                            "AND scope='share' AND expires>? ORDER BY expires DESC LIMIT 1",
-                            (self.bucket, job_id, name, reuse_floor),
+                            "AND scope='share' AND expires>? AND expires<=? ORDER BY expires DESC LIMIT 1",
+                            (self.bucket, job_id, name, reuse_floor, max_exp),
                         ).fetchone()
                     if cached_share is not None:
                         return cached_share[0]
@@ -527,8 +537,9 @@ class OciDownloads:
                     "AND NOT EXISTS "
                     "(SELECT 1 FROM oci_job_refs r JOIN snapshots s ON s.id=r.job_id "
                     "WHERE r.source_job_id=oci_downloads.job_id))) "
+                    "AND job_id NOT IN (SELECT object_id FROM (" + self._SHARED_OBJECTS + ")) "
                     "ORDER BY expires LIMIT 100",
-                    (self.bucket, now),
+                    (self.bucket, now, now),
                 ).fetchall()
             for pending_par_id in pending_pars:
                 try:

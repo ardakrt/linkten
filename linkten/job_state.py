@@ -160,6 +160,23 @@ class JobState:
         )
         return dict(zip(keys, row))
 
+    def shared_job_ids(self, now=None):
+        """Keep files pinned independently of queue visibility and private download expiry."""
+        with self.db() as db:
+            return {row[0] for row in db.execute(
+                'SELECT job_id FROM share_links WHERE revoked=0 AND expires_at>?',
+                (time.time() if now is None else now,),
+            )}
+
+    def owner_shares(self, owner):
+        with self.db() as db:
+            rows = db.execute(
+                'SELECT token, title, expires_at FROM share_links '
+                'WHERE owner=? AND revoked=0 AND expires_at>? ORDER BY created DESC',
+                (owner, time.time()),
+            ).fetchall()
+        return [dict(token=token, title=title, expires_at=expires) for token, title, expires in rows]
+
     def count_active_shares(self, owner):
         now = time.time()
         with self.db() as db:

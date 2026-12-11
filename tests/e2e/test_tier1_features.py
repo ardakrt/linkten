@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import time
 import json
 import re
 import subprocess
@@ -172,6 +173,22 @@ class TestTier1F2CorePipeline(unittest.TestCase):
         self.assertEqual(done['status'], 'complete')
         self.assertEqual(done.get('selected_video'), 2)
         self.assertIn('Entry 2', done.get('title', ''))
+
+    def test_x_second_video_explicit_quality_and_prepare(self):
+        with BrowserSession(self.server) as br:
+            br.transfer_cookies_from(self.client)
+            br.goto('/')
+            page = br.page
+            page.fill('#url', 'https://x.com/MULTI_X/status/998877665')
+            page.click('#inspectButton')
+            page.locator('#videoEntryTabs .video-entry-tab').nth(1).click(timeout=12000)
+            page.click('#downloadTuning > summary')
+            page.locator('#qualityOptions button', has_text='1080p').click(timeout=5000)
+            with page.expect_request('**/api/jobs/*/download') as pending:
+                page.click('#quickDownloadButton')
+            self.assertEqual(pending.value.post_data_json['video_index'], 2)
+            self.assertEqual(pending.value.post_data_json['quality'], 1080)
+            page.wait_for_selector('#completed:not([hidden])', timeout=15000)
 
     def test_f2_03_spotify_collection_batch_enqueue(self):
         col_id, col_job = self.client.inspect_and_wait('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M')
@@ -705,7 +722,20 @@ class TestTier1F8ShareLinkAndHistoryPhoto(unittest.TestCase):
         body = r.json()
         self.assertTrue(body.get('token'))
         self.assertIn('/s/' + body['token'], body.get('url', ''))
-        self.assertGreater(body.get('expires_at', 0), 0)
+        self.assertAlmostEqual(body['expires_at'] - time.time(), 86400, delta=15)
+        self.assertEqual(self.client.post('/indir/api/queue/clear', {}).status, 200)
+        self.assertNotIn(jid, [item['id'] for item in self.client.get('/indir/api/jobs').json()['items']])
+        self.assertIn(body['token'], [item['token'] for item in self.client.get('/indir/api/shares').json()['items']])
+        self.assertEqual(self.server.client().get(body['url'] + '/file').status, 200)
+        with BrowserSession(self.server) as br:
+            br.transfer_cookies_from(self.client)
+            br.goto('/gecmis')
+            br.page.click('#activeShares summary', timeout=7000)
+            link = br.page.locator('#shareRows a').first
+            self.assertIn(body['token'], link.get_attribute('href'))
+            br.page.click('#shareRows button')
+            br.page.wait_for_selector('#activeShares', state='hidden', timeout=7000)
+        self.assertEqual(self.server.client().get(body['url']).status, 404)
 
     def test_f8_02_anonymous_visitor_opens_share_page_with_noindex(self):
         jid, _ = self.client.inspect_and_wait('https://www.youtube.com/watch?v=SHARE000002', mode='video', quality=720, wait_statuses=('complete', 'error'))

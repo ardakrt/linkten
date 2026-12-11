@@ -1404,8 +1404,9 @@ def register_admin(ctx):
             to_delete = []
             active_states = getattr(ctx, 'ACTIVE', ('queued', 'inspecting', 'downloading', 'cancelling'))
             with ctx.lock:
+                shared = ctx.state.shared_job_ids(now)
                 for jid, j in list(ctx.jobs.items()):
-                    if j.get('status') in active_states or j.get('_action'):
+                    if jid in shared or j.get('status') in active_states or j.get('_action'):
                         continue
                     if callable(getattr(ctx, 'job_expired', None)) and ctx.job_expired(j, now):
                         to_delete.append(jid)

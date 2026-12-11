@@ -132,6 +132,8 @@ class AuthEndpointsTests(unittest.TestCase):
             page_resp = self.client.get(f'/indir/?reset={raw_token}')
             self.assertEqual(page_resp.status_code, 200)
             self.assertEqual(page_resp.headers.get('X-Robots-Tag'), 'noindex, nofollow')
+            self.assertIn('no-store', page_resp.headers['Cache-Control'])
+            self.assertIn('<meta name="robots" content="noindex, nofollow">', page_resp.get_data(as_text=True))
         finally:
             for em in (active_email, banned_email, missing_email):
                 with main_app.accounts.db() as db:

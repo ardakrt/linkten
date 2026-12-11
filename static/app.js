@@ -131,7 +131,7 @@ async function prepareSingleMusicTrack(trackUrl,trackMeta=null,chosenRate=320,{c
     if(token!==generation)return;
     jobId=res.id;autoDownloadJobId=res.id;arrangeQueue();$('cancelButton').disabled=false;
     announce(window.__t ? window.__t('js.preparing_content_directly_at_rate_it', 'İçerik doğrudan {rate} olarak hazırlanıyor, bitince otomatik indirilecek.',{rate:rateLabel}):'İçerik doğrudan '+rateLabel+' olarak hazırlanıyor, bitince otomatik indirilecek.');
-    if(!hasActiveSse())poll(token);
+    watchJobProgress(token);
   }catch(e){
     if(token===generation){
       $('busy').hidden=true;$('result').hidden=true;setActive(false);
@@ -780,6 +780,16 @@ function closeJobStream() {
   }
   sseLive = false;
 }
+// An open EventSource can miss the last update while a POST response is in flight.
+function watchJobProgress(token){
+  clearTimeout(timer);
+  timer=null;
+  if(!active||!jobId||generation!==token)return;
+  if(!hasActiveSse()){poll(token);return;}
+  timer=setTimeout(()=>{
+    if(active&&jobId&&generation===token)poll(token);
+  },5000);
+}
 function openJobStream() {
   if (typeof EventSource !== 'function') return;
   if (sseSource && sseSource.readyState !== EventSource.CLOSED) return;
@@ -790,7 +800,7 @@ function openJobStream() {
     src.addEventListener('open', () => {
       sseLive = true;
       sseErrorCount = 0;
-      clearTimeout(timer);
+      watchJobProgress(generation);
       clearTimeout(batchTimer);
     });
     src.addEventListener('jobs', (event) => {
@@ -809,8 +819,11 @@ function openJobStream() {
       }
       if (active && jobId) {
         const match = data.items.find((item) => item.id === jobId);
-        if (match) applyMainJobState(match, generation, statusRenderVersion);
-        else if (!timer && !pollInFlight) poll(generation);
+        if (match) {
+          ++statusRenderVersion;
+          applyMainJobState(match, generation, statusRenderVersion);
+          if(active)watchJobProgress(generation);
+        } else if (!pollInFlight) poll(generation);
       }
       if (typeof applyQueueSnapshot === 'function') {
         applyQueueSnapshot(data, batchVersion);
@@ -1066,13 +1079,9 @@ function updatePrepareButton(source){
   else if(!asksForQuality(source))button.textContent=flowText('İndir','Download');
   else if(quality==='best')button.textContent=flowText('Videoyu kaynak kalitesinde hazırla','Prepare source-quality video');
   else button.textContent=flowText(label+' '+media,'Prepare '+label+' '+media);
-  button.onclick=()=>{
-    if(bytes>2*1024**3){
-      message(flowText('Bu kalite için tahmini boyut 2 GB sınırını aşıyor. Daha düşük bir kalite seç.','The estimate exceeds 2 GB. Choose a lower quality.'));
-      return;
-    }
-    prepare(selectedQuality);
-  };
+  // Estimates describe the source, not necessarily a trimmed or converted output.
+  // The server validates the effective guest, Free or Plus quota at preparation time.
+  button.onclick=()=>prepare(selectedQuality);
   button.setAttribute('aria-describedby','quickDownloadHint');
   $('quickDownloadHint').textContent=!asksForQuality(source)&&bytes&&clipFmt==='mp4'?sizeLabel(bytes):'';
 }
@@ -1131,7 +1140,7 @@ async function prepare(quality) {
     if($('videoEntries'))$('videoEntries').hidden=true;
     $('qualitySettings').hidden=true;stopAllAudioPreviews();
     announce((window.__t ? window.__t('js.preparing_video_in_selected_quality', 'Seçtiğin kalitede video hazırlanıyor.'):'Seçtiğin kalitede video hazırlanıyor.'));
-    if(!hasActiveSse())poll(token);
+    watchJobProgress(token);
   }catch(e){
     if(token!==generation)return;
     readyForSelection=true; setActive(false); $('busy').hidden=true; message(e.message);
@@ -2471,7 +2480,7 @@ async function start(options={}){
     if(token!==generation)return; jobId=result.id;arrangeQueue();$('cancelButton').disabled=false;
     const snapMatch=statusSnapshot?.data?.items?.find(item=>item.id===jobId);
     if(snapMatch)applyMainJobState(snapMatch,generation,statusRenderVersion);
-    if(active&&!hasActiveSse())poll(token);
+    if(active)watchJobProgress(token);
   } catch(e){
     if(e?.name==='AbortError')return;
     if(token===generation){message(e.message);$('busy').hidden=true;$('result').hidden=true;setActive(false);announce((window.__t ? window.__t('js.could_not_prepare_video', 'Video hazırlanamadı.'):'Video hazırlanamadı.'));}
@@ -2615,7 +2624,8 @@ async function poll(token){
     notice.hidden = true;
     const finished = applyMainJobState(job, token);
     if(finished) return;
-    if(!hasActiveSse()) timer=setTimeout(()=>poll(token),document.hidden?5000:job.status==='inspecting'?750:1000);
+    if(hasActiveSse())watchJobProgress(token);
+    else timer=setTimeout(()=>poll(token),document.hidden?5000:job.status==='inspecting'?750:1000);
   }catch(e){
     if(token!==generation||renderVersion!==statusRenderVersion)return;
     if(e.retryable || e.status===408 || e.status===429 || e.status>=500){

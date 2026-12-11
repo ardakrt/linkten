@@ -742,7 +742,7 @@ $('shareJobButton')?.addEventListener('click',async()=>{
   btn.disabled=true;
   try{
     const res=await api('jobs/'+encodeURIComponent(jobId)+'/share',{});
-    const fullUrl=new URL(res.url.replace(/^\/indir\//,''),location.href).href;
+    const fullUrl=new URL(res.url.replace(/^\/indir\//,''),document.baseURI).href;
     if($('shareLinkInput'))$('shareLinkInput').value=fullUrl;
     if($('shareLinkBox')){
       $('shareLinkBox').dataset.token=res.token;

@@ -279,13 +279,14 @@ def _evict_finished_jobs(ctx, needed, *, limit=_GLOBAL_JOB_LIMIT):
     if excess <= 0:
         return []
     now = ctx.time.time()
+    shared = ctx.state.shared_job_ids(now)
     tier_expired = []
     tier_terminal = []
     tier_complete = []
     tier_ready = []
     for jid, job in ctx.jobs.items():
         status = job.get('status')
-        if status in ctx.ACTIVE or job.get('_action'):
+        if jid in shared or status in ctx.ACTIVE or job.get('_action'):
             continue
         updated = float(job.get('updated') or 0)
         if ctx.job_expired(job, now):
@@ -527,7 +528,7 @@ def register_jobs(ctx):
         evicted = []
         try:
             with ctx.lock:
-                owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
+                owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner'] and not j.get('_queue_hidden')]
                 key = ctx.video_key(url, platform, selected_video if platform == 'X' else None)
                 reused = _find_reusable_job(
                     ctx, owned, key, requested_quality, mode, ios_compatible,
@@ -539,7 +540,7 @@ def register_jobs(ctx):
                 if len(ctx.jobs) >= _GLOBAL_JOB_LIMIT:
                     evicted = _evict_finished_jobs(ctx, 1)
                     if evicted:
-                        owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
+                        owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner'] and not j.get('_queue_hidden')]
                 ent = ctx.owner_entitlements(session['owner'])
                 unlimited = bool(ent and ent.get('unlimited'))
                 is_plus = bool(ent and ent.get('is_plus'))
@@ -979,7 +980,7 @@ def register_jobs(ctx):
             pending_pos = {key: idx + 1 for idx, (key, _action) in enumerate(ctx.work.pending())}
             owned = [
                 j for j in ctx.jobs.values()
-                if j['owner'] == owner and not j.get('dismiss_requested')
+                if j['owner'] == owner and not j.get('dismiss_requested') and not j.get('_queue_hidden')
             ]
             items = []
             for job in sorted(owned, key=lambda j: j.get('_order', j['updated'] * 1e9)):
@@ -1021,14 +1022,16 @@ def register_jobs(ctx):
             r, _, _ = select.select([sock], [], [], 0)
             if not r:
                 return False
-            if hasattr(socket, 'MSG_DONTWAIT'):
-                try:
-                    return sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b''
-                except BlockingIOError:
-                    return False
-                except OSError:
-                    return True
-            return False
+            # Windows has no MSG_DONTWAIT. select() already confirmed readability
+            # and no other reader consumes the stream request's socket.
+            try:
+                return sock.recv(1, socket.MSG_PEEK | getattr(socket, 'MSG_DONTWAIT', 0)) == b''
+            except BlockingIOError:
+                return False
+            except (ConnectionResetError, ConnectionAbortedError):
+                return True
+            except OSError:
+                return False
         except Exception:
             return False
 
@@ -1395,7 +1398,7 @@ def register_jobs(ctx):
             target_set = set(valid_urls)
             with ctx.lock:
                 for job in ctx.jobs.values():
-                    if job.get('owner') != owner or ctx.job_expired(job):
+                    if job.get('owner') != owner or job.get('_queue_hidden') or ctx.job_expired(job):
                         continue
                     j_url = job.get('url')
                     if j_url in target_set and job.get('status') in (*ctx.ACTIVE, 'ready', 'complete'):
@@ -1556,7 +1559,7 @@ def register_jobs(ctx):
                 free_q = subscriptions.PLANS['free']['quotas']
                 owned_cap = (ent['quotas'].get('max_owned_jobs', free_q['max_owned_jobs'])) if ent else free_q['max_owned_jobs']
                 non_sp_cap = (ent['quotas'].get('max_owned_non_spotify', free_q['max_owned_non_spotify'])) if ent else free_q['max_owned_non_spotify']
-                owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner']]
+                owned = [j for j in ctx.jobs.values() if j['owner'] == session['owner'] and not j.get('_queue_hidden')]
                 owned_non_spotify = sum(1 for j in owned if j.get('platform') != 'Spotify')
                 queue_over = ctx.work.maxsize > 0 and ctx.work.qsize() + len(entries) > ctx.work.maxsize
                 if (not unlimited and (
@@ -1723,6 +1726,10 @@ def register_jobs(ctx):
             job = owned_job(job_id)
             if not job:
                 return jsonify(error='İşlem bulunamadı.'), 404
+            if job['status'] == 'complete' and ctx.state.find_active_share(job['owner'], job_id):
+                job['_queue_hidden'] = True
+                ctx.state.save(job)
+                return jsonify(ok=True)
             oci_src_id = job.get('_oci_source_job_id')
             in_worker_state = job['status'] in ('inspecting', 'downloading', 'cancelling')
             discarded = 0 if in_worker_state else ctx.work.discard(job_id)
@@ -1774,12 +1781,20 @@ def register_jobs(ctx):
         removable = ('complete', 'error', 'cancelled', 'ready') if include_ready else ('complete', 'error', 'cancelled')
         cleared_keys = []
         cleared_oci_sources = {}
+        hidden = 0
         with ctx.lock:
+            shared = ctx.state.shared_job_ids()
             for key, job in list(ctx.jobs.items()):
                 if key == exclude_id:
                     continue
                 if job['owner'] == session.get('owner') and job['status'] in removable:
                     if job.get('_action'):
+                        continue
+                    if key in shared:
+                        if not job.get('_queue_hidden'):
+                            job['_queue_hidden'] = True
+                            ctx.state.save(job)
+                            hidden += 1
                         continue
                     if job.get('_oci_source_job_id'):
                         cleared_oci_sources[key] = job.get('_oci_source_job_id')
@@ -1808,7 +1823,7 @@ def register_jobs(ctx):
             shutil.rmtree(ctx.DATA / key, ignore_errors=True)
             if remote_enabled:
                 ctx.remote_worker.cleanup_job(key)
-        return jsonify(ok=True, count=len(cleared_keys))
+        return jsonify(ok=True, count=len(cleared_keys) + hidden)
 
     @bp.post(base + '/api/queue/retry-failed')
     def retry_failed_queue():
@@ -1894,7 +1909,7 @@ def register_jobs(ctx):
                 candidates = [ctx.jobs.get(jid) for jid in wanted_ids]
             else:
                 candidates = sorted(
-                    (j for j in ctx.jobs.values() if j.get('owner') == owner),
+                    (j for j in ctx.jobs.values() if j.get('owner') == owner and not j.get('_queue_hidden')),
                     key=lambda j: j.get('_order', j.get('updated', 0)),
                 )
             for job in candidates:
@@ -2048,6 +2063,7 @@ def register_jobs(ctx):
             packed_count = 0
             packed_bytes = 0
             max_archive_bytes = 5 * 1024 ** 3
+            file_cap = ctx.owner_max_file_bytes(owner)
             build_deadline = ctx.time.monotonic() + 240.0
             with zipfile.ZipFile(tmp_path, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
                 for job, target, oci_id in files_to_pack:
@@ -2082,7 +2098,7 @@ def register_jobs(ctx):
                         os.close(part_fd)
                         try:
                             remaining_bytes = max_archive_bytes - packed_bytes
-                            part_cap = min(remaining_bytes, getattr(ctx, 'MAX_BYTES', 2 * 1024 ** 3))
+                            part_cap = min(remaining_bytes, file_cap)
                             if part_cap <= 0:
                                 continue
                             part_written = 0
@@ -2257,8 +2273,7 @@ def register_jobs(ctx):
                 return jsonify(error='En fazla 20 aktif paylaşım bağlantın olabilir. Eski bağlantıları iptal edip tekrar dene.'), 429
             ext = extension(job)
             now = ctx.time.time()
-            raw_exp = float(job.get('_expires_at') or 0)
-            expires_at = min(now + 86400, raw_exp) if raw_exp > now else (now + 86400)
+            expires_at = now + 86400
             token = secrets.token_urlsafe(24)
             ctx.state.create_share(
                 token,
@@ -2276,6 +2291,12 @@ def register_jobs(ctx):
                 quality='' if job.get('quality') is None else str(job.get('quality')),
             )
         return jsonify(ok=True, token=token, url=f'{base}/s/{token}', expires_at=expires_at), 201
+
+    @bp.get(base + '/api/shares')
+    def my_shares():
+        if not g.video_user:
+            return jsonify(items=[]), 401
+        return jsonify(items=ctx.state.owner_shares(session['owner']))
 
     @bp.delete(base + '/api/shares/<token>')
     def revoke_job_share(token):
@@ -2732,7 +2753,7 @@ def register_jobs(ctx):
             resp.headers['Cross-Origin-Resource-Policy'] = 'same-origin'
             return resp
         oci_id = (job.get('_oci_source_job_id') or share['job_id']) if job else share['job_id']
-        expires = (job.get('_expires_at') if job else None) or share['expires_at']
+        expires = share['expires_at']
         location = None
         if ctx.oci_downloads is not None:
             if hasattr(ctx.oci_downloads, 'share_download_url'):

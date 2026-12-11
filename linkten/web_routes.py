@@ -45,7 +45,7 @@ def initial_home(ctx, user):
         pending_pos = {key: idx + 1 for idx, (key, _action) in enumerate(ctx.work.pending())}
         owned = [
             j for j in ctx.jobs.values()
-            if j.get('owner') == owner and not j.get('dismiss_requested')
+            if j.get('owner') == owner and not j.get('dismiss_requested') and not j.get('_queue_hidden')
         ]
         queue_items = []
         for job in sorted(owned, key=lambda j: j.get('_order', j.get('updated', 0) * 1e9)):
@@ -468,7 +468,11 @@ def register_web(ctx):
                     else:
                         response.headers['Cache-Control'] = 'public, max-age=300, stale-while-revalidate=600'
             else:
-                response.headers['X-Robots-Tag'] = 'noindex, follow'
+                if 'reset' in request.args:
+                    response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+                    response.headers['Cache-Control'] = 'private, no-store'
+                else:
+                    response.headers['X-Robots-Tag'] = 'noindex, follow'
         elif response.status_code in (301, 308):
             response.headers.pop('X-Robots-Tag', None)
         else:
@@ -644,6 +648,9 @@ def register_web(ctx):
                     explicit_lang=explicit_lang,
                     indexable=page_indexable,
                 )
+            if 'reset' in request.args:
+                html = html.replace('<meta name="robots" content="noindex, follow">',
+                                    '<meta name="robots" content="noindex, nofollow">', 1)
             if forced_lang in landing_pages.SUBFOLDER_LANGS and current_lang_path:
                 html = seo.apply_lang_route_base(
                     html,

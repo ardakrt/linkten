@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="static/mobile.css?v=7643309">
   <link rel="stylesheet" href="static/product-flow.css?v=2003201">
   <script src="static/common.js?v=7685470" defer></script>
-  <script src="static/history.js?v=1684263" defer></script>
+  <script src="static/history.js?v=9904877" defer></script>
 </head>
 <body class="authenticated history-page">
   <div class="ambient" aria-hidden="true">
@@ -94,6 +94,11 @@
         </div>
         <a id="historyBack" class="quiet" href="./"><span data-i18n="common.back_to_video">Videoya dön</span> <span aria-hidden="true">→</span></a>
       </div>
+
+      <details id="activeShares" hidden>
+        <summary data-i18n="history.active_shares">Aktif paylaşımlar</summary>
+        <div id="shareRows" class="history-list"></div>
+      </details>
 
       <div class="history-filters">
         <div class="history-search">

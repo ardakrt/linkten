@@ -112,7 +112,7 @@ class OptimizationTests(unittest.TestCase):
             for _ in range(12):
                 main_app.ctx.admit_work(guest_owner, count_budget=False)
 
-    def test_share_expiry_capped_at_job_expiration(self):
+    def test_share_outlives_private_download_and_queue_cleanup(self):
         mid, email, pw = self._make_member('sharecap')
         token = main_app.accounts.login(email, pw, False, 'test')
         client = main_app.app.test_client()
@@ -121,7 +121,7 @@ class OptimizationTests(unittest.TestCase):
         self.created_jobs.append(jid)
         job_dir = main_app.DATA / jid
         job_dir.mkdir(parents=True, exist_ok=True)
-        out_file = job_dir / 'sample.mp4'
+        out_file = job_dir / 'video.mp4'
         out_file.write_bytes(b'ftypmp42' + b'\x00' * 32)
         now = time.time()
         with main_app.lock:
@@ -139,9 +139,21 @@ class OptimizationTests(unittest.TestCase):
         res = client.post(f'/indir/api/jobs/{jid}/share', json={})
         self.assertEqual(res.status_code, 201, res.get_data(as_text=True))
         payload = res.get_json()
-        self.assertLessEqual(payload['expires_at'], now + 305)
+        self.assertAlmostEqual(payload['expires_at'], now + 86400, delta=10)
+        self.assertEqual(main_app.jobs[jid]['_expires_at'], now + 300)
+        self.assertEqual(client.post('/indir/api/queue/clear', json={}).status_code, 200)
+        self.assertTrue(main_app.jobs[jid]['_queue_hidden'])
+        self.assertIn(jid, main_app.state.shared_job_ids(now + 86399))
+        self.assertNotIn(jid, main_app.state.shared_job_ids(now + 86415))
+        main_app.jobs[jid]['_expires_at'] = now - 1
+        main_app.sweep_expired_data()
+        self.assertTrue(out_file.exists())
+        self.assertEqual(client.get('/indir/api/jobs/' + jid + '/file').status_code, 404)
+        self.assertEqual(client.get(payload['url'] + '/file').status_code, 200)
         share_tok = payload['token']
         client.delete(f'/indir/api/shares/{share_tok}')
+        main_app.sweep_expired_data()
+        self.assertFalse(out_file.exists())
 
     def test_cancel_preview_preserves_ready_folder(self):
         mid, email, pw = self._make_member('prevcancel')
