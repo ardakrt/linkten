@@ -30,13 +30,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from .download_errors import DownloadError, TransientError
+from .ephemeral_cookies import sanitize_ephemeral_cookies
 from .instagram_photos import prepare_images
 from .ios_media import prepare_photos
 from .media import download_details, extension
 from .media_pipeline import register_media_pipeline
 from . import network_guard
 from .network_guard import validate_destination
-from .process_runner import register_process_runner
+from .process_runner import register_process_runner, sanitized_child_env
 from . import subscriptions
 from .quota_policy import (
     ACTIVE,
@@ -219,7 +220,7 @@ class RemoteWorkerContext:
             self.SPOTIFY_CACHE_DIR = self.YOUTUBE_COOKIES.parent
         else:
             self.SPOTIFY_CACHE_DIR = self.DATA
-        self.YOUTUBE_PROXY = os.environ.get('YOUTUBE_PROXY', 'socks5://127.0.0.1:40000').strip()
+        self.YOUTUBE_PROXY = os.environ.get('YOUTUBE_PROXY', 'socks5h://127.0.0.1:40000').strip()
         if self.YOUTUBE_PROXY:
             network_guard.allow_local_proxy(self.YOUTUBE_PROXY)
         self.YTDLP_WORKER_PYTHON = os.environ.get('YTDLP_WORKER_PYTHON', '/opt/akis-worker/venv/bin/python')
@@ -259,6 +260,7 @@ class RemoteWorkerContext:
         self._last_warp_rotation = None
         self._warp_health_cache = (0.0, {'ok': True, 'detail': 'unknown'})
         self._ephemeral_cookies = {}
+        self._owner_quotas = {}
         self._prewarms = {}
         self.last_maintenance = time.time()
         self.last_sub_reconcile = time.time()
@@ -276,7 +278,7 @@ class RemoteWorkerContext:
             res = {'ok': False, 'detail': 'warp-cli yok'}
         else:
             try:
-                proc = subprocess.run([self.WARP_CLI, '--accept-tos', 'status'], capture_output=True, text=True, timeout=3, check=False)
+                proc = subprocess.run([self.WARP_CLI, '--accept-tos', 'status'], capture_output=True, text=True, timeout=3, check=False, env=sanitized_child_env())
                 out = (proc.stdout or '').strip()
                 ok = 'Connected' in out
                 detail = next((line.strip() for line in out.splitlines() if 'Status' in line), out[:80] or 'bilinmiyor')
@@ -334,14 +336,58 @@ class RemoteWorkerContext:
                 total += self._dir_file_bytes(job_dir)
         return total
 
+    def set_owner_quotas(self, owner, raw_quotas):
+        if not owner or not isinstance(raw_quotas, dict):
+            return
+        is_guest = str(owner).startswith('guest:')
+        plus_q = subscriptions.PLANS['plus']['quotas']
+        free_q = subscriptions.PLANS['free']['quotas']
+        max_disk = self.GUEST_DISK_BYTES if is_guest else max(self.MEMBER_DISK_BYTES, plus_q['disk_bytes'])
+        max_file = self.GUEST_DISK_BYTES if is_guest else max(self.MAX_BYTES, plus_q['max_file_bytes'])
+        max_dur = self.GUEST_MAX_DURATION if is_guest else max(self.MEMBER_MAX_DURATION, plus_q['max_duration_seconds'])
+
+        def _bound_int(key, default_val, ceiling):
+            val = raw_quotas.get(key)
+            if type(val) is int and val > 0:
+                return min(val, ceiling)
+            return min(default_val, ceiling)
+
+        self._owner_quotas[owner] = {
+            'is_plus': (False if is_guest else bool(raw_quotas.get('is_plus'))),
+            'disk_limit': _bound_int('disk_limit', self.GUEST_DISK_BYTES if is_guest else free_q['disk_bytes'], max_disk),
+            'max_file_bytes': _bound_int('max_file_bytes', self.GUEST_DISK_BYTES if is_guest else free_q['max_file_bytes'], max_file),
+            'max_duration': _bound_int('max_duration', self.GUEST_MAX_DURATION if is_guest else free_q['max_duration_seconds'], max_dur),
+        }
+
     def is_vip_owner(self, owner):
-        return not str(owner or '').startswith('guest:')
+        if str(owner or '').startswith('guest:'):
+            return False
+        q = self._owner_quotas.get(owner)
+        return bool(q and q.get('is_plus'))
 
     def member_disk_limit(self, owner):
         if str(owner or '').startswith('guest:'):
             return self.GUEST_DISK_BYTES
-        plus_disk = subscriptions.PLANS['plus']['quotas']['disk_bytes']
-        return max(self.MEMBER_DISK_BYTES, plus_disk)
+        q = self._owner_quotas.get(owner)
+        if q and q.get('disk_limit'):
+            return int(q['disk_limit'])
+        return subscriptions.PLANS['free']['quotas']['disk_bytes']
+
+    def owner_max_file_bytes(self, owner):
+        if str(owner or '').startswith('guest:'):
+            return self.GUEST_DISK_BYTES
+        q = self._owner_quotas.get(owner)
+        if q and q.get('max_file_bytes'):
+            return int(q['max_file_bytes'])
+        return subscriptions.PLANS['free']['quotas']['max_file_bytes']
+
+    def owner_max_duration(self, owner):
+        if str(owner or '').startswith('guest:'):
+            return self.GUEST_MAX_DURATION
+        q = self._owner_quotas.get(owner)
+        if q and q.get('max_duration'):
+            return int(q['max_duration'])
+        return subscriptions.PLANS['free']['quotas']['max_duration_seconds']
 
     def _valid_write_url(self, write_url):
         if not isinstance(write_url, str) or not write_url or len(write_url) > 2048:
@@ -430,7 +476,7 @@ class RemoteWorkerContext:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 start_new_session=(os.name != 'nt'),
-                env={k: v for k, v in os.environ.items() if k not in ('AKIS_WORKER_TOKEN', 'SESSION_SECRET')},
+                env=sanitized_child_env(),
             )
             if proc.stdin is not None:
                 proc.stdin.write(curl_cfg.encode('utf-8'))
@@ -504,7 +550,17 @@ class RemoteWorkerContext:
             self.clear_ephemeral_cookies(jid)
             shutil.rmtree(self.DATA / jid, ignore_errors=True)
         with self.lock:
-            orphan_cookie_ids = [cid for cid in self._ephemeral_cookies if cid not in self.jobs]
+            orphan_cookie_ids = [
+                cid for cid in self._ephemeral_cookies
+                if cid not in self.jobs
+                or (
+                    self.jobs[cid].get('status') not in ACTIVE
+                    and now - float(self.jobs[cid].get('updated') or now) > 300
+                )
+            ]
+            active_owners = {job.get('owner') for job in self.jobs.values() if job.get('owner')}
+            for stale_owner in [ow for ow in self._owner_quotas if ow not in active_owners]:
+                self._owner_quotas.pop(stale_owner, None)
         for cid in orphan_cookie_ids:
             self.clear_ephemeral_cookies(cid)
         if self.DATA.is_dir():
@@ -659,6 +715,8 @@ def _serialize_job(ctx, job):
 
 
 def make_handler(ctx, token):
+    _wait_sem = threading.BoundedSemaphore(16)
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
 
@@ -756,16 +814,20 @@ def make_handler(ctx, token):
                             and job.get('preview_status') in ('queued', 'preparing')
                         )
                     ):
-                        before_sig = _poll_sig(job)
-                        deadline = time.monotonic() + wait_s
-                        while True:
-                            rem = deadline - time.monotonic()
-                            if rem <= 0:
-                                break
-                            ctx.job_cv.wait(timeout=rem)
-                            job = ctx.jobs.get(jid)
-                            if not job or _poll_sig(job) != before_sig:
-                                break
+                        if _wait_sem.acquire(blocking=False):
+                            try:
+                                before_sig = _poll_sig(job)
+                                deadline = time.monotonic() + wait_s
+                                while True:
+                                    rem = deadline - time.monotonic()
+                                    if rem <= 0:
+                                        break
+                                    ctx.job_cv.wait(timeout=rem)
+                                    job = ctx.jobs.get(jid)
+                                    if not job or _poll_sig(job) != before_sig:
+                                        break
+                            finally:
+                                _wait_sem.release()
                         job = ctx.jobs.get(jid)
                     if not job:
                         self._send_json(HTTPStatus.NOT_FOUND, {'error': 'Job not found'})
@@ -823,6 +885,38 @@ def make_handler(ctx, token):
                     return
                 sidecars = sidecars or {}
 
+                _ALLOWED_INTERNAL_KEYS = frozenset((
+                    '_cache_key', '_no_reuse', '_photo_choice', '_shortcut_auto_mode',
+                    '_exact_menu', '_deferred_choice', '_deferred_mode',
+                    '_deferred_shortcut_short', '_deferred_watermark',
+                    '_photo_retry_target', '_tiktok_is_photo', '_tiktok_probing',
+                    '_resolved_youtube_url', '_matched_youtube_id', '_spotify_candidates',
+                    '_music_search_track', '_collection_audio', '_preview_video', '_started',
+                    '_oracle_auto_prepare', '_remote_auto_chain',
+                ))
+                safe_job_data = {
+                    k: v for k, v in job_data.items()
+                    if isinstance(k, str) and (not k.startswith('_') or k in _ALLOWED_INTERNAL_KEYS)
+                }
+                raw_url = safe_job_data.get('url')
+                if isinstance(raw_url, str) and raw_url.strip():
+                    try:
+                        norm_url, norm_plat = ctx.validate_url(raw_url)
+                    except (ValueError, TypeError, OSError) as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {'error': str(exc) or 'Invalid URL'})
+                        return
+                    safe_job_data['url'] = norm_url
+                    safe_job_data['platform'] = norm_plat
+                cookies = body.get('ephemeral_cookies')
+                clean_cookies = None
+                if isinstance(cookies, str) and cookies.strip():
+                    cookie_platform = safe_job_data.get('platform') or (ctx.jobs.get(jid) or {}).get('platform') or ''
+                    try:
+                        clean_cookies = sanitize_ephemeral_cookies(cookies, cookie_platform)
+                    except ValueError as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {'error': str(exc) or 'Invalid cookies'})
+                        return
+
                 with ctx.lock:
                     if ctx.work.full():
                         self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {'error': 'Worker queue full'})
@@ -856,7 +950,7 @@ def make_handler(ctx, token):
                     if 'source_info' not in sidecars and action == 'download':
                         # Prevent stale source.info.json when user switched selected_video on Oracle.
                         try:
-                            sel_v = int(job_data.get('selected_video') or 1)
+                            sel_v = int(safe_job_data.get('selected_video') or 1)
                         except (ValueError, TypeError):
                             sel_v = 1
                         if sel_v > 1:
@@ -867,14 +961,13 @@ def make_handler(ctx, token):
                                 sp.chmod(0o600)
                             else:
                                 (folder / 'source.info.json').unlink(missing_ok=True)
-                    cookies = body.get('ephemeral_cookies')
-                    if isinstance(cookies, str) and cookies.strip():
-                        ctx.store_ephemeral_cookies(jid, cookies)
+                    if clean_cookies:
+                        ctx.store_ephemeral_cookies(jid, clean_cookies)
                     else:
                         ctx.clear_ephemeral_cookies(jid)
 
                     merged = dict(prev or {})
-                    merged.update(job_data)
+                    merged.update(safe_job_data)
                     merged['id'] = jid
                     merged.setdefault('timings', {})
                     expected_prefix = 'guest:' if body.get('is_guest') else 'member:'
@@ -883,6 +976,8 @@ def make_handler(ctx, token):
                         merged['owner'] = expected_prefix + raw_owner_tag.split(':', 1)[1]
                     else:
                         merged['owner'] = expected_prefix + jid
+                    if isinstance(body.get('quotas'), dict):
+                        ctx.set_owner_quotas(merged['owner'], body['quotas'])
                     merged['cancel_requested'] = False
                     merged['dismiss_requested'] = False
                     merged['_submitted_action'] = action
@@ -954,7 +1049,9 @@ def make_handler(ctx, token):
 
 def main():
     network_guard.install()
-    host = os.environ.get('AKIS_WORKER_HOST', '127.0.0.1')
+    host = os.environ.get('AKIS_WORKER_HOST', '127.0.0.1').strip() or '127.0.0.1'
+    if host not in ('127.0.0.1', '::1', 'localhost') and os.environ.get('AKIS_WORKER_ALLOW_NONLOCAL') != '1':
+        raise SystemExit(f'Refusing to bind remote worker on non-loopback host {host!r} without AKIS_WORKER_ALLOW_NONLOCAL=1')
     port = int(os.environ.get('AKIS_WORKER_PORT', '18200'))
     token = os.environ.get('AKIS_WORKER_TOKEN', '').strip()
     if not token:

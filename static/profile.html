@@ -11,13 +11,14 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
-  <script src="static/i18n.js?v=2626874"></script>
-  <script src="static/theme.js?v=7419219"></script>
-  <link rel="stylesheet" href="static/style.css?v=5512136">
-  <link rel="stylesheet" href="static/mobile.css?v=9571504">
+  <script src="static/i18n.js?v=4631434"></script>
+  <script src="static/theme.js?v=6229472"></script>
+  <link rel="stylesheet" href="static/style.css?v=1873762">
+  <link rel="stylesheet" href="static/profile.css?v=6786581">
+  <link rel="stylesheet" href="static/mobile.css?v=7643309">
   <link rel="stylesheet" href="static/product-flow.css?v=2003201">
   <script src="static/common.js?v=7685470" defer></script>
-  <script src="static/profile.js?v=5775727" defer></script>
+  <script src="static/profile.js?v=7480416" defer></script>
 </head>
 <body class="authenticated profile-page">
   <div class="ambient" aria-hidden="true">
@@ -85,131 +86,188 @@
     </div>
   </header>
 
-  <main id="main">
+  <main id="main" class="pf-main">
     <section id="profileView" aria-labelledby="ownerDisplayName">
       <div class="profile-topbar-row">
         <p id="profilePageNotice" class="hint settings-loading-note" role="status" data-i18n="common.loading_profile">Profil yükleniyor…</p>
         <a id="profileBackHome" class="quiet" href="./"><span data-i18n="common.back_to_video">Videoya dön</span> <span aria-hidden="true">→</span></a>
       </div>
 
-      <div id="profileContent" class="profile-content" aria-busy="true">
-        <section id="ownerHeroCard" class="glass social-hero-card" aria-labelledby="ownerDisplayName">
-          <div id="ownerSocialCover" class="social-cover">
-            <div class="social-cover-ambient" aria-hidden="true">
+      <div id="profileContent" class="pf-layout profile-content" aria-busy="true">
+        <aside id="ownerHeroCard" class="glass pf-identity-card" data-accent="auto" aria-labelledby="ownerDisplayName">
+          <div id="ownerSocialCover" class="pf-cover">
+            <div id="ownerCoverCustomWrap" class="pf-cover-custom" aria-hidden="true" hidden>
+              <img id="ownerCoverCustomImg" alt="" decoding="async">
+            </div>
+            <div class="pf-cover-ambient" aria-hidden="true">
               <img id="ownerCoverAmbientImg" alt="" decoding="async" hidden>
             </div>
             <span id="ownerVisibilityBadge" class="profile-visibility-pill" data-public="false" data-i18n="common.private">Gizli</span>
-            <span id="ownerCoverWatermark" class="social-cover-watermark" aria-hidden="true">
+            <span id="ownerCoverWatermark" class="pf-cover-mark" aria-hidden="true">
               <svg class="plus-mark" viewbox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12 14.3 14.3 12 21.5 9.7 14.3 2.5 12 9.7 9.7Z" /></svg>
               <span id="ownerWatermarkText">linkten</span>
             </span>
           </div>
 
-          <div class="social-hero-body">
-            <div class="social-hero-top">
-              <span id="ownerAvatarSlot" class="avatar-frame social-avatar" data-avatar-slot="xl">L</span>
-              <div class="social-hero-actions">
-                <a class="button" href="ayarlar#hesap" data-i18n="profile.edit_profile_privacy">Profili ve gizliliği düzenle</a>
-                <a id="ownerPublicLink" class="quiet" href="#" hidden data-i18n="profile.preview_page">Sayfayı önizle</a>
-                <button id="ownerCopyPublicUrl" class="quiet" type="button" hidden data-i18n="profile.share_link">Bağlantıyı paylaş</button>
-                <a id="ownerSetUsernameCta" class="quiet" href="ayarlar#hesap" hidden data-i18n="profile.set_username">Kullanıcı adı belirle</a>
-              </div>
+          <div class="pf-identity-body">
+            <span id="ownerAvatarSlot" class="avatar-frame pf-avatar" data-avatar-slot="xl">L</span>
+
+            <div class="pf-identity-copy">
+              <h1 id="ownerDisplayName" data-i18n="common.your_account">Hesabın</h1>
+              <p id="ownerHandle" class="pf-handle" hidden></p>
+              <p id="ownerBio" class="pf-bio" hidden></p>
+              <p id="ownerBioPlaceholder" class="hint pf-bio-placeholder" hidden data-i18n="profile.you_haven_t_added_a">Henüz kısa bir hakkımda notu eklemedin.</p>
             </div>
 
-            <div class="social-identity">
-              <div class="social-name-row">
-                <h1 id="ownerDisplayName" data-i18n="common.your_account">Hesabın</h1>
+            <div id="ownerSocialLinks" class="pf-social-links" hidden></div>
+            <div id="ownerMilestones" class="pf-milestones" hidden></div>
+
+            <div class="pf-actions">
+              <div id="ownerShareRow" class="pf-actions-row" hidden>
+                <button id="ownerCopyPublicUrl" class="quiet pf-action-grow" type="button" data-i18n="profile.share_link">Bağlantıyı paylaş</button>
+                <button id="ownerQrBtn" class="quiet pf-qr-trigger" type="button" aria-label="QR kodu göster" title="QR kodu göster" data-i18n-aria-label="profile_view.show_qr" data-i18n-title="profile_view.show_qr">
+                  <svg viewbox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M14 14h3v3h-3Zm4 4h3v3h-3Zm0-4h3m-7 7h3" /></svg>
+                </button>
               </div>
-              <div class="social-handle-row">
-                <span id="ownerHandle" class="social-handle" hidden></span>
-                <span id="ownerJoinedLine" class="hint"></span>
+              <a id="ownerPublicLink" class="quiet pf-action-full" href="#" hidden data-i18n="profile.preview_page">Sayfayı önizle</a>
+              <a id="ownerSetUsernameCta" class="quiet pf-action-full" href="ayarlar#hesap" hidden data-i18n="profile.set_username">Kullanıcı adı belirle</a>
+              <a class="button pf-action-full" href="ayarlar#hesap" data-i18n="profile.edit_profile_privacy">Profili ve gizliliği düzenle</a>
+            </div>
+
+            <div class="pf-owner-meta">
+              <div class="pf-identity-foot">
+                <svg viewbox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
+                <span id="ownerJoinedLine"></span>
               </div>
-              <p id="ownerBio" class="social-bio" hidden></p>
-              <p id="ownerBioPlaceholder" class="hint social-bio-placeholder" hidden data-i18n="profile.you_haven_t_added_a">Henüz kısa bir hakkımda notu eklemedin.</p>
-              <div class="social-meta-strip">
-                <span id="ownerEmailLine" class="hint"></span>
-                <span aria-hidden="true">·</span>
-                <span id="ownerPublicHint" class="hint"></span>
-              </div>
+              <p id="ownerEmailLine" class="hint pf-owner-note"></p>
+              <p id="ownerPublicHint" class="hint pf-owner-note"></p>
             </div>
           </div>
-        </section>
+        </aside>
 
-        <section class="social-stats-grid" aria-label="Medya istatistikleri" data-i18n-aria-label="profile.media_statistics">
-          <article class="glass social-stat-tile">
-            <span class="social-stat-label" data-i18n="profile.total_downloads">Toplam İndirme</span>
-            <strong id="statTotalDownloads" class="social-stat-value">—</strong>
-            <span id="statMomentum" class="hint" data-i18n="profile.last_7_30_days">Son 7 / 30 gün</span>
-          </article>
-          <article class="glass social-stat-tile">
-            <span class="social-stat-label" data-i18n="profile.total_archive">Toplam Arşiv</span>
-            <strong id="statTotalSize" class="social-stat-value">—</strong>
-            <span id="statAvgSize" class="hint" data-i18n="profile.average_size">Ortalama boyut</span>
-          </article>
-          <article class="glass social-stat-tile">
-            <span class="social-stat-label" data-i18n="profile.top_platform">Favori Platform</span>
-            <strong id="statTopPlatform" class="social-stat-value">—</strong>
-            <span id="statTopPlatformSub" class="hint" data-i18n="profile.source_share">Kaynak payı</span>
-          </article>
-          <article class="glass social-stat-tile">
-            <span class="social-stat-label" data-i18n="profile.activity_rhythm">Aktivite Ritmi</span>
-            <strong id="statStreak" class="social-stat-value">—</strong>
-            <span id="statActiveDays" class="hint" data-i18n="common.last_30_days">Son 30 gün</span>
-          </article>
-        </section>
+        <div class="pf-stage">
+          <section class="glass pf-summary-strip" aria-label="Medya istatistikleri" data-i18n-aria-label="profile.media_statistics">
+            <div class="pf-summary-cell">
+              <span class="pf-summary-label" data-i18n="profile.total_downloads">Toplam İndirme</span>
+              <strong id="statTotalDownloads" class="pf-summary-value">—</strong>
+              <span id="statMomentum" class="hint" data-i18n="profile.last_7_30_days">Son 7 / 30 gün</span>
+            </div>
+            <div class="pf-summary-cell">
+              <span class="pf-summary-label" data-i18n="profile.total_archive">Toplam Arşiv</span>
+              <strong id="statTotalSize" class="pf-summary-value">—</strong>
+              <span id="statAvgSize" class="hint" data-i18n="profile.average_size">Ortalama boyut</span>
+            </div>
+            <div class="pf-summary-cell">
+              <span class="pf-summary-label" data-i18n="profile.top_platform">Favori Platform</span>
+              <strong id="statTopPlatform" class="pf-summary-value pf-summary-platform">—</strong>
+              <span id="statTopPlatformSub" class="hint" data-i18n="profile.source_share">Kaynak payı</span>
+            </div>
+            <div class="pf-summary-cell">
+              <span class="pf-summary-label" data-i18n="profile.activity_rhythm">Aktivite Ritmi</span>
+              <strong id="statStreak" class="pf-summary-value">—</strong>
+              <span id="statActiveDays" class="hint" data-i18n="common.last_30_days">Son 30 gün</span>
+            </div>
+          </section>
 
-        <section class="profile-analytics-grid" aria-label="Detaylı analiz" data-i18n-aria-label="profile.detailed_analytics">
-          <article class="glass profile-analytics-card">
-            <div class="profile-analytics-head">
-              <div>
-                <h2 data-i18n="profile.last_14_days_activity">Son 14 gün aktivitesi</h2>
+          <section class="glass pf-panel pf-activity-panel" aria-labelledby="ownerActivityHeading">
+            <div class="pf-panel-head">
+              <div class="pf-panel-title-wrap">
+                <h2 id="ownerActivityHeading" data-i18n="profile_view.activity_map">Aktivite haritası</h2>
                 <p id="activitySubtitle" class="hint" data-i18n="profile.daily_download_breakdown">Günlük indirme dağılımı</p>
               </div>
-              <span id="activityPeakPill" class="profile-owner-only-pill" data-i18n="profile.peak_0">Zirve: 0</span>
-            </div>
-            <div id="ownerDailyChart" class="activity-chart" role="img" aria-label="Son 14 günlük indirme grafiği" data-i18n-aria-label="profile.14_day_download_chart"></div>
-            <div class="activity-chart-foot">
-              <span id="activityStartLabel" class="hint"></span>
-              <span id="activityEndLabel" class="hint" data-i18n="common.today">Bugün</span>
-            </div>
-          </article>
-
-          <article class="glass profile-analytics-card">
-            <div class="profile-analytics-head">
-              <div>
-                <h2 data-i18n="profile.platform_media_balance">Platform ve medya dengesi</h2>
-                <p id="formatMixSubtitle" class="hint" data-i18n="profile.video_audio_photo_ratios">Video, ses ve görsel oranları</p>
+              <div class="pf-seg" role="group" aria-label="Aktivite haritası" data-i18n-aria-label="profile_view.activity_map">
+                <button type="button" class="pf-seg-btn is-active" data-owner-range="90" aria-pressed="true" data-i18n="profile_view.range_90d">90 gün</button>
+                <button type="button" class="pf-seg-btn" data-owner-range="14" aria-pressed="false" data-i18n="profile_view.range_14d">14 gün</button>
               </div>
-              <span id="topQualityPill" class="profile-owner-only-pill" hidden></span>
             </div>
-            <div id="ownerMixBar" class="mix-bar"></div>
-            <div id="ownerPlatformBars" class="social-plat-list"></div>
-          </article>
-        </section>
 
-        <section class="glass profile-recent-card" aria-labelledby="ownerRecentHeading">
-          <div class="profile-recent-head">
-            <div class="profile-recent-title-group">
-              <h2 id="ownerRecentHeading" data-i18n="profile.recently_saved">Son kaydedilenler</h2>
-              <span class="profile-owner-only-pill" data-i18n="profile.owner_only">Yalnızca sana görünür</span>
+            <div id="ownerHeatmapView" class="pf-heatmap-wrap">
+              <div class="pf-heatmap-body">
+                <div id="ownerHmWeekdays" class="pf-hm-weekdays" aria-hidden="true"></div>
+                <div id="ownerHeatmapGrid" class="pf-hm-grid" role="group" aria-label="Son 90 günlük indirme grafiği"></div>
+              </div>
+              <div class="pf-hm-foot">
+                <span id="ownerHmSpan" class="hint"></span>
+                <div class="pf-hm-legend" aria-hidden="true">
+                  <span data-i18n="profile_view.less">Az</span>
+                  <i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i>
+                  <span data-i18n="profile_view.more">Çok</span>
+                </div>
+              </div>
             </div>
-            <a class="quiet" href="gecmis"><span data-i18n="profile.open_full_history">Tüm geçmişi aç</span> <span aria-hidden="true">→</span></a>
-          </div>
-          <div id="ownerRecentGrid" class="profile-recent-grid"></div>
-          <div id="ownerRecentEmpty" class="profile-recent-empty" hidden>
-            <p class="hint" data-i18n="profile.no_records_in_your_download">Henüz indirme geçmişinde kayıt bulunmuyor.</p>
-            <a class="quiet" href="./" data-i18n="profile.download_your_first_video">İlk videonu indir</a>
-          </div>
-          <div class="profile-account-foot">
-            <span id="statAccountSecurity" class="hint"></span>
-            <a class="quiet-inline-link" href="ayarlar#guvenlik" data-i18n="profile.session_security_settings">Oturum ve güvenlik ayarları →</a>
-          </div>
-        </section>
+
+            <div id="ownerBarsView" class="pf-bars-wrap" hidden>
+              <div id="ownerDailyChart" class="pf-bars-chart" role="group" aria-label="Son 14 günlük indirme grafiği" data-i18n-aria-label="profile.14_day_download_chart"></div>
+              <div class="pf-bars-foot">
+                <span id="activityStartLabel" class="hint"></span>
+                <span id="activityEndLabel" class="hint" data-i18n="common.today">Bugün</span>
+              </div>
+            </div>
+
+            <div id="ownerRhythmStrip" class="pf-rhythm-strip" hidden></div>
+          </section>
+
+          <section class="pf-studio-grid" aria-label="Detaylı analiz" data-i18n-aria-label="profile.detailed_analytics">
+            <article class="glass pf-panel">
+              <div class="pf-panel-head">
+                <h2 data-i18n="profile_view.platform_breakdown">Platform dağılımı</h2>
+                <span id="ownerPlatformCountPill" class="pf-pill" hidden></span>
+              </div>
+              <div id="ownerPlatformBars" class="pf-plat-list"></div>
+            </article>
+
+            <article class="glass pf-panel">
+              <div class="pf-panel-head">
+                <h2 data-i18n="profile_view.media_balance">Medya dengesi</h2>
+                <span id="topQualityPill" class="pf-pill" hidden></span>
+              </div>
+              <div id="ownerMixBar" class="pf-mix-bar"></div>
+              <div id="ownerMixLedger" class="pf-mix-ledger"></div>
+            </article>
+          </section>
+
+          <section class="glass pf-panel pf-recent-panel" aria-labelledby="ownerRecentHeading">
+            <div class="pf-panel-head">
+              <div class="profile-recent-title-group">
+                <h2 id="ownerRecentHeading" data-i18n="profile.recently_saved">Son kaydedilenler</h2>
+                <span class="pf-pill" data-i18n="profile.owner_only">Yalnızca sana görünür</span>
+              </div>
+              <a class="quiet pf-recent-all" href="gecmis"><span data-i18n="profile.open_full_history">Tüm geçmişi aç</span> <span aria-hidden="true">→</span></a>
+            </div>
+            <div id="ownerRecentGrid" class="profile-recent-grid"></div>
+            <div id="ownerRecentEmpty" class="profile-recent-empty" hidden>
+              <p class="hint" data-i18n="profile.no_records_in_your_download">Henüz indirme geçmişinde kayıt bulunmuyor.</p>
+              <a class="quiet" href="./" data-i18n="profile.download_your_first_video">İlk videonu indir</a>
+            </div>
+            <div class="profile-account-foot">
+              <span id="statAccountSecurity" class="hint"></span>
+              <a class="quiet-inline-link" href="ayarlar#guvenlik" data-i18n="profile.session_security_settings">Oturum ve güvenlik ayarları →</a>
+            </div>
+          </section>
+        </div>
       </div>
     </section>
     <p id="message" role="alert" hidden></p>
     <p id="announce" class="sr-only" role="status" aria-live="polite"></p>
   </main>
+
+  <dialog id="ownerQrDialog" class="glass pf-qr-dialog" aria-labelledby="ownerQrTitle">
+    <div class="pf-qr-head">
+      <div>
+        <h2 id="ownerQrTitle" data-i18n="profile_view.qr_title">Profili paylaş</h2>
+        <p class="hint" data-i18n="profile_view.qr_hint">Kamerayla okutarak profile doğrudan ulaş.</p>
+      </div>
+      <button id="ownerQrClose" class="pf-icon-close" type="button" aria-label="Kapat" data-i18n-aria-label="profile_view.close">
+        <svg viewbox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+    </div>
+    <div id="ownerQrCard" class="pf-qr-card"></div>
+    <p id="ownerQrUrl" class="pf-qr-url"></p>
+    <div class="pf-qr-actions">
+      <button id="ownerQrCopy" class="quiet" type="button" data-i18n="profile_view.copy_link">Bağlantıyı kopyala</button>
+      <button id="ownerQrDownload" class="button" type="button" data-i18n="profile_view.download_qr">QR indir (PNG)</button>
+    </div>
+  </dialog>
 
   <div id="offlineNotice" class="offline-notice" role="status" hidden data-i18n="common.no_internet_connection_downloads_wil">İnternet bağlantısı yok. İndirme işlemleri bağlantı geri geldiğinde kullanılabilir.</div>
 

@@ -1,27 +1,28 @@
-const CACHE = 'linkten-shell-v9890258';
+const CACHE = 'linkten-shell-v8490370';
 const BASE = new URL('./', self.registration.scope).pathname;
 const OFFLINE_HOME = BASE + '?shell=1';
 const OFFLINE_PAGE = BASE + 'offline';
 const SHELL = [
   'static/product-flow.css?v=2003201',
-  'static/i18n.js?v=2626874',
+  'static/i18n.js?v=4631434',
   'static/common.js?v=7685470',
-  'static/theme.js?v=7419219',
-  'static/style.css?v=5512136',
+  'static/theme.js?v=6229472',
+  'static/style.css?v=1873762',
+  'static/profile.css?v=6786581',
   'static/result.css?v=9656376',
-  'static/home.css?v=6150908',
-  'static/mobile.css?v=9571504',
+  'static/home.css?v=7578328',
+  'static/mobile.css?v=7643309',
   'static/grain.svg?v=2780108',
   'static/platforms.js?v=4063551',
   'static/enhancements.js?v=8586580',
-  'static/app.js?v=5331185',
+  'static/app.js?v=3474174',
   'static/download-options.js?v=5870071',
   'static/preparation.js?v=6567800',
   'static/extras.js?v=5089857',
-  'static/music-search.js?v=3125527',
-  'static/home.js?v=7083561',
-  'static/profile.js?v=5775727',
-  'static/public-profile.js?v=2035265',
+  'static/music-search.js?v=5313110',
+  'static/home.js?v=7374617',
+  'static/profile.js?v=7480416',
+  'static/public-profile.js?v=7102657',
   'static/linkten.svg?v=1442673',
   'static/icon-192.png?v=2428916',
   'static/icon-512.png?v=1045619',
@@ -33,7 +34,19 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) =>
+        Promise.all(
+          SHELL.map((path) => {
+            const req = new Request(path, { credentials: 'omit', cache: 'reload' });
+            return fetch(req).then((resp) => {
+              if (!resp || resp.status !== 200 || resp.type !== 'basic' || resp.headers.get('Set-Cookie')) {
+                throw new Error(`Precache failed for ${path}: ${resp ? resp.status : 'no-response'}`);
+              }
+              return cache.put(path, resp);
+            });
+          }),
+        ),
+      )
       .then(() => self.skipWaiting()),
   );
 });
@@ -56,6 +69,38 @@ self.addEventListener('activate', (event) => {
 const SAFE_STATIC_EXT_RE = /\.(?:css|js|svg|png|webp|jpg|jpeg|ico|woff2|webmanifest|json)$/i;
 const LOCALE_BUNDLE_RE = /\/static\/locales\/[a-z]{2,8}(?:\.client)?\.json$/;
 const VALID_VERSION_RE = /^[A-Za-z0-9._-]{1,32}$/;
+const MAX_CACHE_ENTRIES = 80;
+
+function isSafeCacheableResponse(resp) {
+  if (!resp || resp.status !== 200 || resp.type !== 'basic') return false;
+  if (resp.headers.get('Set-Cookie')) return false;
+  const cc = (resp.headers.get('Cache-Control') || '').toLowerCase();
+  if (/\bno-store\b/.test(cc)) return false;
+  return true;
+}
+
+async function putBoundedStatic(reqUrl, resp) {
+  const cache = await caches.open(CACHE);
+  const existing = await cache.keys();
+  const target = new URL(reqUrl);
+  // Evict stale ?v= revisions for the exact same static pathname.
+  const stale = existing.filter((k) => {
+    try {
+      const ku = new URL(k.url);
+      return ku.origin === target.origin && ku.pathname === target.pathname && ku.href !== target.href && !SHELL_SET.has(ku.href);
+    } catch {
+      return false;
+    }
+  });
+  await Promise.all(stale.map((k) => cache.delete(k)));
+  await cache.put(reqUrl, resp);
+  const after = await cache.keys();
+  const dynamicKeys = after.filter((k) => !SHELL_SET.has(k.url));
+  const maxDynamic = Math.max(16, MAX_CACHE_ENTRIES - SHELL_SET.size);
+  if (dynamicKeys.length > maxDynamic) {
+    await Promise.all(dynamicKeys.slice(0, dynamicKeys.length - maxDynamic).map((k) => cache.delete(k)));
+  }
+}
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
@@ -84,17 +129,17 @@ self.addEventListener('fetch', (event) => {
 
   if (isLocaleBundle) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
+      caches.match(url.href).then((cached) => {
         if (cached && VALID_VERSION_RE.test(versionParam)) return cached;
-        return fetch(event.request)
+        return fetch(new Request(url.href, { credentials: 'omit' }))
           .then((resp) => {
-            if (resp && resp.ok && resp.type === 'basic') {
+            if (isSafeCacheableResponse(resp)) {
               const copy = resp.clone();
-              caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+              putBoundedStatic(url.href, copy).catch(() => {});
             }
             return resp;
           })
-          .catch(() => cached || caches.match(event.request, { ignoreSearch: true }));
+          .catch(() => cached || caches.match(url.href, { ignoreSearch: true }));
       }),
     );
     return;
@@ -102,12 +147,12 @@ self.addEventListener('fetch', (event) => {
 
   if (SHELL_SET.has(url.href) || isVersionedStatic) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
+      caches.match(url.href).then((cached) => {
         if (cached) return cached;
-        return fetch(event.request).then((resp) => {
-          if (resp && resp.ok && resp.type === 'basic') {
+        return fetch(new Request(url.href, { credentials: 'omit' })).then((resp) => {
+          if (isSafeCacheableResponse(resp)) {
             const copy = resp.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+            putBoundedStatic(url.href, copy).catch(() => {});
           }
           return resp;
         });

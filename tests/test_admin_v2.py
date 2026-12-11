@@ -494,9 +494,9 @@ class AdminControlCenterV2Tests(unittest.TestCase):
         self.assertEqual(q['plan'], 'free')
         self.assertFalse(q['unlimited'])
         self.assertEqual(q['hourly_used'], 4)
-        self.assertEqual(q['hourly_limit'], 60)
+        self.assertEqual(q['hourly_limit'], 45)
         self.assertEqual(q['pending_jobs'], 1)
-        self.assertEqual(q['pending_limit'], 4)
+        self.assertEqual(q['pending_limit'], main_app.MEMBER_PENDING)
         self.assertEqual(q['disk_limit_bytes'], main_app.MEMBER_DISK_BYTES)
         self.assertEqual(detail['shortcut']['last_client_version'], 16)
 

@@ -6,6 +6,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from .process_runner import sanitized_child_env
+
 MAX_PHOTOS = 20
 MAX_PHOTO_BYTES = 20 * 1024 * 1024
 MAX_PHOTO_DIMENSION = 12000
@@ -33,9 +35,10 @@ def _verify_photo(tools, target, index, run=None, *, ctx=None, ffmpeg_semaphore=
     result = subprocess.run([
         str(Path(tools) / 'ffprobe'), '-v', 'error',
         '-protocol_whitelist', 'file,pipe',
+        '-max_pixels', str(MAX_PHOTO_PIXELS),
         '-show_entries', 'stream=codec_name,width,height',
         '-of', 'json', str(target),
-    ], capture_output=True, text=True, check=True, timeout=15)
+    ], capture_output=True, text=True, check=True, timeout=15, env=sanitized_child_env())
     streams = json.loads(result.stdout).get('streams', [])
     if len(streams) != 1:
         raise ValueError('İndirilen fotoğraf doğrulanamadı.')
@@ -59,7 +62,8 @@ def _verify_photo(tools, target, index, run=None, *, ctx=None, ffmpeg_semaphore=
         sem = ffmpeg_semaphore if ffmpeg_semaphore is not None else getattr(ctx, 'ffmpeg_semaphore', None)
         norm_cmd = [
             str(Path(tools) / 'ffmpeg'), '-nostdin', '-y', '-v', 'error',
-            '-protocol_whitelist', 'file,pipe', '-i', str(target),
+            '-max_pixels', str(MAX_PHOTO_PIXELS), '-protocol_whitelist', 'file,pipe',
+            '-i', str(target),
             '-map', '0:v:0', '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '2',
             '-pix_fmt', 'yuvj444p', str(normalized),
         ]
@@ -95,7 +99,7 @@ def prepare_images(entries, directory, command, tools, run, *, ctx=None, ffmpeg_
         target = directory / ('photo-'+str(index)+'.jpg')
         options = ['--ignore-no-formats-error', '--skip-download', '--write-thumbnail',
                    '--convert-thumbnails', 'jpg',
-                   '--postprocessor-args', 'ffmpeg_i:-protocol_whitelist file,pipe',
+                   '--postprocessor-args', f'ffmpeg_i:-protocol_whitelist file,pipe -max_pixels {MAX_PHOTO_PIXELS}',
                    '--load-info-json', str(metadata),
                    '-o', str(target.with_suffix('.%(ext)s')),
                    '-o', 'thumbnail:'+str(target.with_suffix('.%(ext)s'))]
@@ -129,7 +133,7 @@ def _probe_audio_duration(tools, path):
              '-protocol_whitelist', 'file,pipe',
              '-show_entries', 'format=duration',
              '-of', 'default=nw=1:nk=1', str(path)],
-            capture_output=True, text=True, timeout=15, check=True,
+            capture_output=True, text=True, timeout=15, check=True, env=sanitized_child_env(),
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError('Müzik süresi doğrulanamadı.') from exc
@@ -170,7 +174,7 @@ def _verify_photo_music(path, tools=None):
              '-protocol_whitelist', 'file,pipe',
              '-show_entries', 'stream=codec_type,codec_name:format=duration',
              '-of', 'json', str(path)],
-            capture_output=True, text=True, timeout=15, check=True,
+            capture_output=True, text=True, timeout=15, check=True, env=sanitized_child_env(),
         )
         parsed = json.loads(result.stdout or '{}')
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
@@ -185,7 +189,7 @@ def _verify_photo_music(path, tools=None):
             dur = float(raw_dur)
         except ValueError as exc:
             raise ValueError('Müzik süresi doğrulanamadı.') from exc
-        if not math.isfinite(dur) or not 0 < dur <= 2700:
+        if not math.isfinite(dur) or not 0 < dur <= 7200:
             raise ValueError('Müzik süresi geçersiz.')
     return path
 
@@ -264,7 +268,7 @@ def render_photo_video(entries, music, directory, command, tools, run, *, ctx=No
     start_sec = 0.0
     if music_file:
         probed = _probe_audio_duration(tools, music_file)
-        if not 0 < probed <= 2700:
+        if not 0 < probed <= 7200:
             raise ValueError('Müzik süresi geçersiz.')
         start_sec = max(0.0, float((music or {}).get('start_ms') or 0) / 1000.0)
         if start_sec >= probed:

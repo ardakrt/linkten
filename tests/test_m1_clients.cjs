@@ -212,7 +212,8 @@ test('Group 1: Chrome extension uses video_auth on path=/, restricts privileged 
 
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'eklenti', 'manifest.json'), 'utf8'));
   assert.ok(!manifest.permissions.includes('clipboardRead'), 'manifest.json must not request unused clipboardRead');
-  assert.ok(manifest.host_permissions.includes('https://open.spotify.com/*'), 'manifest.json must include Spotify host permission');
+  assert.ok(manifest.content_scripts[0].matches.includes('https://open.spotify.com/*'), 'manifest.json must include Spotify content_scripts match');
+  assert.ok(!manifest.host_permissions.includes('https://open.spotify.com/*'), 'manifest.json host_permissions must stay least-privilege (no unused Spotify host permission)');
 
   const sandbox = {
     URL,
@@ -417,7 +418,7 @@ test('Group 1: Chrome extension uses video_auth on path=/, restricts privileged 
   );
   const quickRes = await sendMsg(
     { type: 'AKIS_QUICK_DOWNLOAD', url: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT', mode: 'audio' },
-    { id: 'test-ext-id', tab: { id: 9 } }
+    { id: 'test-ext-id', tab: { id: 9, url: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT' } }
   );
   assert.equal(quickRes.ok, true);
   assert.equal(quickRes.platform, 'Spotify');

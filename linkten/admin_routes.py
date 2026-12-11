@@ -383,7 +383,9 @@ def _read_warp_status(ctx, *, force=False):
             u = urlsplit(yt_proxy)
             if u.hostname in ('127.0.0.1', 'localhost', '::1') and u.port:
                 try:
-                    with socket.create_connection((u.hostname, int(u.port)), timeout=1.0):
+                    from . import network_guard as _ng
+                    _conn_fn = getattr(_ng, '_ORIG_CREATE_CONNECTION', None) or socket.create_connection
+                    with _conn_fn((u.hostname, int(u.port)), timeout=1.0):
                         proxy_ok = True
                 except OSError:
                     proxy_ok = False
@@ -976,7 +978,8 @@ def register_admin(ctx):
         disk_used = 0
         if callable(getattr(ctx, 'owner_bytes', None)):
             try:
-                disk_used = int(ctx.owner_bytes(owner) or 0)
+                with ctx.lock:
+                    disk_used = int(ctx.owner_bytes(owner) or 0)
             except Exception:
                 disk_used = 0
         detail['usage']['disk_used_bytes'] = disk_used
@@ -1011,16 +1014,16 @@ def register_admin(ctx):
         unlimited = bool(ent.get('unlimited'))
         plan_quotas = ent.get('quotas') or subscriptions.PLANS.get(plan, subscriptions.PLANS['free'])['quotas']
         hourly_used = ctx.accounts.hourly_budget_used('job-budget', owner, 3600)
-        hourly_limit = None if unlimited else int(plan_quotas.get('hourly_jobs', 60))
+        hourly_limit = None if unlimited else int(plan_quotas.get('hourly_jobs', subscriptions.PLANS['free']['quotas']['hourly_jobs']))
         if callable(getattr(ctx, 'member_disk_limit', None)):
             disk_limit = ctx.member_disk_limit(owner)
         else:
-            disk_limit = None if unlimited else int(plan_quotas.get('disk_bytes', getattr(ctx, 'MEMBER_DISK_BYTES', 8 * 1024 ** 3)))
+            disk_limit = None if unlimited else int(plan_quotas.get('disk_bytes', getattr(ctx, 'MEMBER_DISK_BYTES', 4 * 1024 ** 3)))
         pending_jobs = sum(
             1 for j in member_raw_jobs
             if j.get('status') in active_states or j.get('_action') == 'preview'
         )
-        pending_limit = None if unlimited else int(plan_quotas.get('pending', getattr(ctx, 'MEMBER_PENDING', 4)))
+        pending_limit = None if unlimited else int(plan_quotas.get('pending', getattr(ctx, 'MEMBER_PENDING', 3)))
         detail['quotas'] = {
             'plan': plan,
             'unlimited': unlimited,
@@ -1146,6 +1149,7 @@ def register_admin(ctx):
             ctx.accounts.manage(member_id, action, reason=reason, duration_seconds=duration_seconds, actor_id=admin_user['id'])
             if action == 'delete':
                 avatar_media.delete_avatar(ctx.DATA, member_id)
+                avatar_media.delete_cover(ctx.DATA, member_id)
             if action in ('revoke', 'delete', 'ban'):
                 ctx.invalidate_member_jobs(member_id, action in ('delete', 'ban'))
             if action == 'ban' and target_email and hasattr(ctx, 'send_ban_email'):
@@ -1295,8 +1299,11 @@ def register_admin(ctx):
 
     @flask_app.post(base + '/api/admin/jobs/<job_id>/cancel')
     def admin_cancel_job(job_id):
-        if not _require_admin():
+        admin_user = _require_admin()
+        if not admin_user:
             return _api_404()
+        if ctx.accounts.limited('admin-job-cancel', admin_user['id'], 60, 300):
+            return jsonify(error='Çok fazla işlem iptal edildi. Biraz sonra tekrar dene.'), 429
         if not _HEX32_RE.fullmatch(str(job_id or '')):
             return jsonify(error='Geçersiz işlem kimliği.'), 400
         with ctx.lock:
@@ -1323,6 +1330,7 @@ def register_admin(ctx):
                 rw.cancel_job(job_id)
             except Exception:
                 pass
+        ctx.accounts.record_audit(None, 'admin-cancel-job', f"actor:{admin_user['id']} | job:{job_id}")
         return jsonify(ok=True)
 
     @flask_app.get(base + '/api/admin/shares')
@@ -1338,12 +1346,22 @@ def register_admin(ctx):
 
     @flask_app.delete(base + '/api/admin/shares/<token>')
     def admin_revoke_share(token):
-        if not _require_admin():
+        admin_user = _require_admin()
+        if not admin_user:
             return _api_404()
+        if ctx.accounts.limited('admin-share-revoke', admin_user['id'], 60, 300):
+            return jsonify(error='Çok fazla paylaşım iptal edildi. Biraz sonra tekrar dene.'), 429
         if not _SHARE_TOKEN_RE.fullmatch(str(token or '')):
             return jsonify(error='Geçersiz paylaşım bağlantısı.'), 400
+        existing = ctx.state.get_share(token)
         if not ctx.state.revoke_share_admin(token):
             return jsonify(error='Paylaşım bağlantısı bulunamadı.'), 404
+        if existing and getattr(ctx, 'oci_downloads', None) is not None and hasattr(ctx.oci_downloads, 'revoke_read_par'):
+            try:
+                ctx.oci_downloads.revoke_read_par(existing['job_id'])
+            except Exception:
+                pass
+        ctx.accounts.record_audit(None, 'admin-revoke-share', f"actor:{admin_user['id']} | token:{token[:8]}")
         return jsonify(ok=True)
 
     @flask_app.post(base + '/api/admin/maintenance')

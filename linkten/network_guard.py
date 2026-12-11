@@ -48,6 +48,8 @@ def allow_local_proxy(proxy_url):
 
 def _allow_configured_local_endpoints():
     allow_local_proxy(os.environ.get('YOUTUBE_PROXY', ''))
+    if os.environ.get('AKIS_IS_EXTRACTOR_WORKER') == '1':
+        return
     allow_local_proxy(os.environ.get('AKIS_REMOTE_WORKER_URL', ''))
     smtp_host = os.environ.get('SMTP_HOST', '').strip()
     if smtp_host:
@@ -98,6 +100,7 @@ def _is_public_ip(ip, *, allow_loopback=False):
         or ip.is_link_local
         or ip.is_reserved
         or ip.is_unspecified
+        or getattr(ip, 'is_site_local', False)
     ):
         return False
     return bool(ip.is_global)
@@ -136,7 +139,7 @@ def validate_host(hostname, port=443, *, getaddrinfo_fn=None, allow_loopback=Fal
 
 
 def validate_destination(url, *, allow_loopback=False):
-    if not isinstance(url, str) or not url or any(ord(ch) <= 32 or ord(ch) == 127 for ch in url):
+    if not isinstance(url, str) or not url or '\\' in url or any(ord(ch) <= 32 or ord(ch) == 127 for ch in url):
         raise ValueError('İzin verilmeyen medya adresi.')
     parsed = urlsplit(url)
     if (
@@ -147,7 +150,13 @@ def validate_destination(url, *, allow_loopback=False):
         or parsed.password
     ):
         raise ValueError('İzin verilmeyen medya adresi.')
-    port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+    try:
+        raw_port = parsed.port
+    except ValueError as exc:
+        raise ValueError('İzin verilmeyen medya adresi.') from exc
+    if raw_port is not None and not (1 <= raw_port <= 65535):
+        raise ValueError('İzin verilmeyen medya adresi.')
+    port = (443 if parsed.scheme == 'https' else 80) if raw_port is None else raw_port
     return validate_host(parsed.hostname, port, allow_loopback=allow_loopback)
 
 
@@ -242,6 +251,9 @@ def _curl_uses_proxy(session_obj, req_kwargs):
     sess_proxies = getattr(session_obj, 'proxies', None)
     if isinstance(sess_proxies, dict) and any(sess_proxies.values()):
         return True
+    curl_handle = getattr(session_obj, 'curl', None)
+    if curl_handle is not None and getattr(curl_handle, '_akis_proxy', None):
+        return True
     return False
 
 
@@ -276,31 +288,52 @@ def _build_guarded_curl_request(orig_curl_req, *, curl_opt_resolve=_CURLOPT_RESO
             port = parsed.port or (443 if parsed.scheme == 'https' else 80)
 
             hop_kwargs = dict(base_kwargs)
-            added_pin = False
-            if (
+            need_pin = (
                 not uses_proxy
                 and curl_opt_resolve is not None
-                and validated_ips
-                and parsed.hostname
+                and bool(validated_ips)
+                and bool(parsed.hostname)
                 and not _is_ip_literal(parsed.hostname)
-            ):
+            )
+            sess_curl_opts = getattr(self, 'curl_options', None)
+            use_session_opts = isinstance(sess_curl_opts, dict)
+            prev_sess_opts = None
+            if need_pin:
                 preferred_ip = next((ip for ip in validated_ips if ':' not in ip), validated_ips[0])
                 resolve_entry = _format_curl_resolve_entry(parsed.hostname, port, preferred_ip)
-                opts = dict(hop_kwargs.get('curl_options') or {})
-                existing = opts.get(curl_opt_resolve)
-                resolve_list = list(existing) if isinstance(existing, (list, tuple)) else ([] if existing is None else [existing])
-                resolve_list.append(resolve_entry)
-                opts[curl_opt_resolve] = resolve_list
-                hop_kwargs['curl_options'] = opts
-                added_pin = True
+                if use_session_opts:
+                    prev_sess_opts = dict(sess_curl_opts)
+                    opts = dict(sess_curl_opts)
+                    existing = opts.get(curl_opt_resolve)
+                    resolve_list = list(existing) if isinstance(existing, (list, tuple)) else ([] if existing is None else [existing])
+                    resolve_list.append(resolve_entry)
+                    opts[curl_opt_resolve] = resolve_list
+                    self.curl_options = opts
+                else:
+                    opts = dict(hop_kwargs.get('curl_options') or {})
+                    existing = opts.get(curl_opt_resolve)
+                    resolve_list = list(existing) if isinstance(existing, (list, tuple)) else ([] if existing is None else [existing])
+                    resolve_list.append(resolve_entry)
+                    opts[curl_opt_resolve] = resolve_list
+                    hop_kwargs['curl_options'] = opts
 
             try:
                 resp = orig_curl_req(self, current_method, current_url, *args, **hop_kwargs)
-            except TypeError as exc:
-                if added_pin and 'curl_options' in str(exc):
-                    hop_kwargs.pop('curl_options', None)
-                    resp = orig_curl_req(self, current_method, current_url, *args, **hop_kwargs)
-                else:
+            finally:
+                if prev_sess_opts is not None:
+                    self.curl_options = prev_sess_opts
+
+            primary_ip = getattr(resp, 'primary_ip', None)
+            if not uses_proxy and isinstance(primary_ip, str) and primary_ip.strip():
+                try:
+                    _validate_ip(primary_ip, allow_loopback=allow_loopback)
+                except Exception:
+                    close_fn = getattr(resp, 'close', None)
+                    if callable(close_fn):
+                        try:
+                            close_fn()
+                        except Exception:
+                            pass
                     raise
 
             status = getattr(resp, 'status_code', None)
@@ -396,11 +429,27 @@ def install():
         try:
             from curl_cffi import requests as curl_requests
             opt_resolve = _CURLOPT_RESOLVE
+            opt_proxy = None
             try:
                 from curl_cffi.const import CurlOpt
                 opt_resolve = getattr(CurlOpt, 'RESOLVE', _CURLOPT_RESOLVE)
+                opt_proxy = getattr(CurlOpt, 'PROXY', None)
             except Exception:
                 pass
+
+            if opt_proxy is not None:
+                try:
+                    from curl_cffi.curl import Curl
+                    orig_setopt = Curl.setopt
+                    if not getattr(orig_setopt, '_akis_proxy_tracked', False):
+                        def tracked_setopt(self, option, value):
+                            if option == opt_proxy:
+                                self._akis_proxy = bool(value)
+                            return orig_setopt(self, option, value)
+                        tracked_setopt._akis_proxy_tracked = True
+                        Curl.setopt = tracked_setopt
+                except Exception:
+                    pass
 
             orig_curl_req = curl_requests.Session.request
             curl_requests.Session.request = _build_guarded_curl_request(

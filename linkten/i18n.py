@@ -34,7 +34,7 @@ _CLIENT_VERSIONS_CACHE: tuple[tuple[tuple[str, float], ...], dict[str, str]] | N
 _SUPPORTED_CODES_CACHE: tuple[float, tuple[str, ...]] | None = None
 _HTML_CACHE_MAX = 128
 
-_RUNTIME_UI_PREFIXES = ('theme.', 'common.', 'platform.', 'share.', 'lang.', 'profile.', 'settings.lang_', 'settings.theme_', 'settings.sc_desc_', 'mix.', 'js.', 'admin.')
+_RUNTIME_UI_PREFIXES = ('theme.', 'common.', 'platform.', 'share.', 'lang.', 'profile.', 'profile_view.', 'settings.lang_', 'settings.theme_', 'settings.sc_desc_', 'settings.upload_cover', 'mix.', 'js.', 'admin.')
 
 _VOID_TAGS = frozenset({
     'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
@@ -197,6 +197,17 @@ def parse_accept_language(header: str | None) -> str | None:
     return ranked[0][0] if ranked else None
 
 
+_SEARCH_CRAWLER_UA_RE = re.compile(
+    r'googlebot|google-inspectiontool|googleother|adsbot-google|mediapartners-google|'
+    r'bingbot|msnbot|yandex|duckduckbot|applebot|slurp',
+    re.IGNORECASE,
+)
+
+
+def is_search_crawler(user_agent: str | None) -> bool:
+    return bool(user_agent and _SEARCH_CRAWLER_UA_RE.search(str(user_agent)))
+
+
 def resolve_lang(
     *,
     explicit: str | None = None,
@@ -204,12 +215,17 @@ def resolve_lang(
     user_pref: str | None = None,
     accept_lang: str | None = None,
     country: str | None = None,
+    user_agent: str | None = None,
 ) -> str:
     for candidate in (explicit, cookie_val, user_pref):
         if candidate and str(candidate).strip().lower() != 'auto':
             norm = normalize_lang(candidate)
             if norm:
                 return norm
+    # Keep canonical default-language URLs (hreflang="tr" / x-default) deterministic for
+    # search crawlers regardless of crawler IP geolocation (e.g. Googlebot US IPs).
+    if is_search_crawler(user_agent):
+        return DEFAULT_LANG
     ranked, rejected = _parse_accept_language_weights(accept_lang)
     country_lang = _country_to_lang(country)
     if ranked:
@@ -271,6 +287,10 @@ def footer_lang_select_html(lang: str | None = None, preference: str = 'auto') -
 def get_request_lang() -> str:
     if not has_request_context():
         return DEFAULT_LANG
+    forced = getattr(g, 'forced_lang', None)
+    if forced in supported_codes():
+        g.lang = forced
+        return forced
     cached = getattr(g, 'lang', None)
     if cached in supported_codes():
         return cached
@@ -286,6 +306,7 @@ def get_request_lang() -> str:
         user_pref=user_pref,
         accept_lang=request.headers.get('Accept-Language'),
         country=request.headers.get('CF-IPCountry'),
+        user_agent=request.headers.get('User-Agent'),
     )
     g.lang = lang
     return lang
@@ -505,7 +526,7 @@ def client_versions() -> dict[str, str]:
         return dict(versions)
 
 
-def _build_inline_bundle(clean: str, pref: str) -> dict:
+def _build_inline_bundle(clean: str, pref: str, *, slim_payload: bool = False) -> dict:
     bundle: dict = {
         'lang': clean,
         'preference': pref,
@@ -513,7 +534,7 @@ def _build_inline_bundle(clean: str, pref: str) -> dict:
         'supported': supported_languages(),
         'client_versions': client_versions(),
     }
-    if clean != DEFAULT_LANG:
+    if clean != DEFAULT_LANG and not slim_payload:
         full_ui = get_ui_bundle(clean)
         bundle['ui'] = {k: v for k, v in full_ui.items() if k.startswith(_RUNTIME_UI_PREFIXES)}
     return bundle
@@ -522,10 +543,10 @@ def _build_inline_bundle(clean: str, pref: str) -> dict:
 _I18N_SCRIPT_RE = re.compile(r'(<script\b[^>]*\bsrc=["\'][^"\']*i18n\.js[^"\']*["\'][^>]*>)', re.IGNORECASE)
 
 
-def _embed_bundle_tag(html_text: str, clean: str, pref: str) -> str:
+def _embed_bundle_tag(html_text: str, clean: str, pref: str, *, slim_payload: bool = False) -> str:
     if 'id="linktenI18nData"' in html_text:
         return html_text
-    bundle = _build_inline_bundle(clean, pref)
+    bundle = _build_inline_bundle(clean, pref, slim_payload=slim_payload)
     payload_json = json.dumps(bundle, ensure_ascii=False, separators=(',', ':')).replace('<', r'\u003c')
     tag = f'<script id="linktenI18nData" type="application/json">{payload_json}</script>'
     m = _I18N_SCRIPT_RE.search(html_text)
@@ -542,12 +563,12 @@ def inject_html_bundle(html_text: str, lang: str | None = None, *, preference: s
     return _embed_bundle_tag(html_text, clean, pref)
 
 
-def translate_html_document(html_text: str, lang: str | None = None, *, preference: str = 'auto', include_payload: bool = True) -> str:
+def translate_html_document(html_text: str, lang: str | None = None, *, preference: str = 'auto', include_payload: bool = True, slim_payload: bool = False) -> str:
     clean = normalize_lang(lang) or get_request_lang()
     pref = normalize_lang_choice(preference)
     digest = hashlib.sha256(html_text.encode('utf-8')).hexdigest()
     versions_sig = tuple(sorted(client_versions().items()))
-    cache_key = (digest, clean, pref, include_payload, versions_sig)
+    cache_key = (digest, clean, pref, include_payload, slim_payload, versions_sig)
     with _CACHE_LOCK:
         hit = _HTML_CACHE.get(cache_key)
         if hit is not None:
@@ -563,7 +584,7 @@ def translate_html_document(html_text: str, lang: str | None = None, *, preferen
         result = ''.join(parser.out)
 
     if include_payload:
-        result = _embed_bundle_tag(result, clean, pref)
+        result = _embed_bundle_tag(result, clean, pref, slim_payload=slim_payload)
 
     with _CACHE_LOCK:
         if len(_HTML_CACHE) >= _HTML_CACHE_MAX:

@@ -1,6 +1,7 @@
 // Linkten client-side i18n engine (reads SSR bundle, switches & persists language cleanly).
 (() => {
   const STORAGE_KEY = 'linkten-lang';
+  const canonicalLanguage = document.documentElement.hasAttribute('data-canonical-lang');
   const BASE_PREFIX = (location.pathname === '/indir' || location.pathname.startsWith('/indir/')) ? '/indir/' : '/';
   const bundles = {};
   const literalBundles = {};
@@ -550,6 +551,20 @@
       }
     }
 
+    // When switching languages on localized SEO routes, navigate to the matching hreflang URL.
+    if (canonicalLanguage && prevLang !== serverLang && supportedCodes().includes(serverLang)) {
+      const alt = document.querySelector(`link[rel="alternate"][hreflang="${serverLang}"]`);
+      if (alt && alt.href) {
+        try {
+          const altUrl = new URL(alt.href, location.origin);
+          if (altUrl.origin === location.origin && altUrl.pathname !== location.pathname) {
+            window.location.assign(altUrl.pathname + altUrl.search);
+            return;
+          }
+        } catch {}
+      }
+    }
+
     if (!hadInstantBundle || serverLang !== activeLang) {
       activeLang = serverLang;
       try {
@@ -575,7 +590,7 @@
       preference = serverPref;
       try { localStorage.setItem(STORAGE_KEY, preference); } catch {}
     }
-    if (serverLang && supportedCodes().includes(serverLang) && serverLang !== activeLang) {
+    if (!canonicalLanguage && serverLang && supportedCodes().includes(serverLang) && serverLang !== activeLang) {
       activeLang = serverLang;
       const foundMeta = supported.find((s) => s.code === activeLang);
       if (foundMeta) activeMeta = foundMeta;
@@ -609,7 +624,7 @@
   document.addEventListener('DOMContentLoaded', () => {
     readEmbeddedBundle();
     const hasCookie = document.cookie.split(';').some((c) => c.trim().startsWith('linkten_lang='));
-    if (!bundleLoaded || (preference === 'auto' && !hasCookie)) {
+    if (!canonicalLanguage && (!bundleLoaded || (preference === 'auto' && !hasCookie))) {
       let storedPref = '';
       try { storedPref = String(localStorage.getItem(STORAGE_KEY) || '').trim().toLowerCase(); } catch {}
       const codes = supportedCodes();
@@ -628,6 +643,15 @@
           window.dispatchEvent(new CustomEvent('linkten:lang-change', { detail: { lang: activeLang, preference } }));
         }).catch(() => {});
       }
+    }
+    if (canonicalLanguage || (activeLang && activeLang !== 'tr' && !bundles[activeLang])) {
+      const pageLang = activeLang;
+      ensureBundle(pageLang).then(() => {
+        if (!userChangedLanguage && activeLang === pageLang) {
+          syncControls();
+          window.dispatchEvent(new CustomEvent('linkten:lang-change', { detail: { lang: activeLang, preference } }));
+        }
+      }).catch(() => {});
     }
     syncControls();
     document.querySelectorAll('input[name="language"]').forEach((input) => {

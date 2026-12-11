@@ -39,29 +39,13 @@
   "host_permissions": [
     "https://linkten.app/*",
     "https://*.youtube.com/*",
-    "https://youtu.be/*",
-    "https://open.spotify.com/*",
-    "https://play.spotify.com/*",
     "https://*.x.com/*",
     "https://*.twitter.com/*",
     "https://*.tiktok.com/*",
     "https://*.instagram.com/*",
     "https://*.facebook.com/*",
     "https://*.fb.com/*",
-    "https://*.fb.watch/*",
-    "https://*.reddit.com/*",
-    "https://v.redd.it/*",
-    "https://*.soundcloud.com/*",
-    "https://soundcloud.com/*",
-    "https://*.twitch.tv/*",
-    "https://*.pinterest.com/*",
-    "https://pin.it/*",
-    "https://*.threads.net/*",
-    "https://*.threads.com/*",
-    "https://bsky.app/*",
-    "https://*.bsky.app/*",
-    "https://*.vimeo.com/*",
-    "https://vimeo.com/*"
+    "https://*.fb.watch/*"
   ],
   "content_scripts": [
     {

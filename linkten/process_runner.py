@@ -34,6 +34,33 @@ def _dir_size_bytes(directory, glob_pattern=None):
     return total
 
 
+_SENSITIVE_ENV_KEYS = frozenset({
+    'SESSION_SECRET', 'TOTP_ENCRYPTION_KEY', 'AKIS_REMOTE_WORKER_TOKEN',
+    'AKIS_WORKER_TOKEN', 'MEMBERS_ADMIN_KEY', 'SPOTIFY_CLIENT_SECRET',
+    'ODESLI_API_KEY', 'SMTP_PASSWORD', 'SMTP_PASS', 'PANEL_PASSWORD_SHA256',
+})
+_SENSITIVE_ENV_MARKERS = ('SECRET', 'TOKEN', 'PASSWORD', 'API_KEY', 'PRIVATE_KEY', 'COOKIE')
+
+
+def _is_sensitive_env_key(key):
+    upper = str(key or '').upper()
+    if upper in _SENSITIVE_ENV_KEYS or upper.startswith('SMTP_'):
+        return True
+    if upper.endswith('_PASS') or upper.endswith('_KEY'):
+        return True
+    return any(marker in upper for marker in _SENSITIVE_ENV_MARKERS)
+
+
+def sanitized_child_env(extra=None):
+    """Return a copy of os.environ with sensitive application secrets removed."""
+    env = {k: v for k, v in os.environ.items() if not _is_sensitive_env_key(k)}
+    if isinstance(extra, dict):
+        for k, v in extra.items():
+            if not _is_sensitive_env_key(k):
+                env[k] = v
+    return env
+
+
 def register_process_runner(ctx):
     """Register extractor pool, managed subprocess runner, WARP rotation, and ACL helpers on ctx."""
     if not hasattr(ctx, 'extractor_lock'):
@@ -63,12 +90,15 @@ def register_process_runner(ctx):
 
     def command(url, *, playlist_items=None, cookies_file=None, skip_site_cookies=False, is_guest=False, owner=None):
         guest = bool(is_guest or (isinstance(owner, str) and owner.startswith('guest:')))
-        max_bytes = getattr(ctx, 'GUEST_DISK_BYTES', ctx.MAX_BYTES) if guest else ctx.MAX_BYTES
-        max_duration = (
-            getattr(ctx, 'GUEST_MAX_DURATION', 900)
-            if guest
-            else getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
-        )
+        if guest:
+            max_bytes = getattr(ctx, 'GUEST_DISK_BYTES', ctx.MAX_BYTES)
+            max_duration = getattr(ctx, 'GUEST_MAX_DURATION', 900)
+        elif owner and callable(getattr(ctx, 'owner_max_file_bytes', None)) and callable(getattr(ctx, 'owner_max_duration', None)):
+            max_bytes = ctx.owner_max_file_bytes(owner)
+            max_duration = ctx.owner_max_duration(owner)
+        else:
+            max_bytes = ctx.MAX_BYTES
+            max_duration = getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
         args = [
             ctx.YTDLP, '--ignore-config', '--no-playlist', '--no-warnings',
             '--hls-prefer-native',
@@ -117,14 +147,8 @@ def register_process_runner(ctx):
             args = args[:-2] + ['--cookies', str(ctx.YOUTUBE_COOKIES)] + args[-2:]
         return args
 
-    _SENSITIVE_ENV_KEYS = frozenset({
-        'SESSION_SECRET', 'TOTP_ENCRYPTION_KEY', 'AKIS_REMOTE_WORKER_TOKEN',
-        'AKIS_WORKER_TOKEN', 'MEMBERS_ADMIN_KEY', 'SPOTIFY_CLIENT_SECRET',
-        'ODESLI_API_KEY', 'SMTP_PASSWORD', 'PANEL_PASSWORD_SHA256',
-    })
-
     def _child_env():
-        return {k: v for k, v in os.environ.items() if k not in _SENSITIVE_ENV_KEYS}
+        return sanitized_child_env()
 
     def _start_extractor_proc():
         worker_py = _resolve_worker_python() or sys.executable
@@ -620,8 +644,15 @@ def register_process_runner(ctx):
                                 raise ctx.TransientError('Bağlantı zaman aşımına uğradı. Yeniden deneyebilirsin.')
                             now = time.monotonic()
                             if now >= disk_check:
-                                if _dir_size_bytes(directory) > 2 * ctx.MAX_BYTES + 32 * 1024 * 1024:
-                                    raise ValueError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
+                                job_file_cap = ctx.MAX_BYTES
+                                if job_id and callable(getattr(ctx, 'owner_max_file_bytes', None)):
+                                    with ctx.lock:
+                                        job_owner = (ctx.jobs.get(job_id) or {}).get('owner')
+                                    if job_owner:
+                                        job_file_cap = ctx.owner_max_file_bytes(job_owner)
+                                if _dir_size_bytes(directory) > 2 * job_file_cap + 32 * 1024 * 1024:
+                                    cap_gb = max(1, round(job_file_cap / (1024 ** 3)))
+                                    raise ValueError(f'Video {cap_gb} GB sınırını aşıyor. Daha düşük kalite seç.')
                                 if not capture_in_memory and logfile.is_file() and logfile.stat().st_size > 8 * 1024 * 1024:
                                     raise ValueError('Platform beklenmeyen bir yanıt verdi. Daha sonra tekrar dene.')
                                 disk_check = now + 0.5

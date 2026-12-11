@@ -153,7 +153,6 @@
     border:0;border-radius:0;background:none;box-shadow:none;
   }
   #mobileSetup .home-connections a .connection-arrow{margin-inline-start:auto}
-  #mobileSetup #homeConnectionAccess{margin:0 0 6px;text-align:start}
   #panel #result{padding:14px;border-radius:16px;box-shadow:none}
   #panel #result>.quality-settings{gap:9px;margin-top:12px;padding-top:12px;min-inline-size:0}
   #panel #result .quality-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -244,8 +243,14 @@
   .settings-page .settings-card input,.settings-page .settings-card textarea{max-width:100%}
 
   /* Profile identity comes before actions and analytics. */
-  .profile-page #profileView,.profile-page .profile-content{gap:12px}
+  .public-profile-page>header{min-height:66px;padding:10px 16px;border-bottom:1px solid var(--line)}
+  .public-profile-page>footer{padding-inline:16px}
+  .profile-page #profileView,.profile-page .profile-content{gap:14px}
   .profile-page .profile-topbar-row .quiet{min-height:44px}
+  :is(.profile-page,.public-profile-page) :is(.pf-identity-card,.pf-summary-strip,.pf-panel,.pf-visitor-cta){border-radius:16px;box-shadow:none}
+  :is(.profile-page,.public-profile-page) .pf-actions :is(.button,.quiet){min-height:44px;white-space:normal;text-align:center}
+  :is(.profile-page,.public-profile-page) button.pf-qr-trigger{min-height:44px;min-width:44px;width:44px}
+  :is(.profile-page,.public-profile-page) .pf-recent-all{min-height:42px}
   :is(.profile-page,.public-profile-page) .social-hero-card{border-radius:16px;box-shadow:none}
   :is(.profile-page,.public-profile-page) .social-cover{height:88px;padding:13px 14px 0}
   :is(.profile-page,.public-profile-page) .social-hero-body{padding:0 14px 16px;gap:12px}
@@ -306,6 +311,27 @@
   .admin-page .admin-tabs>*{min-height:44px;flex:none}
   .admin-page .admin-card{padding:13px;border-radius:14px;box-shadow:none}
   .admin-page .admin-table-wrap{max-width:100%;overflow-x:auto}
+
+  /* Guest homepage showcase mobile tuning */
+  .guest-hero-foot{margin-top:24px;gap:14px}
+  .guest-source-rail{gap:6px}
+  .guest-source-rail>a,button.guest-source-more,button.guest-quick-search{min-height:36px;padding:6px 10px;font-size:11.5px}
+  .guest-scroll-cue{min-height:44px;font-size:12px}
+  .guest-showcase{margin-top:28px}
+  .gs-chapter,.gs-chapter-flip{padding-block:28px;gap:18px}
+  .gs-copy h2,.gs-tiers-head h2{font-size:clamp(22px,6.4vw,28px)}
+  .gs-lead{font-size:14px}
+  .gs-spec-list{grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px 14px}
+  .gs-stage{padding:14px;border-radius:16px;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .gs-devices{padding:4px 14px}
+  .gs-device-row{padding:14px 0;gap:11px}
+  .gs-tiers-section{padding-block:28px 8px;gap:20px}
+  .gs-tiers-head{text-align:start;justify-items:start}
+  .gs-tiers{border-radius:16px;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .gs-tier-col{padding:20px 16px;gap:14px}
+  .gs-action-btn,.gs-tier-cta{min-height:44px}
+  button.gs-seg-btn{min-height:36px;padding:6px 10px}
+  button.gs-trim-chip{min-height:34px;padding:5px 10px}
 }
 
 @media(min-width:440px) and (max-width:740px){

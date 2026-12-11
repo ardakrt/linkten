@@ -191,6 +191,9 @@ button.quality-option.favorite-quality{border-color:rgba(255,255,255,.42);backgr
 .video-layout:has(img[hidden]){grid-template-columns:1fr}
 #thumbnail{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:14px}
 .source{font-size:11px;font-weight:600;color:#b9bbc4}
+a.source{text-decoration:none;transition:color .15s}
+a.source:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+a.source:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}
 #title{font-size:21px;line-height:1.4;margin:8px 0;letter-spacing:-.02em;overflow-wrap:anywhere}
 .chosen-quality{font-size:12px;color:var(--muted);margin-top:14px}
 .success{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin:20px 0 14px}
@@ -357,7 +360,7 @@ button.auth-tier-btn:focus-visible{outline:2px solid var(--ink);outline-offset:2
 .auth-head-brand{display:flex;align-items:center;gap:12px}
 .auth-head-brand img{width:34px;height:34px;flex:none;border-radius:9px;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .auth-head-copy{display:grid;gap:2px;min-width:0}
-.login h1{font-size:21px;font-weight:630;letter-spacing:-.028em;line-height:1.2;text-wrap:balance}
+.login h1,.login #authTitle{margin:0;font-size:21px;font-weight:630;letter-spacing:-.028em;line-height:1.2;text-wrap:balance}
 .login .intro{font-size:13px;line-height:1.45;color:var(--muted);margin:0;max-width:36ch;text-wrap:pretty}
 
 /* Base UI segmented tabs */
@@ -819,12 +822,19 @@ body.legal-page main{width:min(1260px,100%);max-width:1260px;padding-top:32px;di
 .legal-section-body{display:grid;gap:10px;min-width:0}
 .legal-section-body p,.legal-section-body li,.legal-note p{font-size:14.5px;line-height:1.72;color:color-mix(in srgb,var(--ink) 82%,transparent);overflow-wrap:anywhere}
 .legal-section-body p,.legal-note p{margin:0}
-.legal-section-body ul{padding-left:20px;margin:0;display:grid;gap:8px}
+.legal-section-body ul,.legal-section-body ol{padding-left:20px;margin:0;display:grid;gap:8px}
 .legal-section-body li{margin:0}
 .legal-section-body strong{color:var(--ink);font-weight:600}
 .legal-section-body code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink)}
 .legal-section-body a,.legal-note a{color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--muted)}
 .legal-section-body a:hover,.legal-note a:hover{text-decoration-color:var(--ink)}
+.legal-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.02);margin:4px 0}
+.legal-table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.5;min-width:520px}
+.legal-table th,.legal-table td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;color:color-mix(in srgb,var(--ink) 84%,transparent)}
+.legal-table th{font-size:12px;font-weight:620;letter-spacing:.01em;color:var(--ink);background:rgba(255,255,255,.03)}
+.legal-table tbody tr:last-child td{border-bottom:0}
+:root[data-theme=light] .legal-table-wrap{background:rgba(25,25,29,.02);border-color:rgba(25,25,29,.12)}
+:root[data-theme=light] .legal-table th{background:rgba(25,25,29,.05)}
 .legal-kv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:2px 0 4px}
 .legal-kv{padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.025);display:grid;gap:4px;min-width:0}
 .legal-kv span{font-size:11.5px;color:var(--muted);line-height:1.35}
@@ -840,6 +850,11 @@ footer{width:min(1200px,100%);margin:0 auto;padding:20px 48px;display:flex;flex-
 #installHelp{order:4;flex-basis:100%;width:100%;margin:4px 0 0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:12px;line-height:1.65;text-align:left;color:var(--muted)}
 #installHelp:empty{display:none}
 .footer-center{order:2;display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}
+body:not(.legal-page) footer:not(.legal-footer){display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center}
+body:not(.legal-page) footer:not(.legal-footer) .footer-brand{grid-column:1;justify-self:start}
+body:not(.legal-page) footer:not(.legal-footer) .footer-center{grid-column:2;justify-self:center;justify-content:center}
+body:not(.legal-page) footer:not(.legal-footer) #installApp{grid-column:3;justify-self:end}
+body:not(.legal-page) footer:not(.legal-footer) #installHelp{grid-column:1 / -1}
 .footer-links{order:2;display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:12px}
 .footer-center .footer-links{order:0}
 .footer-links a,.legal-footer a{color:var(--muted);text-decoration:none;min-height:44px;display:inline-flex;align-items:center;padding:0 4px}
@@ -1139,7 +1154,7 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
   .login{gap:24px;max-width:420px;margin:0 auto}
   .auth-surface{padding:24px 20px 20px;border-radius:22px}
   .auth-sheet-handle{display:block}
-  .login h1{font-size:20px}
+  .login h1,.login #authTitle{font-size:20px}
   .auth-input-shell input{min-height:46px;font-size:16px}
   .auth-quota-deck{padding:16px 16px 14px;gap:14px}
   .auth-quota-value{font-size:23px}
@@ -1266,6 +1281,7 @@ html.theme-changing body,html.theme-changing .glass,html.theme-changing button,h
   .legal-section-body p,.legal-section-body li,.legal-note p{font-size:14px}
 
   footer{padding:16px 20px max(20px,env(safe-area-inset-bottom));flex-wrap:wrap;row-gap:8px;align-items:center}
+  body:not(.legal-page) footer:not(.legal-footer){display:flex}
   .footer-links{order:2;gap:14px}
   .install-area{display:flex;flex-direction:column;align-items:flex-start;flex-basis:100%;order:3;gap:8px}
   #installApp{order:0}

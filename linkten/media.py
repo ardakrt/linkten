@@ -473,6 +473,7 @@ def output_options(
     fragments, chunk = transfer_profile(platform)
     common = ['--newline', '--progress', '--progress-delta', '0.5', '--progress-template', template, '--no-colors', '--limit-rate', rate,
               '--concurrent-fragments', str(fragments), '--buffer-size', '256K',
+              '--downloader-args', 'ffmpeg_i:-protocol_whitelist file,pipe',
               '--postprocessor-args', 'ffmpeg_i:-protocol_whitelist file,pipe']
     if platform in ('YouTube', 'Spotify') and mode != 'audio':
         common.extend(['--http-chunk-size', str(chunk) + 'M'])
@@ -484,8 +485,8 @@ def output_options(
         start_s = f'{s_val:.3f}'.rstrip('0').rstrip('.') or '0'
         end_s = f'{e_val:.3f}'.rstrip('0').rstrip('.') or '0'
         dur_s = f'{max(0.1, e_val - s_val):.3f}'.rstrip('0').rstrip('.') or '0.1'
-        if mode != 'audio':
-            common.extend(['--download-sections', f'*{start_s}-{end_s}'])
+        # Video clips are trimmed locally post-download via guarded FFmpeg instead of
+        # --download-sections (which would invoke native FFmpeg directly on remote URLs).
     if sponsorblock and platform == 'YouTube':
         common.extend(['--sponsorblock-remove', 'sponsor,selfpromo'])
     safe_audio_lang = audio_lang if (isinstance(audio_lang, str) and len(audio_lang) <= 20 and _AUDIO_LANG_RE.fullmatch(audio_lang)) else None
@@ -517,7 +518,8 @@ def output_options(
             extra.append('--add-metadata')
             if fmt_name not in ('opus', 'wav'):
                 extra.append('--embed-thumbnail')
-                extra.extend(['--postprocessor-args', "ThumbnailsConvertor+ffmpeg:-max_pixels 36000000 -vf crop='min(iw,ih)':'min(iw,ih)'"])
+                extra.extend(['--postprocessor-args', 'ThumbnailsConvertor+ffmpeg_i:-protocol_whitelist file,pipe -max_pixels 36000000'])
+                extra.extend(['--postprocessor-args', "ThumbnailsConvertor+ffmpeg_o:-vf crop='min(iw,ih)':'min(iw,ih)'"])
                 extra.extend(['--postprocessor-args', 'EmbedThumbnail+ffmpeg:-metadata comment=linkten.app'])
         if subtitle_mode in ('srt', 'vtt') and subtitle_lang:
             extra.extend([

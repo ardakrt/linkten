@@ -777,9 +777,19 @@ class MediaHelpersFixTests(unittest.TestCase):
         self.assertEqual(res['items'], [])
 
     def test_media_output_options_avoids_scientific_notation_for_large_clip(self):
-        opts = media_mod.output_options(Path('/tmp'), 720, 'video', '10M', clip_start=1000000, clip_end=1000060.5)
-        idx = opts.index('--download-sections')
-        self.assertEqual(opts[idx + 1], '*1000000-1000060.5')
+        # Video clips must NOT pass --download-sections (avoids remote FFmpeg SSRF bypass)
+        v_opts = media_mod.output_options(Path('/tmp'), 720, 'video', '10M', clip_start=1000000, clip_end=1000060.5)
+        self.assertNotIn('--download-sections', v_opts)
+        self.assertIn('--downloader-args', v_opts)
+        self.assertIn('ffmpeg_i:-protocol_whitelist file,pipe', v_opts)
+        # Audio clips format postprocessor timestamps without scientific notation
+        a_opts = media_mod.output_options(Path('/tmp'), 192, 'audio', '10M', clip_start=1000000, clip_end=1000060.5)
+        self.assertNotIn('--download-sections', a_opts)
+        pp_vals = [a_opts[i + 1] for i, v in enumerate(a_opts) if v == '--postprocessor-args' and i + 1 < len(a_opts)]
+        joined_pp = ' '.join(pp_vals)
+        self.assertIn('-ss 1000000', joined_pp)
+        self.assertIn('-t 60.5', joined_pp)
+        self.assertNotIn('e+', joined_pp.lower())
 
     def test_photo_extract_mixed_album_raises_unsupported_download_error(self):
         class FakeDataJob:

@@ -57,8 +57,7 @@ def send_media_file(ctx, accel_path, target_path, mimetype, inline, download_nam
         mimetype=mimetype,
         conditional=True,
     )
-    if cache_control:
-        response.headers['Cache-Control'] = cache_control
+    response.headers['Cache-Control'] = cache_control or 'private, no-store'
     return response
 
 
@@ -202,9 +201,54 @@ _SHARE_MAX_DOWNLOADS = 100
 _LOOPBACK_PEERS = frozenset(('127.0.0.1', '::1', '::ffff:127.0.0.1'))
 
 
-def _search_track_canonical(url, title, artist, duration, exp):
+def _normalize_search_track_fields(item, *, url_override=None, platform=None):
+    """Canonicalize every client-round-tripped music-search track field identically for signing and verification."""
+    raw_url = str(url_override if url_override is not None else (item.get('url') or '')).strip()
+    sp = parse_spotify_url(raw_url)
+    if sp and sp[0] == 'track':
+        url = canonical_spotify_url('track', sp[1])
+        tid = sp[1]
+    else:
+        url = raw_url
+        tid = _strip_control_chars(item.get('id'))[:32]
+    title = _strip_control_chars(item.get('title'))[:200]
+    artist = _strip_control_chars(item.get('artist'))[:160]
+    album = _strip_control_chars(item.get('album'))[:160]
+    dur_raw = item.get('duration')
+    dur = None
+    if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and math.isfinite(float(dur_raw)) and 0 < float(dur_raw) <= 7200:
+        dur = round(float(dur_raw), 3)
+    thumb = item.get('thumbnail')
+    if isinstance(thumb, str) and thumb.startswith('https://') and len(thumb) <= 500:
+        host = (urlsplit(thumb).hostname or '').lower()
+        if host not in MUSIC_COVER_HOSTS:
+            thumb = None
+    else:
+        thumb = None
+    artists = [
+        cleaned[:80]
+        for a in (item.get('artists') or [])
+        if isinstance(a, str) and (cleaned := _strip_control_chars(a))
+    ][:8]
+    if not artists and artist:
+        artists = [artist]
+    return url, tid, title, artist, artists, album, dur, thumb
+
+
+def _search_track_canonical(url, title, artist, duration, exp, *, artists=None, album='', thumbnail=None, tid=''):
     dur_str = '' if duration is None else f'{round(float(duration), 3):.3f}'
-    return f'{url}|{title}|{artist}|{dur_str}|{int(exp)}'
+    payload = [
+        str(url or ''),
+        str(tid or ''),
+        str(title or ''),
+        str(artist or ''),
+        list(artists or []),
+        str(album or ''),
+        dur_str,
+        str(thumbnail or ''),
+        int(exp),
+    ]
+    return json.dumps(payload, separators=(',', ':'), ensure_ascii=False)
 
 
 def _sign_search_track(item, secret_key, *, now=None):
@@ -213,16 +257,11 @@ def _sign_search_track(item, secret_key, *, now=None):
         return dict(item) if isinstance(item, dict) else item
     now_ts = time.time() if now is None else float(now)
     exp = int(now_ts + _SEARCH_TRACK_TTL)
-    raw_url = str(item.get('url') or '').strip()
-    sp = parse_spotify_url(raw_url)
-    url = canonical_spotify_url('track', sp[1]) if (sp and sp[0] == 'track') else raw_url
-    title = _strip_control_chars(item.get('title'))[:200]
-    artist = _strip_control_chars(item.get('artist'))[:160]
-    dur_raw = item.get('duration')
-    dur = None
-    if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and math.isfinite(float(dur_raw)) and 0 < float(dur_raw) <= 7200:
-        dur = round(float(dur_raw), 3)
-    msg = _search_track_canonical(url, title, artist, dur, exp).encode('utf-8')
+    url, tid, title, artist, artists, album, dur, thumb = _normalize_search_track_fields(item)
+    msg = _search_track_canonical(
+        url, title, artist, dur, exp,
+        artists=artists, album=album, thumbnail=thumb, tid=tid,
+    ).encode('utf-8')
     key = secret_key.encode('utf-8') if isinstance(secret_key, str) else bytes(secret_key)
     sig = hmac.new(key, msg, 'sha256').hexdigest()
     signed = dict(item)
@@ -294,6 +333,8 @@ def _cleanup_evicted_jobs(ctx, evicted):
         if oci is not None and hasattr(oci, 'revoke_read_par'):
             try:
                 oci.revoke_read_par(jid)
+                if _oci_src and _oci_src != jid:
+                    oci.revoke_read_par(_oci_src)
             except Exception:
                 pass
         shutil.rmtree(ctx.DATA / jid, ignore_errors=True)
@@ -308,40 +349,19 @@ def _sanitize_search_track(raw_track, url, platform, secret_key=None, *, now=Non
     """
     if not isinstance(raw_track, dict):
         return None
-    title = _strip_control_chars(raw_track.get('title'))[:200]
-    artist = _strip_control_chars(raw_track.get('artist'))[:160]
-    album = _strip_control_chars(raw_track.get('album'))[:160]
-    if not title:
-        return None
-    dur_raw = raw_track.get('duration')
-    dur = None
-    if isinstance(dur_raw, (int, float)) and not isinstance(dur_raw, bool) and math.isfinite(float(dur_raw)) and 0 < float(dur_raw) <= 7200:
-        dur = round(float(dur_raw), 3)
-    thumb = raw_track.get('thumbnail')
-    if isinstance(thumb, str) and thumb.startswith('https://') and len(thumb) <= 500:
-        host = (urlsplit(thumb).hostname or '').lower()
-        if host not in MUSIC_COVER_HOSTS:
-            thumb = None
-    else:
-        thumb = None
-    artists = [
-        cleaned[:80]
-        for a in (raw_track.get('artists') or [])
-        if isinstance(a, str) and (cleaned := _strip_control_chars(a))
-    ][:8]
-    if not artists and artist:
-        artists = [artist]
-    canonical_url = None
-    tid = ''
     if platform == 'Spotify':
         parsed = parse_spotify_url(url)
         if not parsed or parsed[0] != 'track':
             return None
-        tid = parsed[1]
-        canonical_url = canonical_spotify_url('track', tid)
+        target_url = canonical_spotify_url('track', parsed[1])
     elif platform == 'YouTube':
-        canonical_url = url
+        target_url = url
     else:
+        return None
+    canonical_url, tid, title, artist, artists, album, dur, thumb = _normalize_search_track_fields(
+        raw_track, url_override=target_url, platform=platform,
+    )
+    if not title:
         return None
 
     verified = False
@@ -361,7 +381,10 @@ def _sanitize_search_track(raw_track, url, platform, secret_key=None, *, now=Non
         key = secret_key.encode('utf-8') if isinstance(secret_key, str) else bytes(secret_key)
         expected = hmac.new(
             key,
-            _search_track_canonical(canonical_url, title, artist, dur, exp).encode('utf-8'),
+            _search_track_canonical(
+                canonical_url, title, artist, dur, exp,
+                artists=artists, album=album, thumbnail=thumb, tid=tid,
+            ).encode('utf-8'),
             'sha256',
         ).hexdigest()
         if not hmac.compare_digest(sig, expected):
@@ -376,7 +399,7 @@ def _sanitize_search_track(raw_track, url, platform, secret_key=None, *, now=Non
             verified=verified,
         )
     return dict(
-        kind='track', id=_strip_control_chars(raw_track.get('id'))[:32], url=canonical_url,
+        kind='track', id=tid, url=canonical_url,
         title=title, artists=artists, artist=artist, album=album,
         release_year='', duration=dur, thumbnail=thumb,
         verified=verified,
@@ -773,10 +796,32 @@ def register_jobs(ctx):
         )
 
     _MAX_COVER_DOWNLOAD_BYTES = 10 * 1024 * 1024
+    _COVER_FETCH_SEM = threading.BoundedSemaphore(4)
     _YT_THUMB_RE = re.compile(r'^/vi(?:_webp)?/([A-Za-z0-9_-]{11})/')
+    _COVER_HOST_SUFFIXES = (
+        'ytimg.com', 'img.youtube.com', 'googleusercontent.com', 'ggpht.com',
+        'scdn.co', 'spotifycdn.com', 'sndcdn.com',
+        'twimg.com', 'cdninstagram.com', 'fbcdn.net', 'fbsbx.com',
+        'tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokcdn-eu.com', 'tiktokv.com', 'muscdn.com', 'ibytedtos.com', 'byteoversea.com',
+        'redd.it', 'redditmedia.com', 'redditstatic.com',
+        'jtvnw.net', 'ttvnw.net',
+        'pinimg.com', 'bsky.app', 'bsky.network',
+        'vimeocdn.com', 'vimeo.com',
+    )
+
+    def _is_allowed_cover_url(url):
+        if not isinstance(url, str) or not url.startswith('https://') or len(url) > 2048:
+            return False
+        parts = urlsplit(url)
+        host = (parts.hostname or '').lower().rstrip('.')
+        if not host or parts.username or parts.password or parts.port not in (None, 443):
+            return False
+        if host in MUSIC_COVER_HOSTS:
+            return True
+        return any(host == suf or host.endswith('.' + suf) for suf in _COVER_HOST_SUFFIXES)
 
     def _highres_cover_candidates(url):
-        if not isinstance(url, str) or not url.startswith('https://'):
+        if not _is_allowed_cover_url(url):
             return []
         candidates = []
         parts = urlsplit(url)
@@ -793,7 +838,32 @@ def register_jobs(ctx):
             candidates.append(re.sub(r'=w\d+-h\d+[^/?#]*', '=w1200-h1200-l90-rj', url, count=1))
         if url not in candidates:
             candidates.append(url)
-        return candidates
+        return [c for c in candidates if _is_allowed_cover_url(c)]
+
+    def _fetch_cover_bytes(url, *, total_timeout=8.0):
+        deadline = time.monotonic() + total_timeout
+        current_url = url
+        if not _is_allowed_cover_url(current_url):
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.2:
+            return None
+        req = urllib.request.Request(current_url, headers={'User-Agent': _COVER_USER_AGENT})
+        with _safe_cover_urlopen(req, timeout=min(5.0, remaining)) as resp:
+            final_url = getattr(resp, 'geturl', lambda: current_url)()
+            if final_url and not _is_allowed_cover_url(final_url):
+                return None
+            buf = bytearray()
+            while True:
+                if time.monotonic() > deadline:
+                    return None
+                piece = resp.read(65536)
+                if not piece:
+                    break
+                if len(buf) + len(piece) > _MAX_COVER_DOWNLOAD_BYTES:
+                    return None
+                buf.extend(piece)
+            return bytes(buf)
 
     def _sniff_image_bytes(raw):
         if not raw:
@@ -828,21 +898,24 @@ def register_jobs(ctx):
         candidates = _highres_cover_candidates(thumb_url)
         if not candidates:
             return jsonify(error='Bu içerik için indirilebilir kapak görseli bulunamadı.'), 404
+        if not _COVER_FETCH_SEM.acquire(blocking=False):
+            return jsonify(error='Kapak görseli şu an yoğun. Biraz sonra tekrar dene.'), 429
         raw_bytes = None
         mime, ext = None, None
-        for cand in candidates:
-            req = urllib.request.Request(cand, headers={'User-Agent': _COVER_USER_AGENT})
-            try:
-                with _safe_cover_urlopen(req, timeout=8) as resp:
-                    chunk = resp.read(_MAX_COVER_DOWNLOAD_BYTES + 1)
-            except Exception:
-                continue
-            if not chunk or len(chunk) > _MAX_COVER_DOWNLOAD_BYTES:
-                continue
-            det_mime, det_ext = _sniff_image_bytes(chunk)
-            if det_mime and det_ext:
-                raw_bytes, mime, ext = chunk, det_mime, det_ext
-                break
+        try:
+            for cand in candidates:
+                try:
+                    chunk = _fetch_cover_bytes(cand, total_timeout=8.0)
+                except Exception:
+                    continue
+                if not chunk or len(chunk) > _MAX_COVER_DOWNLOAD_BYTES:
+                    continue
+                det_mime, det_ext = _sniff_image_bytes(chunk)
+                if det_mime and det_ext:
+                    raw_bytes, mime, ext = chunk, det_mime, det_ext
+                    break
+        finally:
+            _COVER_FETCH_SEM.release()
         if not raw_bytes or not mime or not ext:
             return jsonify(error='Kapak görseli alınamadı. Daha sonra tekrar dene.'), 502
         stem = branded_stem(
@@ -928,7 +1001,7 @@ def register_jobs(ctx):
     _sse_streams = {}  # stream_id -> (owner, sock, stop_event, client_ip)
     _SSE_OWNER_MAX = 2
     _SSE_IP_MAX = 4
-    _SSE_GLOBAL_MAX = 20
+    _SSE_GLOBAL_MAX = 16
 
     def sse_stats():
         with _sse_lock:
@@ -948,19 +1021,14 @@ def register_jobs(ctx):
             r, _, _ = select.select([sock], [], [], 0)
             if not r:
                 return False
-            was_blocking = sock.getblocking()
-            sock.setblocking(False)
-            try:
-                return sock.recv(1, socket.MSG_PEEK) == b''
-            except BlockingIOError:
-                return False
-            except OSError:
-                return True
-            finally:
+            if hasattr(socket, 'MSG_DONTWAIT'):
                 try:
-                    sock.setblocking(was_blocking)
+                    return sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b''
+                except BlockingIOError:
+                    return False
                 except OSError:
-                    pass
+                    return True
+            return False
         except Exception:
             return False
 
@@ -1130,13 +1198,18 @@ def register_jobs(ctx):
                         or job.get('error_kind') not in ('transient', 'size_limit')):
                     return jsonify(error='Bu işlem kestirmeden yeniden denenemiyor. Bağlantıyı tekrar paylaş.'), 409
                 requested = body.get('quality')
+                file_cap = (
+                    ctx.owner_max_file_bytes(job.get('owner'))
+                    if callable(getattr(ctx, 'owner_max_file_bytes', None))
+                    else ctx.MAX_BYTES
+                )
                 if requested not in (None, 'Tekrar dene'):
                     try:
-                        selected = resolve_quality(job, requested, ctx.MAX_BYTES)
+                        selected = resolve_quality(job, requested, file_cap)
                     except ValueError as error:
                         return jsonify(error=str(error)), 400
                 if (job.get('error_kind') == 'size_limit'
-                        and requested not in alternatives(job, ctx.MAX_BYTES, job.get('quality'))):
+                        and requested not in alternatives(job, file_cap, job.get('quality'))):
                     return jsonify(error='Önerilen daha düşük bir kalite seç.'), 400
             if ctx.work.full():
                 return jsonify(error='İndirme sırası dolu. Daha sonra tekrar dene.'), 429
@@ -1287,7 +1360,9 @@ def register_jobs(ctx):
             sample = _preview_sample_path(job_id, target_video)
             if not sample.is_file():
                 return jsonify(error='Önizleme bulunamadı.'), 404
-        return send_file(sample, mimetype='audio/mpeg', conditional=True)
+        resp = send_file(sample, mimetype='audio/mpeg', conditional=True)
+        resp.headers['Cache-Control'] = 'private, no-store'
+        return resp
 
     bp.post(base + '/api/jobs/<job_id>/download')(download)
 
@@ -1643,10 +1718,12 @@ def register_jobs(ctx):
         rmtree_dir = False
         cancel_prewarm_now = False
         was_active = False
+        oci_src_id = None
         with ctx.lock:
             job = owned_job(job_id)
             if not job:
                 return jsonify(error='İşlem bulunamadı.'), 404
+            oci_src_id = job.get('_oci_source_job_id')
             in_worker_state = job['status'] in ('inspecting', 'downloading', 'cancelling')
             discarded = 0 if in_worker_state else ctx.work.discard(job_id)
             if in_worker_state or (job.get('_action') == 'preview' and not discarded):
@@ -1674,6 +1751,8 @@ def register_jobs(ctx):
         if getattr(ctx, 'oci_downloads', None) is not None and hasattr(ctx.oci_downloads, 'revoke_read_par'):
             try:
                 ctx.oci_downloads.revoke_read_par(job_id)
+                if oci_src_id and oci_src_id != job_id:
+                    ctx.oci_downloads.revoke_read_par(oci_src_id)
             except Exception:
                 pass
         if rmtree_dir:
@@ -1694,6 +1773,7 @@ def register_jobs(ctx):
         exclude_id = body.get('exclude_id') if isinstance(body.get('exclude_id'), str) else ''
         removable = ('complete', 'error', 'cancelled', 'ready') if include_ready else ('complete', 'error', 'cancelled')
         cleared_keys = []
+        cleared_oci_sources = {}
         with ctx.lock:
             for key, job in list(ctx.jobs.items()):
                 if key == exclude_id:
@@ -1701,6 +1781,8 @@ def register_jobs(ctx):
                 if job['owner'] == session.get('owner') and job['status'] in removable:
                     if job.get('_action'):
                         continue
+                    if job.get('_oci_source_job_id'):
+                        cleared_oci_sources[key] = job.get('_oci_source_job_id')
                     ctx.work.discard(key)
                     ctx.jobs.pop(key, None)
                     ctx.state.delete(key)
@@ -1718,6 +1800,9 @@ def register_jobs(ctx):
             if oci is not None and hasattr(oci, 'revoke_read_par'):
                 try:
                     oci.revoke_read_par(key)
+                    src_id = cleared_oci_sources.get(key)
+                    if src_id and src_id != key:
+                        oci.revoke_read_par(src_id)
                 except Exception:
                     pass
             shutil.rmtree(ctx.DATA / key, ignore_errors=True)
@@ -1774,13 +1859,14 @@ def register_jobs(ctx):
         return jsonify(ok=True, count=count), 202
 
     _archive_build_sem = threading.Semaphore(2)
-    _archive_stream_sem = threading.Semaphore(4)
+    _archive_stream_sem = threading.Semaphore(3)
     _archive_state_lock = threading.Lock()
     _archive_active_by_owner = {}
+    _archive_active_by_guest_net = {}
     _archive_active_guests = 0
     _archive_reserved_bytes = 0
     _ARCHIVE_MAX_PER_OWNER = 1
-    _ARCHIVE_MAX_GUESTS = 1
+    _ARCHIVE_MAX_GUESTS = 2
 
     @bp.get(base + '/api/queue/archive')
     def queue_archive():
@@ -1868,7 +1954,8 @@ def register_jobs(ctx):
 
         owner_key = str(owner or '')
         is_guest = (not g.video_user) or owner_key.startswith('guest:')
-        archive_limit_key = f"member:{g.video_user['id']}" if g.video_user else f"guest-network:{ctx.guest_network()}"
+        guest_net = ctx.guest_network() if is_guest else ''
+        archive_limit_key = f"member:{g.video_user['id']}" if g.video_user else f"guest-network:{guest_net}"
         if ctx.accounts.limited('queue-archive', archive_limit_key, 10, 600):
             return jsonify(error='Çok fazla toplu ZIP isteği yapıldı. Birkaç dakika sonra tekrar dene.'), 429
         if not _archive_stream_sem.acquire(blocking=False):
@@ -1882,7 +1969,10 @@ def register_jobs(ctx):
                 _archive_build_sem.release()
                 _archive_stream_sem.release()
                 return jsonify(error='Aynı anda yalnızca bir toplu ZIP indirebilirsin.'), 429
-            if is_guest and _archive_active_guests >= _ARCHIVE_MAX_GUESTS:
+            if is_guest and (
+                _archive_active_guests >= _ARCHIVE_MAX_GUESTS
+                or _archive_active_by_guest_net.get(guest_net, 0) >= 1
+            ):
                 _archive_build_sem.release()
                 _archive_stream_sem.release()
                 return jsonify(error='Başka bir toplu ZIP hazırlanıyor. Biraz sonra tekrar dene.'), 429
@@ -1897,6 +1987,7 @@ def register_jobs(ctx):
             _archive_active_by_owner[owner_key] = _archive_active_by_owner.get(owner_key, 0) + 1
             if is_guest:
                 _archive_active_guests += 1
+                _archive_active_by_guest_net[guest_net] = _archive_active_by_guest_net.get(guest_net, 0) + 1
             _archive_reserved_bytes += reserve_total
 
         tmp_path = None
@@ -1936,6 +2027,11 @@ def register_jobs(ctx):
                         _archive_active_by_owner[owner_key] = left
                     if is_guest:
                         _archive_active_guests = max(0, _archive_active_guests - 1)
+                        g_left = _archive_active_by_guest_net.get(guest_net, 0) - 1
+                        if g_left <= 0:
+                            _archive_active_by_guest_net.pop(guest_net, None)
+                        else:
+                            _archive_active_by_guest_net[guest_net] = g_left
                     _archive_reserved_bytes = max(0, _archive_reserved_bytes - reserved_held)
                     reserved_held = 0
                 _archive_stream_sem.release()
@@ -1950,8 +2046,13 @@ def register_jobs(ctx):
         try:
             used_arcnames = set()
             packed_count = 0
+            packed_bytes = 0
+            max_archive_bytes = 5 * 1024 ** 3
+            build_deadline = ctx.time.monotonic() + 240.0
             with zipfile.ZipFile(tmp_path, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
                 for job, target, oci_id in files_to_pack:
+                    if ctx.time.monotonic() > build_deadline:
+                        break
                     _, filename, _ = download_details(job)
                     stem, dot, ext = filename.rpartition('.')
                     if not dot:
@@ -1965,7 +2066,11 @@ def register_jobs(ctx):
                     wrote = False
                     if target is not None:
                         try:
+                            part_len = target.stat().st_size
+                            if packed_bytes + part_len > max_archive_bytes:
+                                continue
                             zf.write(target, arcname=arcname)
+                            packed_bytes += part_len
                             wrote = True
                         except FileNotFoundError:
                             continue
@@ -1976,9 +2081,24 @@ def register_jobs(ctx):
                         part_fd, part_path = tempfile.mkstemp(prefix='akis-oci-part-', dir=str(ctx.DATA))
                         os.close(part_fd)
                         try:
-                            with urllib.request.urlopen(dl_url, timeout=180) as resp, open(part_path, 'wb') as out_f:
-                                shutil.copyfileobj(resp, out_f, length=256 * 1024)
+                            remaining_bytes = max_archive_bytes - packed_bytes
+                            part_cap = min(remaining_bytes, getattr(ctx, 'MAX_BYTES', 2 * 1024 ** 3))
+                            if part_cap <= 0:
+                                continue
+                            part_written = 0
+                            with urllib.request.urlopen(dl_url, timeout=30) as resp, open(part_path, 'wb') as out_f:
+                                while True:
+                                    if ctx.time.monotonic() > build_deadline:
+                                        raise TimeoutError('archive build deadline')
+                                    chunk = resp.read(256 * 1024)
+                                    if not chunk:
+                                        break
+                                    part_written += len(chunk)
+                                    if part_written > part_cap:
+                                        raise ValueError('archive part exceeded limit')
+                                    out_f.write(chunk)
                             zf.write(part_path, arcname=arcname)
+                            packed_bytes += part_written
                             wrote = True
                         except Exception:
                             continue
@@ -2477,14 +2597,14 @@ def register_jobs(ctx):
         body_classes = 'share-page has-scene-ambient' if thumb_esc else 'share-page'
         shell_classes = f'share-cinema {aspect_class}' + (' has-ambient' if thumb_esc else '')
         size_badge = f'<span class="share-cta-size">{size_esc}</span>' if size_esc else ''
-        s_share = i18n.t('share.title_badge', share_lang, default='Paylaşım')
-        s_home_aria = i18n.t('share.home_aria', share_lang, default='Linkten ana sayfa')
-        s_theme_aria = i18n.t('theme.to_light', share_lang, default='Açık temaya geç')
-        s_dl = i18n.t('share.download_file', share_lang, default='Dosyayı indir')
-        s_copy = i18n.t('share.copy_link', share_lang, default='Bağlantıyı kopyala')
-        s_go = i18n.t('share.go_home', share_lang, default='Linkten’e git')
-        s_foot = i18n.t('share.footer_note', share_lang, default='Geçici paylaşım bağlantısı · Süre dolduğunda dosya otomatik silinir.')
-        s_kbd = i18n.t('share.shortcuts_hint', share_lang, default='Boşluk: Oynat · M: Ses · F: Tam ekran')
+        s_share = _html.escape(i18n.t('share.title_badge', share_lang, default='Paylaşım'), quote=True)
+        s_home_aria = _html.escape(i18n.t('share.home_aria', share_lang, default='Linkten ana sayfa'), quote=True)
+        s_theme_aria = _html.escape(i18n.t('theme.to_light', share_lang, default='Açık temaya geç'), quote=True)
+        s_dl = _html.escape(i18n.t('share.download_file', share_lang, default='Dosyayı indir'), quote=True)
+        s_copy = _html.escape(i18n.t('share.copy_link', share_lang, default='Bağlantıyı kopyala'), quote=True)
+        s_go = _html.escape(i18n.t('share.go_home', share_lang, default='Linkten’e git'), quote=True)
+        s_foot = _html.escape(i18n.t('share.footer_note', share_lang, default='Geçici paylaşım bağlantısı · Süre dolduğunda dosya otomatik silinir.'), quote=True)
+        s_kbd = _html.escape(i18n.t('share.shortcuts_hint', share_lang, default='Boşluk: Oynat · M: Ses · F: Tam ekran'), quote=True)
         body = f"""<!doctype html>
 <html lang="{_html.escape(share_lang)}">
 <head>
@@ -2509,9 +2629,9 @@ def register_jobs(ctx):
   <meta name="twitter:image:alt" content="{og_alt_esc}">
   <title>{title_esc} · {s_share} · Linkten</title>
   <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
-  <script src="static/i18n.js?v=2626874"></script>
-  <script src="static/theme.js?v=7419219"></script>
-  <link rel="stylesheet" href="static/style.css?v=5512136">
+  <script src="static/i18n.js?v=4631434"></script>
+  <script src="static/theme.js?v=6229472"></script>
+  <link rel="stylesheet" href="static/style.css?v=1873762">
   <link rel="stylesheet" href="static/share.css?v=8790385">
   <script src="static/share.js?v=6673298" defer></script>
 </head>

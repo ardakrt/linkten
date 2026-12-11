@@ -18,7 +18,7 @@ from .download_errors import DownloadError, TransientError
 from .instagram_photos import prepare_images
 from .ios_media import prepare_photos
 from .job_state import JobQueue, JobState
-from .mailer import send_ban_email, send_security_alert_email, send_subscription_email, send_verification_email
+from .mailer import send_ban_email, send_password_reset_email, send_security_alert_email, send_subscription_email, send_verification_email
 from . import network_guard
 from .network_guard import validate_destination
 from .oci_downloads import OciDownloads
@@ -74,7 +74,7 @@ def init_runtime(ctx):
     work = JobQueue(jobs, state, maximum=global_queue_max)
     bucket = os.environ.get('AKIS_OCI_BUCKET', '').strip()
     oci_downloads = OciDownloads(
-        state, bucket, int(os.environ.get('AKIS_OCI_MAX_BYTES', '10000000000')), flask_app.logger,
+        state, bucket, int(os.environ.get('AKIS_OCI_MAX_BYTES', '18000000000')), flask_app.logger,
     ) if bucket else None
     remote_worker_url = os.environ.get('AKIS_REMOTE_WORKER_URL', '').strip()
     remote_worker_token = os.environ.get('AKIS_REMOTE_WORKER_TOKEN', '').strip()
@@ -118,6 +118,7 @@ def init_runtime(ctx):
         reuse_metadata=reuse_metadata,
         reuse_output=reuse_output,
         send_verification_email=send_verification_email,
+        send_password_reset_email=send_password_reset_email,
         send_subscription_email=send_subscription_email,
         send_ban_email=send_ban_email,
         send_security_alert_email=send_security_alert_email,

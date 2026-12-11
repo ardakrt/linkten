@@ -12,14 +12,14 @@ from .media import extension
 ACTIVE = ('queued', 'inspecting', 'downloading', 'cancelling')
 MAX_BYTES = 2 * 1024 ** 3
 TTL = 3600
-MEMBER_PENDING = 4
+MEMBER_PENDING = 3
 SPOTIFY_MEMBER_PENDING = 90
 GUEST_PENDING = 1
 GUEST_IP_PENDING = 2
 GUEST_GLOBAL_PENDING = 4
-MEMBER_DISK_BYTES = 3 * 1024 ** 3
+MEMBER_DISK_BYTES = 4 * 1024 ** 3
 MEMBER_MAX_DURATION = 2700
-GUEST_DISK_BYTES = 300 * 1024 * 1024
+GUEST_DISK_BYTES = 500 * 1024 * 1024
 GUEST_MAX_DURATION = 900
 MIN_FREE_BYTES = 4 * MAX_BYTES + 1024 ** 3  # Two transfers with merge space and a 1 GiB reserve.
 INFLIGHT_VIDEO_RESERVE_BYTES = 64 * 1024 * 1024
@@ -93,7 +93,7 @@ def register_quota_policy(ctx):
         if isinstance(explicit, int) and explicit > 0:
             return explicit
         is_guest_job = str(job.get('owner') or '').startswith('guest:')
-        cap = ctx.GUEST_DISK_BYTES if is_guest_job else ctx.MAX_BYTES
+        cap = owner_max_file_bytes(job.get('owner')) if not is_guest_job else ctx.GUEST_DISK_BYTES
         mode = job.get('mode') or 'video'
         estimates = job.get('estimates') if isinstance(job.get('estimates'), dict) else {}
         q = job.get('quality') if job.get('quality') is not None else job.get('requested_quality')
@@ -192,6 +192,28 @@ def register_quota_policy(ctx):
             return ent['quotas'].get('disk_bytes', default_plus_disk)
         return ctx.MEMBER_DISK_BYTES
 
+    def owner_max_duration(owner):
+        if isinstance(owner, str) and owner.startswith('guest:'):
+            return ctx.GUEST_MAX_DURATION
+        ent = owner_entitlements(owner)
+        plus_dur = subscriptions.PLANS['plus']['quotas'].get('max_duration_seconds', 7200)
+        if ent and ent.get('unlimited'):
+            return plus_dur
+        if ent and ent.get('is_plus'):
+            return int((ent.get('quotas') or {}).get('max_duration_seconds', plus_dur))
+        return ctx.MEMBER_MAX_DURATION
+
+    def owner_max_file_bytes(owner):
+        if isinstance(owner, str) and owner.startswith('guest:'):
+            return ctx.GUEST_DISK_BYTES
+        ent = owner_entitlements(owner)
+        plus_file = subscriptions.PLANS['plus']['quotas'].get('max_file_bytes', 4 * 1024 ** 3)
+        if ent and ent.get('unlimited'):
+            return plus_file
+        if ent and ent.get('is_plus'):
+            return int((ent.get('quotas') or {}).get('max_file_bytes', plus_file))
+        return ctx.MAX_BYTES
+
     def admit_work(owner, amount=1, *, spotify_audio=False, count_budget=True, reserve_bytes=0):
         """Caller holds lock; all routes and retries share this reservation check."""
         is_guest = owner.startswith('guest:')
@@ -238,8 +260,9 @@ def register_quota_policy(ctx):
         current_bytes = ctx.owner_bytes(owner)
         if current_bytes >= disk_limit or (extra_reserve > 0 and current_bytes + extra_reserve > disk_limit):
             free_gb = max(1, round(ctx.MEMBER_DISK_BYTES / (1024 ** 3)))
+            guest_mb = max(1, round(ctx.GUEST_DISK_BYTES / (1024 ** 2)))
             if is_guest:
-                raise JoinPrompt(f'Misafir kotan (300 MB) doldu. Ücretsiz kayıt olursan {free_gb} GB kotayla daha fazla dosyayı saklayabilirsin.')
+                raise JoinPrompt(f'Misafir kotan ({guest_mb} MB) doldu. Ücretsiz kayıt olursan {free_gb} GB kotayla daha fazla dosyayı saklayabilirsin.')
             if not is_plus:
                 plus_gb = max(1, round(plus_quotas['disk_bytes'] / (1024 ** 3)))
                 raise PlusUpgradePrompt(f'Free plan dosya kotan ({free_gb} GB) doldu. Ücretsiz Linkten+ ile {plus_gb} GB alana çıkabilirsin.')
@@ -263,10 +286,12 @@ def register_quota_policy(ctx):
             invalidate_owner_bytes(owner)
             return
         if ctx.accounts.limited(budget_bucket, budget_owner, budget_max, 3600, amount):
+            free_hr = int(free_quotas.get('hourly_jobs', 45))
+            plus_hr = int(plus_quotas.get('hourly_jobs', 180))
             if is_guest:
-                raise JoinPrompt('Misafir olarak saatte 10 işlem hazırlayabilirsin. Bu sınıra ulaştın; ücretsiz kayıt olursan saatte 60 işleme çıkabilirsin.')
+                raise JoinPrompt(f'Misafir olarak saatte 10 işlem hazırlayabilirsin. Bu sınıra ulaştın; ücretsiz kayıt olursan saatte {free_hr} işleme çıkabilirsin.')
             if not is_plus:
-                raise PlusUpgradePrompt('Free plan saatlik işlem sınırına (60 işlem/saat) ulaştın. Ücretsiz Linkten+ ile saatte 200 işleme çıkabilirsin.')
+                raise PlusUpgradePrompt(f'Free plan saatlik işlem sınırına ({free_hr} işlem/saat) ulaştın. Ücretsiz Linkten+ ile saatte {plus_hr} işleme çıkabilirsin.')
             raise ValueError('Saatlik işlem sınırına ulaştın. Kısa bir aradan sonra tekrar deneyebilirsin.')
         invalidate_owner_bytes(owner)
 
@@ -360,6 +385,8 @@ def register_quota_policy(ctx):
         admit_work=admit_work,
         owner_entitlements=owner_entitlements,
         member_disk_limit=member_disk_limit,
+        owner_max_duration=owner_max_duration,
+        owner_max_file_bytes=owner_max_file_bytes,
         is_vip_owner=is_vip_owner,
         invalidate_member_jobs=invalidate_member_jobs,
     ).items():

@@ -72,11 +72,30 @@
     const audioQuality = item.quality === 'lossless' ? (window.__t ? window.__t('js.lossless', 'Kayıpsız') : 'Kayıpsız') : `${item.quality} kbps`;
     const quality = isImage ? (window.__t ? window.__t('js.photo', 'Fotoğraf'):'Fotoğraf') : item.mode === 'audio' ? (item.quality ? `${audioFmt} · ${audioQuality}` : audioFmt) : item.quality === 'best' ? (window.__t ? window.__t('js.source_quality', 'Kaynak kalitesi'):'Kaynak kalitesi') : `${item.quality}p`;
     const date = new Date(item.downloaded * 1000);
-    const fileState = item.available ? (window.__t?.('js.ready_2','Hazır')||'Hazır') : (window.__t?.('js.file_expired','Süresi doldu')||'Süresi doldu');
-    const metaText = [fileState, item.platform, quality, Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat((window.LinktenI18n?.getLocale?.()||'tr-TR'), { day: 'numeric', month: 'short' }).format(date) : ''].filter(Boolean).join(' · ');
-    const platSvg = typeof createPlatformSvg === 'function' ? createPlatformSvg(item.platform, item.url || '', 12) : null;
-    if (platSvg) meta.append(platSvg, document.createTextNode(metaText));
-    else meta.textContent = metaText;
+    const fileState = item.available ? (window.__t?.('js.ready_2','Hazır')||'Hazır') : '';
+    const dateLabel = Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat((window.LinktenI18n?.getLocale?.()||'tr-TR'), { day: 'numeric', month: 'short' }).format(date) : '';
+    const safeUrl = typeof item.url === 'string' && /^https?:\/\//i.test(item.url.trim()) ? item.url.trim() : '';
+    const platSvg = typeof createPlatformSvg === 'function' ? createPlatformSvg(item.platform, safeUrl, 12) : null;
+    const restText = [fileState, quality, dateLabel].filter(Boolean).join(' · ');
+    if (item.platform) {
+      if (safeUrl) {
+        const sourceLink = document.createElement('a');
+        sourceLink.className = 'home-recent-source';
+        sourceLink.href = safeUrl;
+        sourceLink.target = '_blank';
+        sourceLink.rel = 'noopener noreferrer';
+        if (platSvg) sourceLink.append(platSvg);
+        sourceLink.append(document.createTextNode(item.platform));
+        meta.append(sourceLink);
+      } else {
+        if (platSvg) meta.append(platSvg);
+        meta.append(document.createTextNode(item.platform));
+      }
+      if (restText) meta.append(document.createTextNode(`· ${restText}`));
+    } else if (restText) {
+      if (platSvg) meta.append(platSvg);
+      meta.append(document.createTextNode(restText));
+    }
     copy.append(title, meta);
     const action = document.createElement(item.available ? 'a' : 'button');
     action.className = 'quiet home-recent-action';
@@ -263,9 +282,9 @@
   document.querySelector?.('.home-connections')?.addEventListener('click', (event) => {
     const link = event.target.closest('a');
     if (!link) return;
-    if (document.getElementById('homeConnectionAccess')?.hidden === false && typeof openLoginPanel === 'function') {
+    if (!document.body.classList.contains('authenticated') && typeof openLoginPanel === 'function') {
       event.preventDefault();
-      openLoginPanel(false, (window.__t ? window.__t('js.sign_in_or_sign_up_for_2', 'iPhone kestirmesi ve Chrome eklentisi kurulumuna erişmek için hesabına giriş yap veya ücretsiz kayıt ol.'):'iPhone kestirmesi ve Chrome eklentisi kurulumuna erişmek için hesabına giriş yap veya ücretsiz kayıt ol.'));
+      openLoginPanel(false, (window.__t ? window.__t('js.sign_in_or_sign_up_for_2', 'iPhone için Linkten ve Chrome eklentisi kurulumuna erişmek için hesabına giriş yap veya ücretsiz kayıt ol.'):'iPhone için Linkten ve Chrome eklentisi kurulumuna erişmek için hesabına giriş yap veya ücretsiz kayıt ol.'));
     }
   });
   window.addEventListener('focus', refresh);
@@ -305,4 +324,189 @@
     new MutationObserver(syncCoverState).observe(pageAmbientImg, { attributes: true, attributeFilter: ['src', 'hidden'] });
     syncCoverState();
   }
+
+  // Guest homepage showcase interactions (platform popover bridge, studio & music previews, CTAs).
+  const scrollBehavior = () => (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'instant' : 'smooth');
+
+  document.getElementById('guestMorePlatformsBtn')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const trigger = document.getElementById('platformsToggle');
+    if (!trigger) return;
+    if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+    trigger.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
+  });
+
+  document.getElementById('guestScrollCue')?.addEventListener('click', (event) => {
+    const target = document.getElementById('guestShowcase');
+    if (!target) return;
+    event.preventDefault();
+    target.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+  });
+  document.getElementById('guestMusicScrollCue')?.addEventListener('click', (event) => {
+    const target = document.getElementById('guestShowcase');
+    if (!target) return;
+    event.preventDefault();
+    target.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+  });
+
+  document.querySelectorAll('#guestMusicFoot .guest-quick-search').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const q = (btn.dataset.quickQuery || '').trim();
+      const input = document.getElementById('musicQuery');
+      const form = document.getElementById('musicSearchForm');
+      if (!q || !input || !form) return;
+      input.value = q;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      document.getElementById('workspaceShell')?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
+    });
+  });
+
+  const studioStage = document.getElementById('gsStudioStage');
+  const trimMeta = document.getElementById('gsTrimMeta');
+  function renderTrimMeta() {
+    if (!studioStage || !trimMeta) return;
+    const preset = studioStage.dataset.gsTrim || 'clip';
+    const lt = (k, d) => (window.__t ? window.__t(k, d) : d);
+    if (preset === 'full') trimMeta.textContent = lt('js.gs_trim_duration_full', 'Tamamı · 03:45');
+    else if (preset === 'gif') trimMeta.textContent = lt('js.gs_trim_duration_gif', '18 sn klip · GIF / WebP');
+    else trimMeta.textContent = lt('js.gs_trim_duration_clip', '54 sn seçildi · MP4');
+  }
+  function setStudioTrim(preset) {
+    if (!studioStage) return;
+    const next = (preset === 'full' || preset === 'gif') ? preset : 'clip';
+    studioStage.dataset.gsTrim = next;
+    studioStage.querySelectorAll('[data-gs-trim-preset]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.gsTrimPreset === next));
+    });
+    renderTrimMeta();
+  }
+  if (studioStage) {
+    studioStage.querySelectorAll('[data-gs-studio-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.gsStudioMode === 'audio' ? 'audio' : 'video';
+        studioStage.dataset.gsMode = mode;
+        studioStage.querySelectorAll('[data-gs-studio-mode]').forEach((t) => {
+          t.setAttribute('aria-selected', String(t.dataset.gsStudioMode === mode));
+        });
+        studioStage.querySelectorAll('[data-gs-grid]').forEach((grid) => {
+          grid.hidden = grid.dataset.gsGrid !== mode;
+        });
+      });
+    });
+    studioStage.querySelectorAll('.gs-q-tile').forEach((tile) => {
+      tile.addEventListener('click', () => {
+        const grid = tile.closest('.gs-quality-grid');
+        if (!grid) return;
+        grid.querySelectorAll('.gs-q-tile').forEach((other) => {
+          other.setAttribute('aria-pressed', String(other === tile));
+        });
+        if (tile.dataset.gsQ === 'gif') setStudioTrim('gif');
+      });
+    });
+    studioStage.querySelectorAll('[data-gs-trim-preset]').forEach((chip) => {
+      chip.addEventListener('click', () => setStudioTrim(chip.dataset.gsTrimPreset));
+    });
+    renderTrimMeta();
+  }
+
+  const checkPath = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="m5 12 5 5 9-9"/></svg>';
+  const plusPath = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 5v14M5 12h14"/></svg>';
+  const musicPreviewRenderers = [];
+  function initMusicPreviewStage(stage) {
+    if (!stage) return;
+    const countEl = stage.querySelector('#gsMusicCount, [data-gs-music-count]');
+    const renderCount = () => {
+      if (!countEl) return;
+      const count = stage.querySelectorAll('.gs-track-row.is-selected').length;
+      const lt = (k, d, p) => (window.__t ? window.__t(k, d, p) : d);
+      countEl.textContent = count > 0
+        ? lt('js.gs_selected_tracks', '{count} seçildi · 320 kbps MP3', { count })
+        : lt('js.gs_no_tracks_selected', 'Parça seçmek için tıkla · 320 kbps');
+    };
+    stage.querySelectorAll('[data-gs-music-source]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const src = tab.dataset.gsMusicSource || 'all';
+        stage.dataset.gsSource = src;
+        stage.querySelectorAll('[data-gs-music-source]').forEach((t) => {
+          t.setAttribute('aria-selected', String(t.dataset.gsMusicSource === src));
+        });
+        stage.querySelectorAll('.gs-track-row').forEach((item) => {
+          item.classList.toggle('is-dimmed', src !== 'all' && item.dataset.gsTrackSource !== src);
+        });
+      });
+    });
+    stage.querySelectorAll('.gs-track-row').forEach((item) => {
+      item.addEventListener('click', () => {
+        const next = !item.classList.contains('is-selected');
+        item.classList.toggle('is-selected', next);
+        item.setAttribute('aria-pressed', String(next));
+        const badge = item.querySelector('.gs-track-state');
+        if (badge) badge.innerHTML = next ? checkPath : plusPath;
+        renderCount();
+      });
+    });
+    renderCount();
+    musicPreviewRenderers.push(renderCount);
+  }
+  initMusicPreviewStage(document.getElementById('gsMusicStage'));
+  initMusicPreviewStage(document.getElementById('gsmCatalogStage'));
+
+  const packStage = document.getElementById('gsmPackStage');
+  const packStatus = document.getElementById('gsmPackStatus');
+  function renderPackStatus() {
+    if (!packStage || !packStatus) return;
+    const fmt = packStage.dataset.gsmFmt || 'mp3';
+    const lt = (k, d) => (window.__t ? window.__t(k, d) : d);
+    if (fmt === '192') packStatus.textContent = lt('js.gsm_pack_status_192', '192 kbps · Dengeli MP3 · Tek dosya veya ZIP');
+    else if (fmt === 'flac') packStatus.textContent = lt('js.gsm_pack_status_flac', 'FLAC · Kayıpsız ses · Arşiv kalitesi');
+    else if (fmt === 'wav') packStatus.textContent = lt('js.gsm_pack_status_wav', 'WAV · Sıkıştırmasız stüdyo (DAW)');
+    else packStatus.textContent = lt('js.gsm_pack_status_mp3', '320 kbps · Stüdyo MP3 · Tek dosya veya ZIP');
+  }
+  if (packStage) {
+    packStage.querySelectorAll('[data-gsm-q]').forEach((tile) => {
+      tile.addEventListener('click', () => {
+        const fmt = tile.dataset.gsmQ || 'mp3';
+        packStage.dataset.gsmFmt = fmt;
+        packStage.querySelectorAll('[data-gsm-q]').forEach((other) => {
+          other.setAttribute('aria-pressed', String(other === tile));
+        });
+        renderPackStatus();
+      });
+    });
+    renderPackStatus();
+  }
+
+  window.addEventListener('linkten:lang-change', () => {
+    renderTrimMeta();
+    renderPackStatus();
+    musicPreviewRenderers.forEach((fn) => fn());
+  });
+
+  document.getElementById('gsTrySearchBtn')?.addEventListener('click', () => {
+    const searchTab = document.getElementById('modeSearchTab');
+    if (searchTab && searchTab.getAttribute('aria-selected') !== 'true') searchTab.click();
+    const shell = document.getElementById('workspaceShell');
+    shell?.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
+    setTimeout(() => document.getElementById('musicQuery')?.focus({ preventScroll: true }), 260);
+  });
+
+  document.getElementById('gsmFocusSearchBtn')?.addEventListener('click', () => {
+    const shell = document.getElementById('workspaceShell');
+    shell?.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
+    setTimeout(() => document.getElementById('musicQuery')?.focus({ preventScroll: true }), 260);
+  });
+
+  document.getElementById('gsGuestTryBtn')?.addEventListener('click', () => {
+    const inSearch = document.getElementById('intakeModeSwitch')?.dataset.mode === 'search';
+    const shell = document.getElementById('workspaceShell');
+    shell?.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
+    setTimeout(() => document.getElementById(inSearch ? 'musicQuery' : 'url')?.focus({ preventScroll: true }), 260);
+  });
+
+  ['gsSetupAccountBtn', 'gsmAccountBtn', 'gsMemberSignupBtn', 'gsPlusSignupBtn'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', () => {
+      if (typeof openLoginPanel === 'function') openLoginPanel(true);
+    });
+  });
 })();

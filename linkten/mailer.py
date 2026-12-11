@@ -220,6 +220,54 @@ def email_html_template(code, purpose, ip_address='', *, lang=None):
     )
 
 
+def password_reset_link_email_template(reset_url, *, ip_address='', lang=None):
+    lang = _resolve_lang(lang)
+    loc = _mailer_loc(lang)
+    clean_ip = str(ip_address or '').strip()[:64]
+    ip_line = (
+        f'<br><span style="color:#8a919e;font-size:13px;">'
+        + loc['reset_link_ip_html'].format(ip=html.escape(clean_ip))
+        + '</span>'
+        if clean_ip else ''
+    )
+    status_label = loc['reset_link_status']
+    headline = loc['reset_link_headline']
+    body_html = loc['reset_link_body'] + ip_line
+    preheader = loc['reset_link_preheader']
+    cta_label = loc['reset_link_cta']
+    kicker = loc['reset_link_kicker']
+    fallback_label = loc['reset_link_fallback_label']
+    footnote = loc['reset_link_footnote']
+    footer_tag = loc['code_footer_tag']
+    safe_url = html.escape(str(reset_url))
+
+    content_html = f"""              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse: collapse;">
+                <tr>
+                  <td class="em-line" style="padding: 16px 0; border-top: 1px solid #eceef2; border-bottom: 1px solid #eceef2;">
+                    <div class="em-soft" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #8a919e; margin-bottom: 8px;">{kicker}</div>
+                    <div class="em-muted" style="font-size: 12.5px; line-height: 1.55; color: #555b66; margin-bottom: 6px;">{html.escape(fallback_label)}</div>
+                    <a href="{safe_url}" class="em-ink" style="font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.5; color: #111318; word-break: break-all; text-decoration: underline;">{safe_url}</a>
+                  </td>
+                </tr>
+              </table>"""
+
+    return _editorial_shell(
+        title=headline,
+        preheader=preheader,
+        status_label=status_label,
+        status_color='#555b66',
+        headline=headline,
+        body_html=body_html,
+        content_html=content_html,
+        footnote_html=footnote,
+        is_plus=False,
+        cta_label=cta_label,
+        cta_url=str(reset_url),
+        footer_tag=footer_tag,
+        lang=lang,
+    )
+
+
 def subscription_email_template(event_type, *, display_name='', period_end=None, lang=None):
     lang = _resolve_lang(lang)
     loc = _mailer_loc(lang)
@@ -384,6 +432,9 @@ def send_ban_email(to_email, *, reason='', banned_at=None, ban_expires=0, unban=
 
 def send_email(to_email, subject, text_content, html_content=None, reply_to=None):
     """Send a transactional email. Never logs verification codes or credentials."""
+    if not isinstance(to_email, str) or not to_email.strip() or any(ord(c) < 32 or ord(c) == 127 for c in to_email):
+        return False, 'INVALID_RECIPIENT'
+    to_email = to_email.strip()
     cfg = smtp_config()
     if not cfg['host'] or not cfg['user']:
         print(f'SMTP is not configured; message to {to_email} was not sent.')
@@ -443,6 +494,17 @@ def send_verification_email(to_email, code, purpose='register', ip_address='', *
     ip_txt = ('\n' + loc['code_ip_text'].format(ip=clean_ip)) if clean_ip else ''
     text_content = loc['code_text_body'].format(code=code, ip_txt=ip_txt)
     html_content = email_html_template(code, purpose, ip_address=clean_ip, lang=lang)
+    return send_email(to_email, subject, text_content, html_content)
+
+
+def send_password_reset_email(to_email, reset_url, ip_address='', *, lang=None):
+    lang = _resolve_lang(lang)
+    loc = _mailer_loc(lang)
+    clean_ip = str(ip_address or '').strip()[:64]
+    subject = loc['reset_link_subject']
+    ip_txt = ('\n' + loc['reset_link_ip_text'].format(ip=clean_ip)) if clean_ip else ''
+    text_content = loc['reset_link_text_body'].format(url=reset_url, ip_txt=ip_txt)
+    html_content = password_reset_link_email_template(reset_url, ip_address=clean_ip, lang=lang)
     return send_email(to_email, subject, text_content, html_content)
 
 

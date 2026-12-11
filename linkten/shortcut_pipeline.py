@@ -14,7 +14,7 @@ from flask import g, request
 from .ios_media import efg_duration, native_format, native_format_for_height
 from .media import extension, output_options
 
-SHORTCUT_WAIT_GLOBAL_MAX = 8
+SHORTCUT_WAIT_GLOBAL_MAX = 6
 SHORTCUT_WAIT_MEMBER_MAX = 2
 
 

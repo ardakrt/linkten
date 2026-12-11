@@ -5,6 +5,8 @@ import os
 import re
 from pathlib import Path
 import subprocess
+
+from .process_runner import sanitized_child_env
 from urllib.parse import parse_qs, urlparse
 
 
@@ -293,7 +295,7 @@ def inspect_streams(file, tools):
         '-protocol_whitelist', 'file,pipe',
         '-show_entries', 'stream=codec_type,codec_name,codec_tag_string,pix_fmt,width,height,bit_rate,duration:format=duration',
         '-of', 'json', str(file),
-    ], capture_output=True, text=True, timeout=15, check=True)
+    ], capture_output=True, text=True, timeout=15, check=True, env=sanitized_child_env())
     parsed = json.loads(result.stdout)
     streams = parsed.get('streams') or []
     fmt_dur = (parsed.get('format') or {}).get('duration')

@@ -167,9 +167,14 @@ class SecQuotaHardeningTests(unittest.TestCase):
     def test_self_service_plus_and_free_quotas_aligned_below_global_caps(self):
         free_q = subscriptions.PLANS['free']['quotas']
         plus_q = subscriptions.PLANS['plus']['quotas']
-        oci_cap = 10_000_000_000  # ~9.31 GiB
+        oci_cap = 18_000_000_000  # 18 GB (Oracle Always Free limit: 20 GB)
         self.assertLess(plus_q['disk_bytes'], oci_cap)
-        self.assertEqual(plus_q['disk_bytes'], 4 * 1024 ** 3)
+        self.assertEqual(plus_q['disk_bytes'], 12 * 1024 ** 3)
+        self.assertEqual(free_q['disk_bytes'], 4 * 1024 ** 3)
+        self.assertEqual(free_q['max_file_bytes'], 2 * 1024 ** 3)
+        self.assertEqual(plus_q['max_file_bytes'], 4 * 1024 ** 3)
+        self.assertEqual(free_q['max_duration_seconds'], 2700)
+        self.assertEqual(plus_q['max_duration_seconds'], 7200)
         self.assertLessEqual(free_q['disk_bytes'], plus_q['disk_bytes'])
         self.assertLess(plus_q['max_owned_jobs'], 400)
         self.assertLessEqual(free_q['max_owned_jobs'], plus_q['max_owned_jobs'])
@@ -673,9 +678,9 @@ class SecQuotaHardeningTests(unittest.TestCase):
         }
         self.jobs[dl2] = {
             'id': dl2, 'owner': self.owner, 'status': 'downloading', 'mode': 'video', 'quality': 1080,
-            'estimates': {'video': {'1080': 1 * 1024 ** 3}}, 'updated': time.time(),
+            'estimates': {'video': {'1080': 2 * 1024 ** 3}}, 'updated': time.time(),
         }
-        # Free MEMBER_DISK_BYTES is 3 GiB -> 2 GiB + 1 GiB reserved hits limit!
+        # Free MEMBER_DISK_BYTES is 4 GiB -> 2 GiB + 2 GiB reserved hits limit!
         with self.assertRaises(main_app.PlusUpgradePrompt):
             main_app.admit_work(self.owner)
 

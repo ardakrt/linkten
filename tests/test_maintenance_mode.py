@@ -134,10 +134,11 @@ class MaintenanceModeTests(unittest.TestCase):
         # Regular member page -> 503
         self.assertEqual(member.get('/indir/gecmis').status_code, 503)
 
-        # Stealth /admin MUST stay 404 for non-admins (never leak via 503!)
-        self.assertEqual(guest.get('/indir/admin').status_code, 404)
-        self.assertEqual(member.get('/indir/admin').status_code, 404)
-        self.assertEqual(guest.get('/indir/api/admin/overview').status_code, 404)
+        # During maintenance mode, non-admins get uniform 503 on /admin and nonexistent paths (no stealth oracle!)
+        self.assertEqual(guest.get('/indir/admin').status_code, 503)
+        self.assertEqual(member.get('/indir/admin').status_code, 503)
+        self.assertEqual(guest.get('/indir/api/admin/overview').status_code, 503)
+        self.assertEqual(guest.get('/indir/does-not-exist-maint-check').status_code, 503)
 
         # Healthcheck /api/session stays 200 with maintenance flag
         r_sess = guest.get('/indir/api/session')

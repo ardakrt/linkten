@@ -1,30 +1,61 @@
 #!/bin/bash
 set -euo pipefail
+umask 077
 REPOSITORY=rclone:gdrive:ServerBackups/akis-restic
-TARGET=/var/tmp/akis-restore
+STAGE_ROOT=/opt/backups/akis
+TARGET=""
 SNAPSHOT=latest
 APPLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=1; shift ;;
-    --target) TARGET="$2"; shift 2 ;;
-    --snapshot) SNAPSHOT="$2"; shift 2 ;;
+    --target)
+      if [ $# -lt 2 ]; then
+        echo "--target bir dizin argümanı gerektirir." >&2
+        exit 2
+      fi
+      TARGET="$2"; shift 2 ;;
+    --snapshot)
+      if [ $# -lt 2 ]; then
+        echo "--snapshot bir kimlik argümanı gerektirir." >&2
+        exit 2
+      fi
+      SNAPSHOT="$2"; shift 2 ;;
     -h|--help)
-      echo "Kullanım: sudo akis-restore [--apply] [--target /var/tmp/akis-restore] [--snapshot latest]"
+      echo "Kullanım: sudo akis-restore [--apply] [--target /opt/backups/akis/restore-custom] [--snapshot latest]"
       echo "Varsayılan yalnızca deneme (dry-run) yapar; --apply olmadan dosya yazmaz."
       exit 0 ;;
     *) echo "Bilinmeyen argüman: $1" >&2; exit 2 ;;
   esac
 done
-if [ "$TARGET" = "/" ]; then
-  echo "Hedef / olamaz; önce geçici bir dizine aç, sonra staging içeriğini / üzerine kopyala." >&2
+if [[ ! "$SNAPSHOT" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
+  echo "Geçersiz snapshot kimliği: $SNAPSHOT" >&2
   exit 2
 fi
-TARGET=$(readlink -f -- "$TARGET")
-case "$TARGET" in
-  /var/tmp/?*|/tmp/?*) ;;
-  *) echo "Hedef /var/tmp veya /tmp altında olmalı: $TARGET" >&2; exit 2 ;;
-esac
+mkdir -p "$STAGE_ROOT"
+chmod 700 "$STAGE_ROOT"
+CLEANUP_TARGET=""
+cleanup() {
+  if [ -n "$CLEANUP_TARGET" ] && [ -d "$CLEANUP_TARGET" ]; then
+    rm -rf -- "$CLEANUP_TARGET"
+  fi
+}
+trap cleanup EXIT
+if [ -z "$TARGET" ]; then
+  TARGET=$(mktemp -d "${STAGE_ROOT}/restore.XXXXXXXXXX")
+  chmod 700 "$TARGET"
+  CLEANUP_TARGET="$TARGET"
+else
+  if [ "$TARGET" = "/" ]; then
+    echo "Hedef / olamaz; önce güvenli geçici bir dizine açın." >&2
+    exit 2
+  fi
+  TARGET=$(readlink -m -- "$TARGET")
+  case "$TARGET" in
+    "${STAGE_ROOT}"/?*) ;;
+    *) echo "Güvenlik nedeniyle hedef ${STAGE_ROOT}/ altında olmalı (paylaşılan /tmp veya /var/tmp reddedilir): $TARGET" >&2; exit 2 ;;
+  esac
+fi
 export RESTIC_REPOSITORY="$REPOSITORY"
 export RESTIC_PASSWORD_FILE=/root/.config/restic/akis.password
 export RESTIC_CACHE_DIR=/opt/backups/akis/restic-cache
@@ -38,8 +69,12 @@ if [ "$APPLY" -eq 0 ]; then
   echo "Deneme tamam. Gerçek geri yükleme için --apply ekle."
   exit 0
 fi
-rm -rf -- "$TARGET"
-mkdir -p "$TARGET"
+if [ -z "$CLEANUP_TARGET" ]; then
+  rm -rf -- "$TARGET"
+  mkdir -p "$TARGET"
+  chmod 700 "$TARGET"
+  CLEANUP_TARGET="$TARGET"
+fi
 "${CMD[@]}" restore "$SNAPSHOT" --target "$TARGET"
 STAGE="$TARGET"
 if [ ! -f "$STAGE/manifest.json" ] && [ -d "$TARGET/opt/backups/akis/staging" ]; then
@@ -57,11 +92,12 @@ rm -rf /manifest.json /aws-worker /var/lib/video-downloader/*.sqlite3-wal /var/l
 if id videodl >/dev/null 2>&1; then
   chown -R videodl:videodl /var/lib/video-downloader 2>/dev/null || true
   chmod 700 /var/lib/video-downloader 2>/dev/null || true
+  chmod 600 /var/lib/video-downloader/youtube-cookies.txt 2>/dev/null || true
   if command -v setfacl >/dev/null 2>&1 && id nginx >/dev/null 2>&1; then
     setfacl -m u:nginx:--x /var/lib/video-downloader
   fi
 fi
-chmod 600 /etc/video-downloader.env /etc/video-downloader-members.key /etc/akis-oci-downloads.env 2>/dev/null || true
+chmod 600 /etc/video-downloader.env /etc/video-downloader-members.key /etc/akis-oci-downloads.env /root/.config/rclone/rclone.conf /root/.config/restic/akis.password 2>/dev/null || true
 if command -v sqlite3 >/dev/null 2>&1; then
   for db in /var/lib/video-downloader/*.sqlite3; do
     if [ -f "$db" ]; then

@@ -436,7 +436,7 @@ class OptimizationTests(unittest.TestCase):
                 self.assertEqual(code_a, 202)
                 self.assertEqual(res_a.get_json()['id'], 'auto5678')
 
-        # Verify complete_remote_upload retires write_par asynchronously without blocking completion
+        # Verify complete_remote_upload retires write_par synchronously and checks authoritative HEAD metadata
         import threading
         from linkten.job_state import JobState
         from linkten.oci_downloads import OciDownloads
@@ -447,16 +447,17 @@ class OptimizationTests(unittest.TestCase):
                 fake_oci = OciDownloads(tmp_state, 'b', 1024 * 1024, main_app.app.logger)
                 def slow_delete(action, target, *_ok):
                     if action == 'delete_link':
-                        time.sleep(0.15)
+                        time.sleep(0.05)
                         retired_done.set()
                 fake_oci._delete = slow_delete
                 fake_oci._report = lambda *_a: None
-                t0 = time.monotonic()
-                ok = fake_oci.complete_remote_upload('job-async-par', 'obj-async-par', 'par-id-1', 1234, time.time() + 60)
-                elapsed = time.monotonic() - t0
+                fake_oci._call = lambda op, **kw: (
+                    {'size': 1234, 'content_type': 'video/mp4', 'content_disposition': 'attachment; filename="ok.mp4"'}
+                    if op == 'head_object' else {}
+                )
+                ok = fake_oci.complete_remote_upload('job-sync-par', 'obj-sync-par', 'par-id-1', 1234, time.time() + 60)
                 self.assertTrue(ok)
-                self.assertLess(elapsed, 0.1)
-                self.assertTrue(retired_done.wait(1.0))
+                self.assertTrue(retired_done.is_set())
             finally:
                 if tmp_state._conn:
                     tmp_state._conn.close()

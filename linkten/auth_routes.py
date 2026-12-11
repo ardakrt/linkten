@@ -13,11 +13,15 @@ from flask import Blueprint, Response, g, jsonify, request, session
 
 from . import avatar_media
 from . import i18n
+from . import mailer as mailer_mod
 from . import maintenance as maintenance_mod
 from . import member_data
+from . import seo
+from . import totp
 from .accounts import client_ip_bucket, parse_ban_duration
 
 _RESET_CODE_GENERIC_MSG = 'Eğer bu adrese ait aktif bir hesap varsa doğrulama kodu gönderildi.'
+_RESET_LINK_GENERIC_MSG = 'Eğer bu adrese ait aktif bir hesap varsa şifre sıfırlama bağlantısı gönderildi.'
 _SEND_CODE_GLOBAL_LIMIT = 100
 _SEND_CODE_GLOBAL_WINDOW = 3600
 
@@ -91,6 +95,9 @@ def _profile_for_client(ctx, member_id):
     if profile.get('avatar_version') and not avatar_media.avatar_exists(ctx.DATA, member_id):
         profile['avatar_version'] = 0
         profile['avatar_url'] = None
+    if profile.get('cover_version') and not avatar_media.cover_exists(ctx.DATA, member_id):
+        profile['cover_version'] = 0
+        profile['cover_url'] = None
     return profile
 
 
@@ -205,6 +212,8 @@ def _begin_2fa_challenge(ctx, challenge):
     masked = _mask_email(email)
     wait_sec = 0
     if need_email:
+        if ctx.accounts.hourly_budget_used('send-code-global', 'global', _SEND_CODE_GLOBAL_WINDOW) >= _SEND_CODE_GLOBAL_LIMIT:
+            return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
         try:
             code = ctx.accounts.create_email_code(email, 'login-ip', member_id=member_id)
         except ValueError as err:
@@ -212,6 +221,9 @@ def _begin_2fa_challenge(ctx, challenge):
             if not wait_sec:
                 return jsonify(error=str(err)), 429
         else:
+            if ctx.accounts.limited('send-code-global', 'global', _SEND_CODE_GLOBAL_LIMIT, _SEND_CODE_GLOBAL_WINDOW):
+                ctx.accounts.rollback_email_code(email, 'login-ip', member_id=member_id)
+                return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
             ok, _reason = ctx.send_verification_email(email, code, 'login-ip', ip_address=client_ip)
             if not ok:
                 ctx.accounts.rollback_email_code(email, 'login-ip', member_id=member_id)
@@ -294,6 +306,11 @@ def _maybe_send_security_alert(
             _add(addr)
         if not recipients:
             return
+        if not force_emails:
+            if kind == 'login' and ctx.accounts.limited('sec-alert-login', member_id, 5, 3600):
+                return
+            if ctx.accounts.limited('sec-alert-global', 'global', 200, 3600):
+                return
         mail_lang = i18n.normalize_lang(prefs.get('lang')) or i18n.get_request_lang()
         translated_title = i18n.translate_backend_text(title, mail_lang)
         translated_desc = i18n.translate_backend_text(description, mail_lang)
@@ -558,15 +575,16 @@ def register_auth(ctx):
             code = payload.get('code', '')
             client_type = _client_type_for_request(ctx)
             verified_new_ip = False
+            reserved_attempt = ctx.accounts.reserve_2fa_challenge_attempt(st['jti'], member_id, max_attempts=5)
             if st['need_email']:
                 try:
                     ctx.accounts.verify_email_code(email, code, 'login-ip', consume=True, member_id=member_id)
                 except ValueError:
-                    attempts = ctx.accounts.record_2fa_challenge_failure(st['jti'], member_id, max_attempts=5)
+                    attempts = ctx.accounts.lock_2fa_challenge_if_exhausted(st['jti'], member_id, max_attempts=5)
                     hr_exceeded = ctx.accounts.limited('twofa-verify-member-hr', member_id, 20, 3600)
                     if hr_exceeded or ctx.accounts.hourly_budget_used('twofa-verify-member-hr', member_id, 3600) >= 20:
                         _alert_repeated_2fa_failures()
-                    if attempts >= 5:
+                    if attempts >= 5 or reserved_attempt >= 5:
                         raise ValueError('Çok fazla hatalı doğrulama denemesi yapıldı. Güvenlik için yeniden giriş yap.')
                     raise
                 if st['need_totp']:
@@ -589,18 +607,16 @@ def register_auth(ctx):
                         retry_after=0,
                         message='E-posta doğrulandı. Şimdi Authenticator uygulamasındaki 6 haneli kodu veya kurtarma kodunu gir.',
                     )
-                ctx.accounts.trust_ip(member_id, st['ip'] or cur_ip)
-                ctx.accounts.record_audit(member_id, 'login-ip-verified', st['ip'] or cur_ip)
                 verified_new_ip = True
             elif st['need_totp']:
                 try:
                     ctx.accounts.verify_member_totp_or_recovery(member_id, code, ip=st['ip'] or cur_ip)
                 except ValueError:
-                    attempts = ctx.accounts.record_2fa_challenge_failure(st['jti'], member_id, max_attempts=5)
+                    attempts = ctx.accounts.lock_2fa_challenge_if_exhausted(st['jti'], member_id, max_attempts=5)
                     hr_exceeded = ctx.accounts.limited('twofa-verify-member-hr', member_id, 20, 3600)
                     if hr_exceeded or ctx.accounts.hourly_budget_used('twofa-verify-member-hr', member_id, 3600) >= 20:
                         _alert_repeated_2fa_failures()
-                    if attempts >= 5:
+                    if attempts >= 5 or reserved_attempt >= 5:
                         raise ValueError('Çok fazla hatalı doğrulama denemesi yapıldı. Güvenlik için yeniden giriş yap.')
                     raise
             extra_session_kwargs = {'oauth_google_sub': st['oauth_google_sub']} if st.get('oauth_google_sub') else {}
@@ -614,6 +630,8 @@ def register_auth(ctx):
                 challenge_jti=st['jti'],
                 **extra_session_kwargs,
             )
+            if verified_new_ip:
+                ctx.accounts.record_audit(member_id, 'login-ip-verified', st['ip'] or cur_ip)
             ctx.accounts.clear_limit('twofa-verify-member', member_id)
         except PermissionError as error:
             return jsonify(error=str(error)), 403
@@ -820,9 +838,12 @@ def register_auth(ctx):
             return jsonify(error='Çok fazla şifre denemesi. Biraz sonra tekrar dene.'), 429
         if not ctx.login_slots.acquire(timeout=1.5):
             return jsonify(error='Hesap servisi meşgul. Biraz sonra tekrar dene.'), 429
+        supplied_totp = payload.get('totp_code') if payload.get('totp_code') is not None else payload.get('code')
         try:
             profile = ctx.accounts.set_initial_password(
-                member_id, payload.get('new_password'), current_token=ctx.request_cookie_token(),
+                member_id, payload.get('new_password'),
+                current_token=ctx.request_cookie_token(),
+                totp_code=supplied_totp,
             )
         except PermissionError as error:
             return jsonify(error=str(error)), 403
@@ -891,6 +912,7 @@ def register_auth(ctx):
         try:
             profile = ctx.accounts.unlink_google(
                 member_id, password=supplied_pw, totp_code=supplied_code,
+                current_token=ctx.request_cookie_token(),
             )
         except PermissionError as error:
             return jsonify(error=str(error)), 403
@@ -967,33 +989,117 @@ def register_auth(ctx):
                 ctx.accounts.rollback_email_code(clean_email, 'reset')
                 ctx.accounts.clear_limit('reset-code-cooldown', clean_email)
                 return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
-            ok, _reason = ctx.send_verification_email(clean_email, code, 'reset')
-            if not ok:
-                ctx.accounts.rollback_email_code(clean_email, 'reset')
-                ctx.accounts.clear_limit('reset-code-cooldown', clean_email)
-                return jsonify(error='E-posta gönderilemedi. Lütfen sistem yöneticisi ile iletişime geç.'), 500
+
+            def _send_reset_otp():
+                try:
+                    ok, _reason = ctx.send_verification_email(clean_email, code, 'reset')
+                except Exception:
+                    ok = False
+                if not ok:
+                    ctx.accounts.rollback_email_code(clean_email, 'reset')
+                    ctx.accounts.clear_limit('reset-code-cooldown', clean_email)
+
+            t_otp = threading.Thread(target=_send_reset_otp, daemon=True, name='akis-reset-otp')
+            t_otp.start()
+            t_otp.join(timeout=0.05)
             return jsonify(ok=True, message=_RESET_CODE_GENERIC_MSG)
         try:
-            code = ctx.accounts.create_email_code(email, purpose, member_id=member_id)
+            clean_email = ctx.email_address(email)
+            code = ctx.accounts.create_email_code(clean_email, purpose, member_id=member_id)
             if ctx.accounts.limited('send-code-global', 'global', _SEND_CODE_GLOBAL_LIMIT, _SEND_CODE_GLOBAL_WINDOW):
-                ctx.accounts.rollback_email_code(email, purpose, member_id=member_id)
+                ctx.accounts.rollback_email_code(clean_email, purpose, member_id=member_id)
                 return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
-            ok, _reason = ctx.send_verification_email(email, code, purpose)
+            ok, _reason = ctx.send_verification_email(clean_email, code, purpose)
             if not ok:
-                ctx.accounts.rollback_email_code(email, purpose, member_id=member_id)
+                ctx.accounts.rollback_email_code(clean_email, purpose, member_id=member_id)
                 return jsonify(error='E-posta gönderilemedi. Lütfen sistem yöneticisi ile iletişime geç.'), 500
         except ValueError as error:
             return jsonify(error=str(error)), 400
         return jsonify(ok=True, message='Doğrulama kodu e-posta adresine gönderildi.')
+
+    @bp.post(base + '/api/auth/request-password-reset')
+    def request_password_reset():
+        client_ip = request.remote_addr or ''
+        if ctx.accounts.limited('reset-link-ip', client_ip_bucket(client_ip), 15, 3600):
+            return jsonify(error='Çok fazla şifre sıfırlama isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
+        payload = request.get_json() or {}
+        try:
+            clean_email = ctx.email_address(payload.get('email', ''))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        if ctx.accounts.hourly_budget_used('send-code-global', 'global', _SEND_CODE_GLOBAL_WINDOW) >= _SEND_CODE_GLOBAL_LIMIT:
+            return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
+        if ctx.accounts.limited('reset-link-cooldown', clean_email, 1, 60):
+            return jsonify(ok=True, message=_RESET_LINK_GENERIC_MSG)
+        try:
+            raw_token = ctx.accounts.create_password_reset_token(clean_email)
+        except ValueError:
+            return jsonify(ok=True, message=_RESET_LINK_GENERIC_MSG)
+        if ctx.accounts.limited('send-code-global', 'global', _SEND_CODE_GLOBAL_LIMIT, _SEND_CODE_GLOBAL_WINDOW):
+            ctx.accounts.rollback_password_reset_token(clean_email, raw_token)
+            ctx.accounts.clear_limit('reset-link-cooldown', clean_email)
+            return jsonify(error='Çok fazla kod isteği gönderildi. Lütfen biraz sonra tekrar dene.'), 429
+        reset_url = f"{mailer_mod.EMAIL_ORIGIN}/?reset={quote(raw_token, safe='')}"
+
+        def _send_reset_link():
+            try:
+                ok, _reason = ctx.send_password_reset_email(clean_email, reset_url, ip_address=client_ip)
+            except Exception:
+                ok = False
+            if not ok:
+                ctx.accounts.rollback_password_reset_token(clean_email, raw_token)
+                ctx.accounts.clear_limit('reset-link-cooldown', clean_email)
+
+        t_link = threading.Thread(target=_send_reset_link, daemon=True, name='akis-reset-link')
+        t_link.start()
+        t_link.join(timeout=0.05)
+        return jsonify(ok=True, message=_RESET_LINK_GENERIC_MSG)
+
+    @bp.post(base + '/api/auth/verify-reset-token')
+    def verify_reset_token():
+        if ctx.accounts.limited('reset-verify-ip', client_ip_bucket(request.remote_addr or ''), 30, 3600):
+            return jsonify(error='Çok fazla deneme yapıldı. Daha sonra tekrar dene.'), 429
+        payload = request.get_json() or {}
+        token = payload.get('token')
+        if not token or not isinstance(token, str):
+            return jsonify(error='Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.'), 400
+        try:
+            info = ctx.accounts.verify_password_reset_token(token)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        return jsonify(ok=True, masked_email=_mask_email(info['email']))
 
     @bp.post(base + '/api/auth/reset-password')
     def reset_password():
         if ctx.accounts.limited('reset-password-ip', client_ip_bucket(request.remote_addr or ''), 10, 3600):
             return jsonify(error='Çok fazla deneme yapıldı. Daha sonra tekrar dene.'), 429
         payload = request.get_json() or {}
+        reset_token = payload.get('token')
+        new_password = payload.get('new_password')
+        if reset_token is not None:
+            if not reset_token or not new_password:
+                return jsonify(error='Tüm alanları doldurmalısın.'), 400
+            if not ctx.login_slots.acquire(timeout=1.5):
+                return jsonify(error='Servis meşgul. Biraz sonra tekrar dene.'), 429
+            try:
+                reset_mid = ctx.accounts.reset_password_with_token(reset_token, new_password)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            finally:
+                ctx.login_slots.release()
+            if reset_mid:
+                _maybe_send_security_alert(
+                    ctx, reset_mid, 'change',
+                    'Şifren sıfırlandı',
+                    'Linkten hesabının şifresi sıfırlama bağlantısıyla yenilendi ve açık oturumların kapatıldı.',
+                    ip_address=request.remote_addr or '',
+                )
+            return _clear_auth_cookie(
+                ctx,
+                jsonify(ok=True, message='Şifren başarıyla yenilendi. Yeni şifrenle giriş yapabilirsin.'),
+            )
         email = payload.get('email')
         code = payload.get('code')
-        new_password = payload.get('new_password')
         if not email or not code or not new_password:
             return jsonify(error='Tüm alanları doldurmalısın.'), 400
         if not ctx.login_slots.acquire(timeout=1.5):
@@ -1015,7 +1121,10 @@ def register_auth(ctx):
                 'Linkten hesabının şifresi e-posta doğrulama koduyla yenilendi ve açık oturumların kapatıldı.',
                 ip_address=request.remote_addr or '',
             )
-        return jsonify(ok=True, message='Şifren başarıyla yenilendi. Yeni şifrenle giriş yapabilirsin.')
+        return _clear_auth_cookie(
+            ctx,
+            jsonify(ok=True, message='Şifren başarıyla yenilendi. Yeni şifrenle giriş yapabilirsin.'),
+        )
 
     @bp.post(base + '/api/register')
     def register():
@@ -1085,7 +1194,7 @@ def register_auth(ctx):
                 if choice != 'auto' and i18n.normalize_lang(choice):
                     resp.set_cookie(
                         i18n.LANG_COOKIE, choice, max_age=ctx.COOKIE_DAYS * 86400,
-                        secure=bool(request.is_secure or request.headers.get('X-Forwarded-Proto') == 'https'),
+                        secure=bool(request.is_secure),
                         httponly=False, samesite='Strict', path='/',
                     )
                 else:
@@ -1097,6 +1206,15 @@ def register_auth(ctx):
             avatar_media.delete_avatar(ctx.DATA, member_id)
             try:
                 profile = ctx.accounts.set_avatar_version(member_id, False)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            return jsonify(ok=True, profile=profile)
+        if action == 'cover_delete':
+            if ctx.accounts.limited('cover-update', member_id, 15, 300):
+                return jsonify(error='Çok fazla kapak değişikliği. Biraz sonra tekrar dene.'), 429
+            avatar_media.delete_cover(ctx.DATA, member_id)
+            try:
+                profile = ctx.accounts.set_cover_version(member_id, False)
             except ValueError as error:
                 return jsonify(error=str(error)), 400
             return jsonify(ok=True, profile=profile)
@@ -1138,6 +1256,17 @@ def register_auth(ctx):
         if summary['profile'].get('avatar_version') and not avatar_media.avatar_exists(ctx.DATA, member_id):
             summary['profile']['avatar_version'] = 0
             summary['profile']['avatar_url'] = None
+        if summary['profile'].get('cover_version') and not avatar_media.cover_exists(ctx.DATA, member_id):
+            summary['profile']['cover_version'] = 0
+            summary['profile']['cover_url'] = None
+        uname = (summary['profile'].get('username') or '').strip()
+        if uname:
+            try:
+                summary['profile']['public_qr'] = totp.qr_matrix(f"{seo.PUBLIC_ORIGIN.rstrip('/')}/@{uname}")
+            except Exception:
+                summary['profile']['public_qr'] = None
+        else:
+            summary['profile']['public_qr'] = None
         return jsonify(ok=True, **summary)
 
     @bp.route(base + '/api/profile/avatar', methods=['GET', 'POST', 'DELETE'])
@@ -1179,6 +1308,48 @@ def register_auth(ctx):
             return jsonify(error=str(error)), 503
         return jsonify(ok=True, profile=profile)
 
+    @bp.route(base + '/api/profile/cover', methods=['GET', 'POST', 'DELETE'])
+    def profile_cover():
+        member_id = g.video_user['id']
+        if request.method == 'GET':
+            try:
+                path = avatar_media.cover_path(ctx.DATA, member_id)
+            except ValueError:
+                return jsonify(error='Kapak görseli bulunamadı.'), 404
+            if not path.is_file():
+                return jsonify(error='Kapak görseli bulunamadı.'), 404
+            try:
+                data = path.read_bytes()
+            except OSError:
+                return jsonify(error='Kapak görseli bulunamadı.'), 404
+            return Response(data, mimetype='image/webp')
+        if ctx.accounts.limited('cover-update', member_id, 15, 300):
+            return jsonify(error='Çok fazla kapak değişikliği. Biraz sonra tekrar dene.'), 429
+        if request.method == 'DELETE':
+            avatar_media.delete_cover(ctx.DATA, member_id)
+            try:
+                profile = ctx.accounts.set_cover_version(member_id, False)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+            return jsonify(ok=True, profile=profile)
+        cur_profile = ctx.accounts.profile(member_id)
+        if not cur_profile.get('is_vip'):
+            return jsonify(error='Özel kapak görseli Linkten+ üyelerine özeldir.'), 403
+        uploaded = request.files.get('cover') or request.files.get('file')
+        if not uploaded:
+            return jsonify(error='Bir görsel dosyası seç.'), 400
+        raw = uploaded.stream.read(avatar_media.AVATAR_MAX_BYTES + 1)
+        if len(raw) > avatar_media.AVATAR_MAX_BYTES:
+            return jsonify(error='Kapak görseli en fazla 5 MB olabilir.'), 413
+        try:
+            avatar_media.save_cover(ctx.DATA, member_id, raw, ffmpeg_dir=ctx.FFMPEG)
+            profile = ctx.accounts.set_cover_version(member_id, True)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        except RuntimeError as error:
+            return jsonify(error=str(error)), 503
+        return jsonify(ok=True, profile=profile)
+
     @bp.post(base + '/api/sessions/revoke')
     def revoke_session():
         payload = request.get_json() or {}
@@ -1214,8 +1385,11 @@ def register_auth(ctx):
     @bp.post(base + '/api/account/delete')
     def account_delete():
         member_id = g.video_user['id']
+        ip_bucket = client_ip_bucket(request.remote_addr or '')
         if ctx.accounts.limited('account-delete', member_id, 5, 3600):
             return jsonify(error='Çok fazla silme denemesi. Bir süre sonra tekrar dene.'), 429
+        if ip_bucket and ctx.accounts.limited('account-delete-ip', ip_bucket, 5, 86400):
+            return jsonify(error='Bu ağdan çok fazla hesap silme işlemi yapıldı. Lütfen daha sonra tekrar dene.'), 429
         payload = request.get_json() or {}
         if str(payload.get('confirm', '')).strip().upper() not in ('SIL', 'SİL', 'DELETE', 'LÖSCHEN', 'ELIMINAR', 'SUPPRIMER', 'EXCLUIR'):
             return jsonify(error='Silmek için onay alanına SIL yazmalısın.'), 400
@@ -1236,6 +1410,7 @@ def register_auth(ctx):
                 payload.get('password'),
                 code=payload.get('code'),
                 oauth_verified=oauth_verified,
+                current_token=ctx.request_cookie_token(),
             )
         except ValueError as error:
             return jsonify(error=str(error)), 400
@@ -1243,6 +1418,7 @@ def register_auth(ctx):
             if uses_pbkdf2:
                 ctx.login_slots.release()
         avatar_media.delete_avatar(ctx.DATA, member_id)
+        avatar_media.delete_cover(ctx.DATA, member_id)
         ctx.invalidate_member_jobs(member_id, True)
         return _clear_auth_cookie(ctx, jsonify(ok=True))
 
@@ -1279,6 +1455,7 @@ def register_auth(ctx):
             ctx.accounts.manage(member_id, action, reason=reason, duration_seconds=duration_seconds, actor_id='internal-dashboard')
             if action == 'delete':
                 avatar_media.delete_avatar(ctx.DATA, member_id)
+                avatar_media.delete_cover(ctx.DATA, member_id)
             if action in ('revoke', 'delete', 'ban'):
                 ctx.invalidate_member_jobs(member_id, action in ('delete', 'ban'))
             if action == 'ban' and target_email and hasattr(ctx, 'send_ban_email'):

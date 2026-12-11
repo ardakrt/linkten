@@ -10,7 +10,9 @@ from urllib.parse import quote, urlsplit
 mimetypes.add_type('application/manifest+json', '.webmanifest')
 
 from flask import Response, g, jsonify, redirect, request, send_file, session
+from werkzeug.exceptions import NotFound
 
+from . import guides
 from . import avatar_media
 from . import i18n
 from . import landing_pages
@@ -189,26 +191,8 @@ def register_web(ctx):
     @flask_app.before_request
     def access():
         req_path = request.path or ''
-        # Stealth pre-guard for /admin and /api/admin/* before method routing or content-type checks.
-        if req_path in (base + '/admin', '/admin') or req_path.startswith((base + '/admin/', '/admin/')):
-            admin_user = _authenticate_browser_admin()
-            if not admin_user:
-                return _generic_html_404()
-            g.video_user = admin_user
-        elif req_path.startswith((base + '/api/admin/', '/api/admin/')):
-            admin_user = _authenticate_browser_admin()
-            if not admin_user:
-                return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
-            g.video_user = admin_user
-        maint_state = maintenance_mod.read_state(ctx.DATA)
-        if maint_state['enabled'] and not _is_maintenance_exempt(req_path):
-            admin_user = getattr(g, 'video_user', None)
-            if not (isinstance(admin_user, dict) and admin_user.get('is_admin')):
-                admin_user = _authenticate_browser_admin()
-                if admin_user:
-                    g.video_user = admin_user
-            if not (isinstance(admin_user, dict) and admin_user.get('is_admin')):
-                return _maintenance_response(req_path, maint_state)
+        # 1. Cross-site request forgery checks run uniformly before stealth/maintenance
+        # checks so attackers cannot distinguish /admin or /api/admin/* from nonexistent paths.
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             origin = request.headers.get('Origin')
             ext_origin = is_allowed_extension_origin(origin)
@@ -230,10 +214,54 @@ def register_web(ctx):
                         or parsed_ref.scheme != request.scheme
                     ):
                         return jsonify(error='Geçersiz istek kaynağı.'), 403
-            if not ext_origin and request.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+            if not ext_origin and request.headers.get('Sec-Fetch-Site') not in (None, '', 'same-origin', 'none'):
                 return jsonify(error='Geçersiz istek kaynağı.'), 403
-            is_avatar_upload = request.method == 'POST' and request.path == base + '/api/profile/avatar'
-            is_avatar_delete = request.method == 'DELETE' and request.path == base + '/api/profile/avatar'
+        elif request.method in ('GET', 'HEAD'):
+            if (
+                req_path in (base + '/api/account/export', '/api/account/export')
+                and not is_allowed_extension_origin(request.headers.get('Origin', ''))
+                and request.headers.get('Sec-Fetch-Site') not in (None, '', 'same-origin', 'none')
+            ):
+                return jsonify(error='Geçersiz istek kaynağı.'), 403
+        # 2. Maintenance gate runs before stealth /admin 404 so non-admins receive identical
+        # 503 responses on /admin and arbitrary nonexistent paths during maintenance.
+        maint_state = maintenance_mod.read_state(ctx.DATA)
+        if maint_state['enabled'] and not _is_maintenance_exempt(req_path):
+            admin_user = _authenticate_browser_admin()
+            if admin_user:
+                g.video_user = admin_user
+            else:
+                return _maintenance_response(req_path, maint_state)
+        # 3. Stealth pre-guard for /admin and /api/admin/* before method/content-type checks.
+        if req_path in (base + '/admin', '/admin') or req_path.startswith((base + '/admin/', '/admin/')):
+            admin_user = getattr(g, 'video_user', None)
+            if not (isinstance(admin_user, dict) and admin_user.get('is_admin')):
+                admin_user = _authenticate_browser_admin()
+            if not admin_user:
+                return _generic_html_404()
+            g.video_user = admin_user
+        elif req_path.startswith((base + '/api/admin/', '/api/admin/')):
+            admin_user = getattr(g, 'video_user', None)
+            if not (isinstance(admin_user, dict) and admin_user.get('is_admin')):
+                admin_user = _authenticate_browser_admin()
+            if not admin_user:
+                return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
+            g.video_user = admin_user
+            if (
+                request.method in ('GET', 'HEAD')
+                and request.headers.get('Sec-Fetch-Site') not in (None, '', 'same-origin', 'none')
+            ):
+                return jsonify(error='Geçersiz istek kaynağı.'), 403
+        # 4. Write-method body validation: return 404 first for genuinely unknown routes
+        # so nonexistent paths match stealth /admin and /api/admin/* 404 behavior.
+        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+            if request.url_rule is None and isinstance(request.routing_exception, NotFound):
+                api_prefixes = tuple(p for p in (f'{base}/api/', '/api/', f'{base}/internal/', '/internal/') if p)
+                if req_path.startswith(api_prefixes):
+                    return jsonify(error='Aradığın uç nokta bulunamadı.'), 404
+                return _generic_html_404()
+            is_avatar_upload = request.method == 'POST' and request.path in (base + '/api/profile/avatar', base + '/api/profile/cover')
+            is_avatar_delete = request.method == 'DELETE' and request.path in (base + '/api/profile/avatar', base + '/api/profile/cover')
             is_empty_delete = request.method == 'DELETE' and (request.content_length or 0) == 0
             if is_avatar_upload:
                 if request.mimetype != 'multipart/form-data':
@@ -288,6 +316,8 @@ def register_web(ctx):
             base + '/api/session',
             base + '/api/auth/google',
             base + '/api/auth/send-code',
+            base + '/api/auth/request-password-reset',
+            base + '/api/auth/verify-reset-token',
             base + '/api/auth/reset-password',
             base + '/api/auth/2fa/verify',
             base + '/api/auth/2fa/resend',
@@ -303,6 +333,8 @@ def register_web(ctx):
                 or request.path.startswith(base + '/api/account/')
                 or request.path == base + '/api/sessions'
                 or request.path.startswith(base + '/api/sessions/')
+                or request.path == base + '/api/subscription'
+                or request.path.startswith(base + '/api/subscription/')
                 or (
                     request.method in ('POST', 'PUT', 'PATCH', 'DELETE')
                     and (request.path == base + '/api/profile' or request.path.startswith(base + '/api/profile/'))
@@ -356,44 +388,89 @@ def register_web(ctx):
                     ctx.COOKIE, request.cookies[ctx.COOKIE], max_age=ctx.COOKIE_DAYS * 86400,
                     secure=True, httponly=True, samesite='Strict', path='/',
                 )
-        cacheable_og = request.path.startswith((base + '/static/og-', base + '/static/og/')) and response.status_code == 200
-        cacheable_static = request.path.startswith(base + '/static/') and request.args.get('v') and response.status_code == 200
-        cacheable_admin_static = request.path.startswith(base + '/admin/assets/') and request.args.get('v') and response.status_code == 200
-        cacheable_avatar = request.path == base + '/api/profile/avatar' and request.method == 'GET' and request.args.get('v') and response.status_code == 200
+        p_path = request.path or ''
+        public_brand_asset_paths = {
+            '/favicon.ico', '/static/favicon.ico', '/static/linkten.svg',
+            '/static/icon-192.png', '/static/icon-512.png',
+        }
+        if base:
+            public_brand_asset_paths.update({
+                f'{base}/favicon.ico', f'{base}/static/favicon.ico', f'{base}/static/linkten.svg',
+                f'{base}/static/icon-192.png', f'{base}/static/icon-512.png',
+            })
+        og_prefixes = ('/static/og-', '/static/og/')
+        if base:
+            og_prefixes += (f'{base}/static/og-', f'{base}/static/og/')
+        cacheable_og = p_path.startswith(og_prefixes) and response.status_code == 200
+        cacheable_brand_asset = p_path in public_brand_asset_paths and response.status_code == 200
+        cacheable_static = p_path.startswith((base + '/static/', '/static/')) and request.args.get('v') and response.status_code == 200
+        cacheable_admin_static = p_path.startswith(base + '/admin/assets/') and request.args.get('v') and response.status_code == 200
+        cacheable_avatar = p_path in (base + '/api/profile/avatar', base + '/api/profile/cover') and request.method == 'GET' and request.args.get('v') and response.status_code == 200
         cacheable_public_avatar = bool(getattr(g, 'public_profile_avatar', False)) and request.method == 'GET' and request.args.get('v') and response.status_code == 200
         response.headers['Cache-Control'] = (
-            'public, max-age=86400' if cacheable_og else
+            'public, max-age=86400' if (cacheable_og or cacheable_brand_asset) else
+            'public, max-age=31536000, immutable' if cacheable_static else
             'public, max-age=3600' if cacheable_public_avatar else
-            'private, max-age=86400' if (cacheable_static or cacheable_admin_static or cacheable_avatar) else 'no-store'
+            'private, max-age=86400' if (cacheable_admin_static or cacheable_avatar) else 'no-store'
         )
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['X-Frame-Options'] = 'DENY'
-        p_path = request.path or ''
-        indexable_paths = {
-            '/', '/gizlilik', '/kullanim', '/kullanim-sartlari', '/destek',
-            f'{base}/' if base else '/',
+        legal_paths = {
+            '/gizlilik', '/kullanim', '/kullanim-sartlari', '/destek',
             f'{base}/gizlilik', f'{base}/kullanim', f'{base}/kullanim-sartlari', f'{base}/destek',
         }
+        indexable_paths = {
+            '/', f'{base}/' if base else '/',
+            *legal_paths,
+        }
+        en_paths = set()
+        for _sub_lang in landing_pages.SUBFOLDER_LANGS:
+            indexable_paths.add(f'/{_sub_lang}/')
+            en_paths.add(f'/{_sub_lang}/')
+            if base:
+                indexable_paths.add(f'{base}/{_sub_lang}/')
+                en_paths.add(f'{base}/{_sub_lang}/')
         for _lslug in landing_pages.landing_slugs():
             indexable_paths.add(f'/{_lslug}')
             if base:
                 indexable_paths.add(f'{base}/{_lslug}')
+            for _sub_lang in landing_pages.SUBFOLDER_LANGS:
+                _loc_slug = landing_pages.slug_for_lang(_lslug, _sub_lang)
+                if _loc_slug:
+                    indexable_paths.add(f'/{_sub_lang}/{_loc_slug}')
+                    en_paths.add(f'/{_sub_lang}/{_loc_slug}')
+                    if base:
+                        indexable_paths.add(f'{base}/{_sub_lang}/{_loc_slug}')
+                        en_paths.add(f'{base}/{_sub_lang}/{_loc_slug}')
         indexnow_file = f'{seo.INDEXNOW_KEY}.txt'
         crawler_meta_paths = {
-            '/robots.txt', '/sitemap.xml', '/sitemap-main.xml', '/google9b2f092985eae17c.html', '/BingSiteAuth.xml', f'/{indexnow_file}',
-            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/sitemap-main.xml', f'{base}/google9b2f092985eae17c.html', f'{base}/BingSiteAuth.xml', f'{base}/{indexnow_file}',
+            '/robots.txt', '/sitemap.xml', '/sitemap-main.xml', '/llms.txt', '/google9b2f092985eae17c.html', '/BingSiteAuth.xml', f'/{indexnow_file}',
+            f'{base}/robots.txt', f'{base}/sitemap.xml', f'{base}/sitemap-main.xml', f'{base}/llms.txt', f'{base}/google9b2f092985eae17c.html', f'{base}/BingSiteAuth.xml', f'{base}/{indexnow_file}',
         }
         if p_path in crawler_meta_paths and response.status_code == 200:
             response.headers['Cache-Control'] = 'public, max-age=3600'
             response.headers.pop('X-Robots-Tag', None)
-        elif (
-            response.status_code == 200
-            and request.args.get('shell') != '1'
-            and not request.args.get('auth')
-            and (p_path in indexable_paths or bool(getattr(g, 'indexable_public_page', False)))
-        ):
-            response.headers['X-Robots-Tag'] = 'index, follow'
+        elif cacheable_og or cacheable_brand_asset:
+            response.headers.pop('X-Robots-Tag', None)
+        elif response.status_code == 200 and (p_path in indexable_paths or bool(getattr(g, 'indexable_public_page', False))):
+            allow_en = p_path not in legal_paths and p_path not in en_paths and not bool(getattr(g, 'indexable_public_page', False))
+            if seo.is_indexable_query(request.args, allow_en=allow_en):
+                response.headers['X-Robots-Tag'] = 'index, follow'
+                if (
+                    request.method in ('GET', 'HEAD')
+                    and not user
+                    and ctx.COOKIE not in request.cookies
+                    and 'Set-Cookie' not in response.headers
+                ):
+                    if i18n.LANG_COOKIE in request.cookies:
+                        response.headers['Cache-Control'] = 'private, max-age=60'
+                    else:
+                        response.headers['Cache-Control'] = 'public, max-age=300, stale-while-revalidate=600'
+            else:
+                response.headers['X-Robots-Tag'] = 'noindex, follow'
+        elif response.status_code in (301, 308):
+            response.headers.pop('X-Robots-Tag', None)
         else:
             response.headers['X-Robots-Tag'] = 'noindex, nofollow'
         response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=(), clipboard-write=(self)'
@@ -452,7 +529,7 @@ def register_web(ctx):
             )
         return i18n.normalize_lang_choice(request.cookies.get(i18n.LANG_COOKIE))
 
-    def _serve_html(filename, *, user=None, transform=None, post_transform=None):
+    def _serve_html(filename, *, user=None, transform=None, post_transform=None, slim_payload=False, static_vary=False):
         raw_html = (ctx.ROOT / 'static' / filename).read_text(encoding='utf-8')
         if transform:
             raw_html = transform(raw_html)
@@ -460,11 +537,14 @@ def register_web(ctx):
             g.video_user = user
         lang = i18n.get_request_lang()
         pref = _lang_pref_for_request(user)
-        rendered = i18n.translate_html_document(raw_html, lang, preference=pref)
+        rendered = i18n.translate_html_document(raw_html, lang, preference=pref, slim_payload=slim_payload)
         if post_transform:
             rendered = post_transform(rendered)
         response = Response(rendered, mimetype='text/html')
-        response.vary.update(('Cookie', 'Accept', 'Accept-Language', 'Sec-Fetch-Mode'))
+        if static_vary:
+            response.vary.update(('Accept-Encoding', 'Cookie'))
+        else:
+            response.vary.update(('Cookie', 'Accept', 'Accept-Language', 'CF-IPCountry', 'Sec-Fetch-Mode'))
         return response
 
     @flask_app.post(base + '/api/language')
@@ -488,7 +568,7 @@ def register_web(ctx):
         )
         g.lang = effective
         resp = jsonify(ok=True, lang=effective, preference=raw_lang, lang_preference=raw_lang)
-        cookie_secure = bool(request.is_secure or request.headers.get('X-Forwarded-Proto') == 'https')
+        cookie_secure = bool(request.is_secure)
         if raw_lang != 'auto':
             resp.set_cookie(
                 i18n.LANG_COOKIE, raw_lang, max_age=ctx.COOKIE_DAYS * 86400,
@@ -498,7 +578,40 @@ def register_web(ctx):
             resp.delete_cookie(i18n.LANG_COOKIE, path='/', secure=cookie_secure, samesite='Lax')
         return resp
 
-    def _render_home_or_landing(landing_slug=None):
+    def _public_home_prefix():
+        host_only = (request.host or '').lower().split(':', 1)[0]
+        is_root_domain = (
+            host_only in ('linkten.app', 'www.linkten.app')
+            and bool(request.is_secure)
+        )
+        if not base or is_root_domain:
+            return '/'
+        if (request.path or '').startswith(base + '/'):
+            return base.rstrip('/') + '/'
+        return '/'
+
+    def _render_home_or_landing(landing_slug=None, *, forced_lang=None):
+        home_prefix = _public_home_prefix()
+        req_query_lang = i18n.normalize_lang(request.args.get('lang'))
+        if (
+            forced_lang is None
+            and request.method in ('GET', 'HEAD')
+            and req_query_lang in landing_pages.SUBFOLDER_LANGS
+            and seo.is_indexable_query(request.args, allow_en=True)
+        ):
+            if landing_slug:
+                loc_slug = landing_pages.slug_for_lang(landing_slug, req_query_lang)
+                if loc_slug:
+                    return redirect(f'{home_prefix}{req_query_lang}/{loc_slug}', code=301)
+            else:
+                return redirect(f'{home_prefix}{req_query_lang}/', code=301)
+
+        page_indexable = seo.is_indexable_query(request.args, allow_en=forced_lang is None)
+        canonical_lang = forced_lang or (i18n.DEFAULT_LANG if page_indexable and not req_query_lang else None)
+        if canonical_lang:
+            g.forced_lang = canonical_lang
+            g.lang = canonical_lang
+
         user = None
         is_navigation = request.headers.get('Sec-Fetch-Mode') == 'navigate'
         wants_html = any(mime == 'text/html' and weight > 0 for mime, weight in request.accept_mimetypes)
@@ -506,12 +619,40 @@ def register_web(ctx):
         # precached the root with Accept: */*, so they also receive the shell.
         if request.method == 'GET' and request.args.get('shell') != '1' and (is_navigation or wants_html):
             user = ctx.accounts.authenticate(request.cookies.get(ctx.COOKIE))
-        explicit_lang = request.args.get('lang')
+        explicit_lang = forced_lang or request.args.get('lang')
+        if forced_lang in landing_pages.SUBFOLDER_LANGS:
+            loc_slug = landing_pages.slug_for_lang(landing_slug, forced_lang) if landing_slug else None
+            current_lang_path = f'{home_prefix}{forced_lang}/{loc_slug}' if loc_slug else f'{home_prefix}{forced_lang}/'
+        else:
+            current_lang_path = None
 
         def _apply_seo(html, lang):
+            if canonical_lang:
+                html = html.replace('class="home-page"', 'class="home-page" data-canonical-lang', 1)
             if landing_slug:
-                return seo.apply_landing_seo(html, slug=landing_slug, lang=lang, explicit_lang=explicit_lang)
-            return seo.apply_home_seo(html, lang=lang, explicit_lang=explicit_lang)
+                html = seo.apply_landing_seo(
+                    html,
+                    slug=landing_slug,
+                    lang=lang,
+                    explicit_lang=explicit_lang,
+                    indexable=page_indexable,
+                )
+            else:
+                html = seo.apply_home_seo(
+                    html,
+                    lang=lang,
+                    explicit_lang=explicit_lang,
+                    indexable=page_indexable,
+                )
+            if forced_lang in landing_pages.SUBFOLDER_LANGS and current_lang_path:
+                html = seo.apply_lang_route_base(
+                    html,
+                    base_href=home_prefix,
+                    current_path=current_lang_path,
+                    lang_home_href=f'{forced_lang}/',
+                    lang=forced_lang,
+                )
+            return html
 
         if user:
             g.video_user = user
@@ -531,7 +672,7 @@ def register_web(ctx):
                 html = html.replace('class="home-page"', 'class="home-page"' + attrs, 1)
                 if account.get('is_vip'):
                     html = re.sub(
-                        r'(<a class="brand)(" href="./"[^>]*>\s*<img src="static/linkten\.svg\?v=\d+" width="36" height="36" alt="">Linkten)',
+                        r'(<a class="brand)(" href="(?:\./|(?:en|de|es|fr|pt)/)"[^>]*>\s*<img src="static/linkten\.svg\?v=\d+" width="36" height="36" alt="">Linkten)',
                         r'\1 is-plus\2<span class="brand-plus" aria-hidden="true">+</span>',
                         html,
                         count=1,
@@ -543,11 +684,33 @@ def register_web(ctx):
         def _apply_guest_home(html):
             return _apply_seo(html, i18n.get_request_lang())
 
-        return _serve_html('index.html', post_transform=_apply_guest_home)
+        return _serve_html(
+            'index.html',
+            post_transform=_apply_guest_home,
+            slim_payload=bool(canonical_lang),
+            static_vary=bool(canonical_lang and i18n.LANG_COOKIE not in request.cookies),
+        )
 
     @flask_app.get(base + '/')
     def index():
         return _render_home_or_landing()
+
+    for _sub_lang in landing_pages.SUBFOLDER_LANGS:
+        def _make_lang_home(_l=_sub_lang):
+            def _view():
+                return _render_home_or_landing(forced_lang=_l)
+            return _view
+
+        def _make_lang_home_noslash(_l=_sub_lang):
+            def _view():
+                return redirect(f'{_public_home_prefix()}{_l}/', code=301)
+            return _view
+
+        flask_app.add_url_rule(f'/{_sub_lang}', f'{_sub_lang}_home_root_noslash', _make_lang_home_noslash(), methods=['GET'])
+        flask_app.add_url_rule(f'/{_sub_lang}/', f'{_sub_lang}_home_root', _make_lang_home(), methods=['GET'])
+        if base:
+            flask_app.add_url_rule(f'{base}/{_sub_lang}', f'{_sub_lang}_home_base_noslash', _make_lang_home_noslash(), methods=['GET'])
+            flask_app.add_url_rule(f'{base}/{_sub_lang}/', f'{_sub_lang}_home_base', _make_lang_home(), methods=['GET'])
 
     for _landing_slug in landing_pages.landing_slugs():
         def _make_landing_view(_s=_landing_slug):
@@ -557,7 +720,7 @@ def register_web(ctx):
 
         def _make_landing_slash(_s=_landing_slug):
             def _slash():
-                return redirect(f'../{_s}', code=301)
+                return redirect(f'{_public_home_prefix()}{_s}', code=301)
             return _slash
 
         flask_app.add_url_rule(f'/{_landing_slug}', f'landing_root_{_landing_slug}', _make_landing_view(), methods=['GET'])
@@ -565,6 +728,29 @@ def register_web(ctx):
         if base:
             flask_app.add_url_rule(f'{base}/{_landing_slug}', f'landing_base_{_landing_slug}', _make_landing_view(), methods=['GET'])
             flask_app.add_url_rule(f'{base}/{_landing_slug}/', f'landing_base_slash_{_landing_slug}', _make_landing_slash(), methods=['GET'])
+
+        for _sub_lang in landing_pages.SUBFOLDER_LANGS:
+            _loc_slug = landing_pages.slug_for_lang(_landing_slug, _sub_lang)
+            if not _loc_slug:
+                continue
+
+            def _make_loc_landing_view(_s=_landing_slug, _l=_sub_lang):
+                def _view():
+                    return _render_home_or_landing(landing_slug=_s, forced_lang=_l)
+                return _view
+
+            def _make_loc_landing_slash(_ls=_loc_slug, _l=_sub_lang):
+                def _slash():
+                    return redirect(f'{_public_home_prefix()}{_l}/{_ls}', code=301)
+                return _slash
+
+            flask_app.add_url_rule(f'/{_sub_lang}/{_loc_slug}', f'{_sub_lang}_landing_root_{_loc_slug}', _make_loc_landing_view(), methods=['GET'])
+            flask_app.add_url_rule(f'/{_sub_lang}/{_loc_slug}/', f'{_sub_lang}_landing_root_slash_{_loc_slug}', _make_loc_landing_slash(), methods=['GET'])
+            if base:
+                flask_app.add_url_rule(f'{base}/{_sub_lang}/{_loc_slug}', f'{_sub_lang}_landing_base_{_loc_slug}', _make_loc_landing_view(), methods=['GET'])
+                flask_app.add_url_rule(f'{base}/{_sub_lang}/{_loc_slug}/', f'{_sub_lang}_landing_base_slash_{_loc_slug}', _make_loc_landing_slash(), methods=['GET'])
+
+    guides.register_guide_routes(flask_app, base=base)
 
     def _member_page(filename):
         """Serve an authenticated static page or redirect guests back to the main page."""
@@ -605,7 +791,7 @@ def register_web(ctx):
         viewer = ctx.accounts.authenticate(request_cookie_token())
         if viewer:
             g.video_user = viewer
-        data = ctx.accounts.public_profile(username)
+        data = ctx.accounts.public_profile(username, viewer_id=(viewer['id'] if viewer else None))
         is_owner = bool(viewer and data and viewer['id'] == data['id'])
         if not data or (not data['profile_public'] and not is_owner):
             base_href = (base.rstrip('/') + '/') if base else '/'
@@ -618,11 +804,17 @@ def register_web(ctx):
             return resp
         if data['avatar_version'] and not avatar_media.avatar_exists(ctx.DATA, data['id']):
             data['avatar_version'] = 0
+        if data.get('cover_version') and not avatar_media.cover_exists(ctx.DATA, data['id']):
+            data['cover_version'] = 0
         if data['profile_public']:
             g.indexable_public_page = True
         resp = Response(
             profile_view.render_public_profile(
-                data, is_owner=is_owner, is_public=data['profile_public'], lang=i18n.get_request_lang(),
+                data,
+                is_owner=is_owner,
+                is_public=data['profile_public'],
+                is_authenticated=bool(viewer),
+                lang=i18n.get_request_lang(),
             ),
             mimetype='text/html',
         )
@@ -664,6 +856,24 @@ def register_web(ctx):
             g.public_profile_avatar = True
         return Response(raw, mimetype='image/webp')
 
+    @flask_app.get(base + '/@<username>/cover')
+    def public_profile_cover(username):
+        data = ctx.accounts.public_avatar_info(username)
+        viewer = ctx.accounts.authenticate(request_cookie_token())
+        is_owner = bool(viewer and data and viewer['id'] == data['id'])
+        if not data or (not data['profile_public'] and not is_owner) or not data.get('cover_version'):
+            return ('', 404)
+        try:
+            path = avatar_media.cover_path(ctx.DATA, data['id'])
+            if not path.is_file():
+                return ('', 404)
+            raw = path.read_bytes()
+        except (ValueError, OSError):
+            return ('', 404)
+        if data['profile_public']:
+            g.public_profile_avatar = True
+        return Response(raw, mimetype='image/webp')
+
     @flask_app.get('/robots.txt')
     @flask_app.get(base + '/robots.txt')
     def robots():
@@ -671,6 +881,7 @@ def register_web(ctx):
             "User-agent: *\n"
             "Allow: /\n"
             "Disallow: /api/\n"
+            "Disallow: /indir/\n"
             "Disallow: /s/\n"
             "Disallow: /profil\n"
             "Disallow: /ayarlar\n"
@@ -700,7 +911,12 @@ def register_web(ctx):
     @flask_app.get(f'/{seo.INDEXNOW_KEY}.txt')
     @flask_app.get(f'{base}/{seo.INDEXNOW_KEY}.txt')
     def indexnow_key_file():
-        return Response(seo.INDEXNOW_KEY, mimetype='text/plain; charset=utf-8')
+        return Response(seo.INDEXNOW_KEY, mimetype='text/plain')
+
+    @flask_app.get('/llms.txt')
+    @flask_app.get(base + '/llms.txt')
+    def llms_txt():
+        return Response(seo.build_llms_txt(), mimetype='text/plain')
 
     @flask_app.get('/favicon.ico')
     @flask_app.get(base + '/favicon.ico')
@@ -719,7 +935,8 @@ def register_web(ctx):
         return send_file(ctx.ROOT / 'static' / 'sw.js', mimetype='application/javascript')
 
     _PREFIX_BLOCKED_FIRST_SEGMENTS = frozenset({
-        'api', 'admin', 'static', 's', 'internal', 'indir',
+        'api', 'admin', 'static', 's', 'internal', 'indir', 'en', 'de', 'es', 'fr', 'pt',
+        'rehber', 'llms.txt',
         'gecmis', 'ayarlar', 'profil', 'gizlilik', 'kullanim',
         'kullanim-sartlari', 'destek', 'offline', 'sw.js',
         'robots.txt', 'sitemap.xml', 'sitemap-main.xml', 'favicon.ico',
@@ -766,7 +983,7 @@ def register_web(ctx):
         host_only = (request.host or '').lower().split(':', 1)[0]
         is_root_domain = (
             host_only in ('linkten.app', 'www.linkten.app')
-            and request.headers.get('X-Forwarded-Proto') == 'https'
+            and bool(request.is_secure)
         )
         home_prefix = '/' if (not base or is_root_domain) else (base.rstrip('/') + '/')
         resp = redirect(f'{home_prefix}?url={quote(canonical_url, safe="")}', code=302)

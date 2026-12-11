@@ -3,8 +3,13 @@ import os
 import copy
 from contextlib import closing
 import datetime as dt
+try:
+    import grp
+except ImportError:  # pragma: no cover - Windows local tests
+    grp = None
 import json
 import re
+import secrets
 import sqlite3
 import time
 from pathlib import Path
@@ -125,13 +130,38 @@ def load(path, default=None):
         return default or {}
 
 
-def atomic(path, value):
+def atomic(path, value, mode=0o640, *, group=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + '.tmp')
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
-    temporary.chmod(0o640)
-    temporary.replace(path)
+    body = json.dumps(value, ensure_ascii=False, indent=2).encode('utf-8')
+    temp = path.parent / f'.{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp'
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, 'O_NOFOLLOW', 0)
+        | getattr(os, 'O_BINARY', 0)
+    )
+    fd = os.open(temp, flags, mode)
+    try:
+        if hasattr(os, 'fchmod'):
+            os.fchmod(fd, mode)
+        if group and grp is not None and hasattr(os, 'fchown') and (not hasattr(os, 'geteuid') or os.geteuid() == 0):
+            try:
+                os.fchown(fd, -1, grp.getgrnam(group).gr_gid)
+            except KeyError:
+                pass
+        with os.fdopen(fd, 'wb') as handle:
+            fd = -1
+            handle.write(body)
+        if not hasattr(os, 'fchmod'):
+            temp.chmod(mode)
+        os.replace(temp, path)
+    except BaseException:
+        if fd != -1:
+            os.close(fd)
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def explain_problem(key, raw_detail):

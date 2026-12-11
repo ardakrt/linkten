@@ -1,5 +1,6 @@
 """Atomic persistent maintenance-mode state store for Linkten."""
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -29,8 +30,11 @@ def _clean_text(value, limit):
 
 def _clamp_retry_after(value):
     try:
-        num = int(round(float(value)))
-    except (TypeError, ValueError):
+        raw = float(value)
+        if not math.isfinite(raw):
+            return DEFAULT_RETRY_AFTER
+        num = int(round(raw))
+    except (TypeError, ValueError, OverflowError):
         return DEFAULT_RETRY_AFTER
     return max(MIN_RETRY_AFTER, min(MAX_RETRY_AFTER, num))
 

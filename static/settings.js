@@ -353,6 +353,20 @@ function renderTwoFactor(profile) {
     const rcode = $('recoveryConfirmCode')?.value.trim() || '';
     $('recoveryRegenerateBtn').disabled = !profile || !enabled || twoFactorBusy || !/^\d{6}$/.test(rcode);
   }
+  for (const [wrapId, inputId] of [
+    ['emailTotpWrap', 'emailTotpCode'],
+    ['passwordTotpWrap', 'passwordTotpCode'],
+    ['initialPasswordTotpWrap', 'initialPasswordTotpCode'],
+    ['googleUnlinkTotpWrap', 'googleUnlinkTotpCode'],
+  ]) {
+    const wrap = $(wrapId);
+    const inp = $(inputId);
+    if (wrap) wrap.hidden = !profile || !enabled;
+    if (inp) {
+      inp.required = Boolean(profile && enabled);
+      if (!enabled) inp.value = '';
+    }
+  }
 }
 
 function resetEmailCountdown() {
@@ -363,6 +377,26 @@ function resetEmailCountdown() {
   if ($('emailSendCode')) $('emailSendCode').textContent = (window.__t ? window.__t('js.send_code_2', 'Kod Gönder'):'Kod Gönder');
 }
 
+const SOCIAL_LINK_KEYS = ['instagram', 'x', 'youtube', 'spotify', 'github', 'website'];
+const PLUS_ACCENT_SET = new Set(['iris', 'ocean', 'emerald', 'amber']);
+
+function readFormSocialLinks() {
+  const out = {};
+  document.querySelectorAll('[data-social-link]').forEach((input) => {
+    const k = input.dataset.socialLink;
+    if (k && SOCIAL_LINK_KEYS.includes(k)) {
+      const v = input.value.trim();
+      if (v) out[k] = v;
+    }
+  });
+  return out;
+}
+
+function readFormAccent() {
+  const checked = document.querySelector('#profileAccentGroup input[name="profile-accent"]:checked');
+  return checked ? checked.value : 'auto';
+}
+
 function formChanged(action) {
   if (!savedProfile) return false;
   if (action === 'name') {
@@ -370,9 +404,16 @@ function formChanged(action) {
       ? $('profileUsername').value.trim().replace(/^@/, '').toLowerCase()
       : (savedProfile.username || '');
     const bioVal = $('profileBio') ? $('profileBio').value.trim() : (savedProfile.bio || '');
+    const accentVal = readFormAccent();
+    const savedAccent = (savedProfile.profile_accent || 'auto').toLowerCase();
+    const formLinks = readFormSocialLinks();
+    const savedLinks = (savedProfile.profile_links && typeof savedProfile.profile_links === 'object') ? savedProfile.profile_links : {};
+    const linksChanged = SOCIAL_LINK_KEYS.some((k) => (formLinks[k] || '') !== (savedLinks[k] || ''));
     return $('profileName').value.trim() !== (savedProfile.display_name || '')
       || cleanUsername !== (savedProfile.username || '')
-      || bioVal !== (savedProfile.bio || '');
+      || bioVal !== (savedProfile.bio || '')
+      || accentVal !== savedAccent
+      || linksChanged;
   }
   return action === 'email'
     ? $('profileEmail').value.trim() !== savedProfile.email || !!($('emailPassword').value || $('emailCode').value)
@@ -491,6 +532,12 @@ function clearProfile() {
   if ($('avatarTrigger')) $('avatarTrigger').disabled = true;
   if ($('avatarUploadBtn')) { $('avatarUploadBtn').disabled = true; $('avatarUploadBtn').textContent = (window.__t ? window.__t('js.upload_photo', 'Fotoğraf yükle'):'Fotoğraf yükle'); }
   if ($('avatarRemoveBtn')) $('avatarRemoveBtn').hidden = true;
+  if ($('coverUploadBtn')) $('coverUploadBtn').disabled = true;
+  if ($('coverRemoveBtn')) $('coverRemoveBtn').hidden = true;
+  if ($('coverPreviewImg')) { $('coverPreviewImg').hidden = true; $('coverPreviewImg').removeAttribute('src'); }
+  if ($('coverPreviewBox')) $('coverPreviewBox').dataset.accent = 'auto';
+  if ($('coverPlusCta')) $('coverPlusCta').hidden = true;
+  if ($('coverNotice')) { $('coverNotice').textContent = ''; $('coverNotice').dataset.state = ''; }
   if ($('publicUrlPreviewRow')) $('publicUrlPreviewRow').hidden = true;
   if ($('publicStatsToggle')) { $('publicStatsToggle').checked = true; $('publicStatsToggle').disabled = true; }
   document.querySelectorAll('#profileVisibilityGroup input').forEach(input => { input.disabled = true; });
@@ -530,13 +577,59 @@ function renderVisibilityControls(profile) {
   }
 }
 
+function renderCoverAndAccentControls(profile, syncValues = true) {
+  const isPlus = Boolean(profile?.is_vip);
+  const safeCoverUrl = typeof profile?.cover_url === 'string' && /^api\/profile\/cover\?v=\d+$/.test(profile.cover_url)
+    ? profile.cover_url
+    : '';
+  const hasCover = Boolean(safeCoverUrl);
+  const accent = String(profile?.profile_accent || 'auto').toLowerCase();
+  if ($('coverPlusCta')) $('coverPlusCta').hidden = isPlus;
+  if ($('coverUploadBtn')) {
+    $('coverUploadBtn').disabled = !profile || !isPlus || coverBusy;
+    $('coverUploadBtn').textContent = hasCover
+      ? (window.__t ? window.__t('js.change_cover', 'Kapağı değiştir') : 'Kapağı değiştir')
+      : (window.__t ? window.__t('settings.upload_cover', 'Kapak yükle') : 'Kapak yükle');
+  }
+  if ($('coverRemoveBtn')) {
+    $('coverRemoveBtn').hidden = !hasCover;
+    $('coverRemoveBtn').disabled = coverBusy;
+  }
+  const previewBox = $('coverPreviewBox');
+  const previewImg = $('coverPreviewImg');
+  if (previewBox) previewBox.dataset.accent = syncValues ? accent : readFormAccent();
+  if (previewImg && previewBox) {
+    if (hasCover) {
+      if (previewImg.getAttribute('src') !== safeCoverUrl) previewImg.setAttribute('src', safeCoverUrl);
+      previewImg.hidden = false;
+      previewBox.classList.add('has-image');
+    } else {
+      previewImg.hidden = true;
+      previewImg.removeAttribute('src');
+      previewBox.classList.remove('has-image');
+    }
+  }
+  document.querySelectorAll('#profileAccentGroup input[name="profile-accent"]').forEach((input) => {
+    const locked = PLUS_ACCENT_SET.has(input.value) && !isPlus;
+    input.disabled = !profile || locked;
+    input.closest('label')?.classList.toggle('is-locked', locked);
+    if (syncValues) input.checked = input.value === accent;
+  });
+}
+
 function renderProfile(profile, action) {
   savedProfile = profile;
   if (!action || action === 'name') {
     $('profileName').value = profile.display_name || '';
     if ($('profileUsername')) $('profileUsername').value = profile.username || '';
     if ($('profileBio')) $('profileBio').value = profile.bio || '';
+    const links = (profile.profile_links && typeof profile.profile_links === 'object') ? profile.profile_links : {};
+    document.querySelectorAll('[data-social-link]').forEach((input) => {
+      const k = input.dataset.socialLink;
+      if (k) input.value = links[k] || '';
+    });
   }
+  renderCoverAndAccentControls(profile, !action || action === 'name' || action === 'cover');
   if (!action || action === 'email') $('profileEmail').value = profile.email;
   $('profileHeading').textContent = profile.display_name || (profile.username ? '@' + profile.username : (window.__t ? window.__t('js.your_profile', 'Profilin'):'Profilin'));
   for (const el of document.querySelectorAll('[data-vip-badge]')) el.hidden = !profile.is_vip;
@@ -568,6 +661,7 @@ function renderProfile(profile, action) {
 
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 let avatarBusy = false;
+let coverBusy = false;
 
 async function prepareAvatarUpload(file) {
   if (!file || typeof createImageBitmap !== 'function') return file;
@@ -682,6 +776,128 @@ $('avatarInput')?.addEventListener('change', () => {
 });
 $('avatarRemoveBtn')?.addEventListener('click', removeAvatar);
 
+async function prepareCoverUpload(file) {
+  if (!file || typeof createImageBitmap !== 'function') return file;
+  if (file.type === 'image/gif') return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const targetRatio = 3;
+      const srcRatio = bitmap.width / Math.max(1, bitmap.height);
+      let sx = 0, sy = 0, sw = bitmap.width, sh = bitmap.height;
+      if (srcRatio > targetRatio) {
+        sw = Math.round(bitmap.height * targetRatio);
+        sx = Math.floor((bitmap.width - sw) / 2);
+      } else {
+        sh = Math.round(bitmap.width / targetRatio);
+        sy = Math.floor((bitmap.height - sh) / 2);
+      }
+      const outW = Math.min(1200, Math.max(600, sw));
+      const outH = Math.round(outW / targetRatio);
+      const canvas = document.createElement('canvas');
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return file;
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, outW, outH);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.86))
+        || await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+      if (blob && blob.size > 0 && blob.size < file.size) {
+        return new File([blob], blob.type === 'image/webp' ? 'cover.webp' : 'cover.jpg', { type: blob.type });
+      }
+    } finally {
+      bitmap.close?.();
+    }
+  } catch {}
+  return file;
+}
+
+function setCoverControlsBusy(busy) {
+  coverBusy = busy;
+  if (savedProfile) renderCoverAndAccentControls(savedProfile, false);
+}
+
+async function uploadCoverFile(file) {
+  if (!file || !savedProfile || !savedProfile.is_vip || coverBusy) return;
+  const notice = $('coverNotice');
+  if (file.size > AVATAR_MAX_BYTES) {
+    notice.textContent = window.__t ? window.__t('js.cover_max_size', 'Kapak görseli en fazla 5 MB olabilir.') : 'Kapak görseli en fazla 5 MB olabilir.';
+    notice.dataset.state = 'error';
+    return;
+  }
+  if (file.type && !/^image\/(jpeg|png|webp|gif)$/i.test(file.type)) {
+    notice.textContent = window.__t ? window.__t('js.only_jpg_png_webp_or_gif', 'Yalnızca JPG, PNG, WebP veya GIF görselleri yüklenebilir.') : 'Yalnızca JPG, PNG, WebP veya GIF görselleri yüklenebilir.';
+    notice.dataset.state = 'error';
+    return;
+  }
+  const version = profileVersion, auth = authVersion;
+  setCoverControlsBusy(true);
+  notice.textContent = window.__t ? window.__t('js.uploading_cover', 'Kapak görseli yükleniyor…') : 'Kapak görseli yükleniyor…';
+  notice.dataset.state = '';
+  try {
+    const uploadFile = await prepareCoverUpload(file);
+    const formData = new FormData();
+    formData.append('cover', uploadFile, uploadFile.name || 'cover.webp');
+    const response = await fetch('api/profile/cover', { method: 'POST', body: formData });
+    const result = await AkisCommon.parseJsonSafe(response);
+    if (!response.ok) {
+      if (response.status === 401) { location.href = './?auth=1'; return; }
+      throw new Error(result.error || (window.__t ? window.__t('js.could_not_upload_cover', 'Kapak görseli yüklenemedi.') : 'Kapak görseli yüklenemedi.'));
+    }
+    if (version !== profileVersion || auth !== authVersion) return;
+    if (result.profile) renderProfile(result.profile, 'cover');
+    notice.textContent = window.__t ? window.__t('js.cover_updated', 'Kapak görselin güncellendi.') : 'Kapak görselin güncellendi.';
+    notice.dataset.state = 'saved';
+  } catch (error) {
+    if (version === profileVersion && auth === authVersion) {
+      notice.textContent = error.message || (window.__t ? window.__t('js.could_not_upload_cover', 'Kapak görseli yüklenemedi.') : 'Kapak görseli yüklenemedi.');
+      notice.dataset.state = 'error';
+    }
+  } finally {
+    if (version === profileVersion && auth === authVersion) setCoverControlsBusy(false);
+    if ($('coverInput')) $('coverInput').value = '';
+  }
+}
+
+async function removeCover() {
+  if (!savedProfile || coverBusy) return;
+  const notice = $('coverNotice');
+  const version = profileVersion, auth = authVersion;
+  setCoverControlsBusy(true);
+  notice.textContent = window.__t ? window.__t('js.removing_cover', 'Kapak görseli kaldırılıyor…') : 'Kapak görseli kaldırılıyor…';
+  notice.dataset.state = '';
+  try {
+    const response = await fetch('api/profile/cover', { method: 'DELETE' });
+    const result = await AkisCommon.parseJsonSafe(response);
+    if (!response.ok) {
+      if (response.status === 401) { location.href = './?auth=1'; return; }
+      throw new Error(result.error || (window.__t ? window.__t('js.could_not_remove_cover', 'Kapak görseli kaldırılamadı.') : 'Kapak görseli kaldırılamadı.'));
+    }
+    if (version !== profileVersion || auth !== authVersion) return;
+    if (result.profile) renderProfile(result.profile, 'cover');
+    notice.textContent = window.__t ? window.__t('js.cover_removed', 'Kapak görselin kaldırıldı.') : 'Kapak görselin kaldırıldı.';
+    notice.dataset.state = 'saved';
+  } catch (error) {
+    if (version === profileVersion && auth === authVersion) {
+      notice.textContent = error.message || (window.__t ? window.__t('js.could_not_remove_cover', 'Kapak görseli kaldırılamadı.') : 'Kapak görseli kaldırılamadı.');
+      notice.dataset.state = 'error';
+    }
+  } finally {
+    if (version === profileVersion && auth === authVersion) setCoverControlsBusy(false);
+  }
+}
+
+$('coverUploadBtn')?.addEventListener('click', () => { if (!coverBusy && savedProfile?.is_vip) $('coverInput')?.click(); });
+$('coverInput')?.addEventListener('change', () => {
+  const file = $('coverInput')?.files?.[0];
+  if (file) uploadCoverFile(file);
+});
+$('coverRemoveBtn')?.addEventListener('click', removeCover);
+$('profileAccentGroup')?.addEventListener('change', () => {
+  if ($('coverPreviewBox')) $('coverPreviewBox').dataset.accent = readFormAccent();
+  syncFormState($('profileForm'), $('profileNotice'), 'name', true);
+});
+
 async function loadProfile() {
   clearProfile();
   const version = profileVersion, auth = authVersion;
@@ -726,10 +942,23 @@ for (const [formId, noticeId, action] of accountForms) {
           display_name: $('profileName').value,
           ...($('profileUsername') ? { username: $('profileUsername').value } : {}),
           ...($('profileBio') ? { bio: $('profileBio').value } : {}),
+          profile_accent: readFormAccent(),
+          profile_links: readFormSocialLinks(),
         }
       : action === 'email'
-        ? { action, email: $('profileEmail').value, current_password: $('emailPassword').value, code: $('emailCode').value }
-        : { action, current_password: $('settingsCurrentPassword').value, new_password: $('settingsNewPassword').value };
+        ? {
+            action,
+            email: $('profileEmail').value,
+            current_password: $('emailPassword').value,
+            code: $('emailCode').value,
+            ...(savedProfile.two_factor_enabled ? { totp_code: ($('emailTotpCode')?.value || '').trim() } : {}),
+          }
+        : {
+            action,
+            current_password: $('settingsCurrentPassword').value,
+            new_password: $('settingsNewPassword').value,
+            ...(savedProfile.two_factor_enabled ? { totp_code: ($('passwordTotpCode')?.value || '').trim() } : {}),
+          };
     const auth = authVersion, version = profileVersion;
     button.disabled = true;
     form.setAttribute('aria-busy', 'true');
@@ -767,6 +996,7 @@ for (const [formId, noticeId, action] of accountForms) {
       }
     } finally {
       form.querySelectorAll('input, textarea').forEach(input => { input.disabled = false; });
+      if (action === 'name' && savedProfile) renderCoverAndAccentControls(savedProfile, false);
       form.removeAttribute('aria-busy');
       syncFormState(form, notice, action);
     }
@@ -1122,14 +1352,17 @@ AkisCommon.enhanceOtpInputs('#recoveryConfirmCode');
 function syncInitialPasswordState() {
   const p1 = $('initialNewPassword')?.value || '';
   const p2 = $('initialConfirmPassword')?.value || '';
+  const needTotp = Boolean(savedProfile?.two_factor_enabled);
+  const totpOk = !needTotp || /^\d{6}$/.test(($('initialPasswordTotpCode')?.value || '').trim());
   const btn = $('initialPasswordSubmit');
-  if (btn) btn.disabled = !savedProfile || p1.length < 10 || !p2;
+  if (btn) btn.disabled = !savedProfile || p1.length < 10 || !p2 || !totpOk;
 }
 $('initialNewPassword')?.addEventListener('input', syncInitialPasswordState);
 $('initialConfirmPassword')?.addEventListener('input', () => {
   $('initialConfirmPassword').removeAttribute('aria-invalid');
   syncInitialPasswordState();
 });
+$('initialPasswordTotpCode')?.addEventListener('input', syncInitialPasswordState);
 $('initialPasswordForm')?.addEventListener('submit', async event => {
   event.preventDefault();
   if (!savedProfile || twoFactorBusy) return;
@@ -1146,7 +1379,11 @@ $('initialPasswordForm')?.addEventListener('submit', async event => {
   if ($('initialPasswordSubmit')) $('initialPasswordSubmit').disabled = true;
   if (notice) { notice.textContent = 'Kaydediliyor…'; notice.dataset.state = ''; }
   try {
-    const res = await api('security/password', { new_password: p1 });
+    const initPayload = { new_password: p1 };
+    if (savedProfile.two_factor_enabled) {
+      initPayload.totp_code = ($('initialPasswordTotpCode')?.value || '').trim();
+    }
+    const res = await api('security/password', initPayload);
     if (auth !== authVersion || version !== profileVersion) return;
     $('initialPasswordForm').reset();
     AkisCommon.resetPasswordToggles($('initialPasswordForm'));
@@ -1425,6 +1662,23 @@ function ensureGoogleUnlinkForm() {
   input.maxLength = 128;
   input.required = true;
 
+  const totpWrap = document.createElement('div');
+  totpWrap.id = 'googleUnlinkTotpWrap';
+  totpWrap.hidden = !savedProfile?.two_factor_enabled;
+  const totpLbl = document.createElement('label');
+  totpLbl.htmlFor = 'googleUnlinkTotpCode';
+  totpLbl.textContent = (window.__t ? window.__t('settings.authenticator_code', 'Authenticator kodu') : 'Authenticator kodu');
+  const totpInput = document.createElement('input');
+  totpInput.id = 'googleUnlinkTotpCode';
+  totpInput.type = 'text';
+  totpInput.inputMode = 'numeric';
+  totpInput.pattern = '[0-9]{6}';
+  totpInput.minLength = 6;
+  totpInput.maxLength = 6;
+  totpInput.autocomplete = 'one-time-code';
+  totpInput.required = Boolean(savedProfile?.two_factor_enabled);
+  totpWrap.append(totpLbl, totpInput);
+
   const actions = document.createElement('div');
   actions.className = 'settings-action';
 
@@ -1442,7 +1696,7 @@ function ensureGoogleUnlinkForm() {
   cancelBtn.textContent = (window.__t ? window.__t('settings.cancel', 'Vazgeç') : 'Vazgeç');
 
   actions.append(confirmBtn, cancelBtn);
-  form.append(lbl, input, actions);
+  form.append(lbl, input, totpWrap, actions);
   body.append(form);
   if (notice && notice.parentNode === card) card.insertBefore(body, notice);
   else card.append(body);
@@ -1450,9 +1704,12 @@ function ensureGoogleUnlinkForm() {
   AkisCommon.attachPasswordToggles('#googleUnlinkForm input[type="password"]');
 
   const syncUnlinkBtn = () => {
-    confirmBtn.disabled = !savedProfile || twoFactorBusy || !input.value;
+    const needTotp = Boolean(savedProfile?.two_factor_enabled);
+    const totpOk = !needTotp || /^\d{6}$/.test((totpInput.value || '').trim());
+    confirmBtn.disabled = !savedProfile || twoFactorBusy || !input.value || !totpOk;
   };
   input.addEventListener('input', syncUnlinkBtn);
+  totpInput.addEventListener('input', syncUnlinkBtn);
   cancelBtn.addEventListener('click', () => {
     body.hidden = true;
     form.reset();
@@ -1466,12 +1723,16 @@ function ensureGoogleUnlinkForm() {
     if (!savedProfile || twoFactorBusy || !input.value) return;
     const unlinkNotice = $('googleLinkNotice'), btn = $('googleUnlinkBtn');
     const pw = input.value;
+    const unlinkPayload = { password: pw };
+    if (savedProfile.two_factor_enabled) {
+      unlinkPayload.totp_code = (totpInput.value || '').trim();
+    }
     twoFactorBusy = true;
     confirmBtn.disabled = true;
     if (btn) btn.disabled = true;
     if (unlinkNotice) { unlinkNotice.textContent = (window.__t ? window.__t('js.unlinking', 'Bağlantı kaldırılıyor…') : 'Bağlantı kaldırılıyor…'); unlinkNotice.dataset.state = ''; }
     try {
-      const res = await api('security/google/unlink', { password: pw });
+      const res = await api('security/google/unlink', unlinkPayload);
       form.reset();
       AkisCommon.resetPasswordToggles(form);
       body.hidden = true;
@@ -1615,7 +1876,7 @@ function syncShortcutModeUI(mode) {
   if (triggerText) triggerText.textContent = opt.textContent;
   if (desc) {
     const baseDesc = opt.dataset.desc ? (window.__t ? window.__t('settings.sc_desc_' + opt.value, opt.dataset.desc) : opt.dataset.desc) : '';
-    const extraDesc = window.__t ? window.__t('js.updates_without_reinstalling_the_shortcu', ' Kestirmeyi yeniden yüklemeden değişir.') : ' Kestirmeyi yeniden yüklemeden değişir.';
+    const extraDesc = window.__t ? window.__t('js.updates_without_reinstalling_the_shortcu', ' Yeniden kurulum gerekmeden güncellenir.') : ' Yeniden kurulum gerekmeden güncellenir.';
     desc.textContent = baseDesc + extraDesc;
   }
   if (menu) {
@@ -1729,7 +1990,7 @@ async function updateShortcutMode(nextMode) {
     const data = await api('shortcut-key', { action: 'mode', quality_mode: nextMode });
     if (version !== profileVersion || auth !== authVersion) return;
     renderShortcut(data);
-    if (hint) { hint.textContent = (window.__t ? window.__t('js.shortcut_download_mode_updated', 'Kestirme indirme modu güncellendi.'):'Kestirme indirme modu güncellendi.'); hint.dataset.state = 'saved'; }
+    if (hint) { hint.textContent = (window.__t ? window.__t('js.shortcut_download_mode_updated', 'iPhone indirme modu güncellendi.'):'iPhone indirme modu güncellendi.'); hint.dataset.state = 'saved'; }
   } catch (error) {
     if (version === profileVersion && auth === authVersion) {
       syncShortcutModeUI(previousMode);
@@ -1777,8 +2038,8 @@ for (const [id, action] of [['shortcutCreate', 'create'], ['shortcutRevoke', 're
     shortcutAction = action;
     $('shortcutConfirm').hidden = false;
     $('shortcutConfirmText').textContent = action === 'create'
-      ? (window.__t ? window.__t('js.a_new_key_will_revoke_your', 'Yeni anahtar mevcut kestirmenin erişimini kapatacak. Yeni anahtarı kestirmene eklemen gerekir.'):'Yeni anahtar mevcut kestirmenin erişimini kapatacak. Yeni anahtarı kestirmene eklemen gerekir.')
-      : (window.__t ? window.__t('js.your_shortcut_will_no_longer_be', 'Kestirmen bu anahtarla artık indirme yapamayacak. Erişimi kapatmak istiyor musun?'):'Kestirmen bu anahtarla artık indirme yapamayacak. Erişimi kapatmak istiyor musun?');
+      ? (window.__t ? window.__t('js.a_new_key_will_revoke_your', 'Yeni anahtar mevcut iPhone bağlantısının erişimini kapatacak. Yeni anahtarı iPhone için Linkten’e eklemen gerekir.'):'Yeni anahtar mevcut iPhone bağlantısının erişimini kapatacak. Yeni anahtarı iPhone için Linkten’e eklemen gerekir.')
+      : (window.__t ? window.__t('js.your_shortcut_will_no_longer_be', 'iPhone için Linkten bu anahtarla artık indirme yapamayacak. Erişimi kapatmak istiyor musun?'):'iPhone için Linkten bu anahtarla artık indirme yapamayacak. Erişimi kapatmak istiyor musun?');
     $('shortcutConfirmAction').textContent = action === 'create' ? (window.__t ? window.__t('js.generate_new_key', 'Yeni anahtar oluştur'):'Yeni anahtar oluştur') : (window.__t ? window.__t('js.revoke_access', 'Erişimi kapat'):'Erişimi kapat');
     $('shortcutConfirmAction').focus();
   });
@@ -1810,7 +2071,7 @@ async function performShortcutAction(action) {
     if (data.token) syncShortcutSecret(data.token);
     $('shortcutNotice').textContent = action === 'create'
       ? (window.__t ? window.__t('js.key_is_shown_only_once_any', 'Anahtar yalnızca bu kez gösterilir. Önceki anahtar varsa iptal edildi.'):'Anahtar yalnızca bu kez gösterilir. Önceki anahtar varsa iptal edildi.')
-      : (window.__t ? window.__t('js.shortcut_access_revoked', 'Kestirmenin erişimi kapatıldı.'):'Kestirmenin erişimi kapatıldı.');
+      : (window.__t ? window.__t('js.shortcut_access_revoked', 'iPhone için Linkten erişimi kapatıldı.'):'iPhone için Linkten erişimi kapatıldı.');
     $('shortcutNotice').dataset.state = 'saved';
   } catch (error) {
     if (version === profileVersion && auth === authVersion) {
@@ -1837,7 +2098,7 @@ $('shortcutCopy').addEventListener('click', async () => {
   if (await copyInputText(input)) {
     clearTimeout(shortcutCopyTimer);
     btn.textContent = (window.__t ? window.__t('js.key_copied', 'Anahtar kopyalandı ✓'):'Anahtar kopyalandı ✓');
-    notice.textContent = (window.__t ? window.__t('js.key_copied_to_clipboard_add_it', 'Anahtar panoya kopyalandı. Yalnızca kendi kestirmene ekle.'):'Anahtar panoya kopyalandı. Yalnızca kendi kestirmene ekle.');
+    notice.textContent = (window.__t ? window.__t('js.key_copied_to_clipboard_add_it', 'Anahtar panoya kopyalandı. Yalnızca kendi iPhone için Linkten kurulumuna ekle.'):'Anahtar panoya kopyalandı. Yalnızca kendi iPhone için Linkten kurulumuna ekle.');
     notice.dataset.state = 'saved';
     shortcutCopyTimer = setTimeout(() => { if (btn) btn.textContent = (window.__t ? window.__t('js.copy_key', 'Anahtarı kopyala'):'Anahtarı kopyala'); }, 2400);
     return;

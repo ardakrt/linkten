@@ -230,6 +230,38 @@ class RemoteWorkerClient:
             raw_owner = str(job.get('owner') or '')
             is_guest = raw_owner.startswith('guest:')
             ephemeral_cookies = ctx._ephemeral_cookies.get(job_id)
+            owner_is_plus = (
+                False if is_guest
+                else bool(callable(getattr(ctx, 'is_vip_owner', None)) and ctx.is_vip_owner(raw_owner))
+            )
+            owner_disk_lim = (
+                getattr(ctx, 'GUEST_DISK_BYTES', 500 * 1024 * 1024) if is_guest
+                else (
+                    ctx.member_disk_limit(raw_owner)
+                    if callable(getattr(ctx, 'member_disk_limit', None))
+                    else getattr(ctx, 'MEMBER_DISK_BYTES', getattr(ctx, 'MAX_BYTES', 2 * 1024 ** 3))
+                )
+            )
+            owner_file_lim = (
+                getattr(ctx, 'GUEST_DISK_BYTES', 500 * 1024 * 1024) if is_guest
+                else (
+                    ctx.owner_max_file_bytes(raw_owner)
+                    if callable(getattr(ctx, 'owner_max_file_bytes', None))
+                    else getattr(ctx, 'MAX_BYTES', 2 * 1024 ** 3)
+                )
+            )
+            if not isinstance(owner_disk_lim, (int, float)):
+                owner_disk_lim = 2 * 1024 ** 3
+            if not isinstance(owner_file_lim, (int, float)):
+                owner_file_lim = 2 * 1024 ** 3
+            owner_dur_lim = (
+                getattr(ctx, 'GUEST_MAX_DURATION', 900) if is_guest
+                else (
+                    ctx.owner_max_duration(raw_owner)
+                    if callable(getattr(ctx, 'owner_max_duration', None))
+                    else getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
+                )
+            )
             job_snapshot = {
                 k: v for k, v in job.items()
                 if not k.startswith('_') or k in (
@@ -309,6 +341,12 @@ class RemoteWorkerClient:
             'action': action,
             'is_guest': is_guest,
             'owner_tag': owner_tag,
+            'quotas': {
+                'is_plus': owner_is_plus,
+                'disk_limit': int(owner_disk_lim),
+                'max_file_bytes': int(owner_file_lim),
+                'max_duration': int(owner_dur_lim),
+            },
             'job': job_snapshot,
             'sidecars': sidecars,
             'ephemeral_cookies': ephemeral_cookies,
@@ -542,6 +580,29 @@ class RemoteWorkerClient:
                     ]
                 else:
                     remote.pop('items', None)
+            r_thumb = remote.get('thumbnail')
+            if r_thumb is not None and (not isinstance(r_thumb, str) or not r_thumb.startswith('https://') or len(r_thumb) > 2048):
+                remote.pop('thumbnail', None)
+            if remote.get('mode') not in (None, 'video', 'audio'):
+                remote.pop('mode', None)
+            if remote.get('audio_format') not in (None, 'mp3', 'm4a', 'opus', 'flac', 'wav'):
+                remote.pop('audio_format', None)
+            if remote.get('clip_format') not in (None, 'mp4', 'gif', 'webp'):
+                remote.pop('clip_format', None)
+            r_sub = remote.get('subtitle_file')
+            if r_sub is not None and (not isinstance(r_sub, str) or not re.fullmatch(r'subtitle\.(?:srt|vtt)', r_sub)):
+                remote.pop('subtitle_file', None)
+            r_qual = remote.get('quality')
+            if r_qual is not None and r_qual not in ('best', 'lossless') and not (type(r_qual) is int and 1 <= r_qual <= 8192):
+                remote.pop('quality', None)
+            r_size = remote.get('size')
+            raw_ctx_max = getattr(ctx, 'MAX_BYTES', owner_file_lim)
+            effective_max_size = max(
+                int(raw_ctx_max) if isinstance(raw_ctx_max, (int, float)) else int(owner_file_lim),
+                int(owner_file_lim),
+            )
+            if r_size is not None and (type(r_size) is not int or r_size < 0 or r_size > effective_max_size):
+                remote.pop('size', None)
 
         # Apply updated metadata fields
         sync_fields = (
@@ -665,10 +726,10 @@ class RemoteWorkerClient:
                             if target_h == 'best'
                             else (job.get('estimates') or {}).get('video', {}).get(str(target_h))
                         )
-                        if est_bytes and est_bytes > ctx.MAX_BYTES:
+                        if est_bytes and est_bytes > owner_file_lim:
                             job['quality'] = target_h
                             job['mode'] = 'video'
-                            deferred_limit_error = 'Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.'
+                            deferred_limit_error = 'Seçilen kalite dosya boyutu sınırını aşıyor. Daha düşük bir kalite seç.'
                     if not deferred_limit_error:
                         from .download_settings import settings as download_settings
                         job.update(download_settings(job, job.get('duration') or 0, mode=def_mode, platform=job.get('platform')))

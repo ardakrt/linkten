@@ -25,6 +25,26 @@ def mobile_post_url(url):
         return 'https://www.tiktok.com/@/video/'+match[1]
     return None
 
+_ALLOWED_QUEUE_HOSTS = frozenset((
+    'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com',
+    'x.com', 'www.x.com', 'mobile.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com',
+    'instagram.com', 'www.instagram.com',
+))
+
+
+def _allowed_queue_redirect(url):
+    if not isinstance(url, str) or not url.startswith('https://'):
+        return None
+    canonical = mobile_post_url(url)
+    if canonical:
+        return canonical
+    parsed = urlsplit(url)
+    host = (parsed.hostname or '').lower()
+    if parsed.scheme == 'https' and host in _ALLOWED_QUEUE_HOSTS and not parsed.username and not parsed.password:
+        return url
+    return None
+
+
 def extract(url):
     _ensure_network_guard()
     from gallery_dl import config, job
@@ -35,15 +55,17 @@ def extract(url):
     config.set(('extractor','tiktok'),'covers',False)
     config.set(('extractor','twitter'),'retweets',False)
     config.set(('extractor','twitter'),'quoted',False)
-    task=job.DataJob(url,file=None,resolve=1)
+    # Disable automatic recursive extractor resolution (resolve=0) so queued URLs
+    # cannot dispatch arbitrary gallery_dl extractors or directlink hosts.
+    task=job.DataJob(url,file=None,resolve=0)
     task.run()
     if not any(m[0]==3 for m in task.data):
-        # Some short links redirect to m.tiktok.com/v/ID.html. gallery-dl's
-        # forced Post extractor leaves these as unresolved queue messages.
-        canonical=next((mobile_post_url(m[1]) for m in task.data
-                        if m[0]==6 and mobile_post_url(m[1])),None)
-        if canonical:
-            task=job.DataJob(canonical,file=None,resolve=1)
+        # Some short links redirect to m.tiktok.com/v/ID.html or canonical post URLs.
+        # Follow only explicitly allowlisted platform URLs (max 1 hop).
+        canonical=next((_allowed_queue_redirect(m[1]) for m in task.data
+                        if m[0]==6 and _allowed_queue_redirect(m[1])),None)
+        if canonical and canonical != url:
+            task=job.DataJob(canonical,file=None,resolve=0)
             task.run()
     return image_metadata(task.data, url, task.exception)
 

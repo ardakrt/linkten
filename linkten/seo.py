@@ -12,7 +12,14 @@ from . import landing_pages
 
 PUBLIC_ORIGIN = 'https://linkten.app'
 STATIC_DIR = Path(__file__).resolve().parent.parent / 'static'
-SITEMAP_LASTMOD = '2026-12-04'
+SITEMAP_LASTMOD = '2026-12-11'
+# Focus search engine indexation on TR (canonical clean URLs) and EN (?lang=en) on
+# homepage/platform landing pages so crawl budget isn't fragmented across 6 languages on
+# Turkish slugs. All 6 languages remain fully available in the interactive UI.
+INDEXED_LANGS = ('tr', 'en', 'de', 'es', 'fr', 'pt')
+_NON_INDEXABLE_QUERY_KEYS = frozenset({
+    'shell', 'auth', 'reset', 'url', 'q', 'next', 'mode', 'track', 'tab', 'verified', 'error',
+})
 INDEXNOW_KEY = os.environ.get('INDEXNOW_KEY', '4e8c9a1f7b2d6053c8e4a91b3f6d207a').strip() or '4e8c9a1f7b2d6053c8e4a91b3f6d207a'
 _TAG_RE = re.compile(r'<[^>]+>')
 _WS_RE = re.compile(r'\s+')
@@ -203,11 +210,111 @@ def _rewrite_og_images(
 
 def page_url_for(slug: str, lang: str | None = None) -> str:
     clean_slug = _clean_slug(slug)
-    base = f'{PUBLIC_ORIGIN}/' if not clean_slug else f'{PUBLIC_ORIGIN}/{clean_slug}'
     norm = i18n.normalize_lang(lang)
+    if norm in landing_pages.SUBFOLDER_LANGS:
+        if not clean_slug:
+            return f'{PUBLIC_ORIGIN}/{norm}/'
+        loc_slug = landing_pages.slug_for_lang(clean_slug, norm)
+        if loc_slug:
+            return f'{PUBLIC_ORIGIN}/{norm}/{loc_slug}'
+    base = f'{PUBLIC_ORIGIN}/' if not clean_slug else f'{PUBLIC_ORIGIN}/{clean_slug}'
     if norm and norm != i18n.DEFAULT_LANG:
         return f'{base}?lang={norm}'
     return base
+
+
+_GUIDES_FOOTER_LABEL = {
+    'tr': ('rehber', 'Rehberler'),
+    'en': ('en/guides', 'Guides'),
+    'de': ('en/guides', 'Ratgeber (Englisch)'),
+    'es': ('en/guides', 'Guías (en inglés)'),
+    'fr': ('en/guides', 'Guides (en anglais)'),
+    'pt': ('en/guides', 'Guias (em inglês)'),
+}
+
+
+def apply_lang_route_base(
+    html_text: str,
+    *,
+    base_href: str = '/',
+    current_path: str = '/en/',
+    lang_home_href: str = 'en/',
+    lang: str = 'en',
+) -> str:
+    """Ensure relative static/API/page links resolve cleanly on localized subfolder routes."""
+    safe_base = _html.escape(base_href or '/')
+    safe_curr = _html.escape(current_path or '/en/')
+    safe_home = _html.escape(lang_home_href or 'en/')
+    if '<base ' not in html_text:
+        html_text = html_text.replace(
+            '<meta charset="utf-8">',
+            f'<meta charset="utf-8">\n  <base href="{safe_base}">',
+            1,
+        )
+    html_text = re.sub(
+        r'href="#([A-Za-z0-9_-]+)"',
+        lambda m: f'href="{safe_curr}#{m.group(1)}"',
+        html_text,
+    )
+    html_text = re.sub(
+        r'(<a class="brand(?: is-plus)?" href=")\./(")',
+        rf'\g<1>{safe_home}\g<2>',
+        html_text,
+        count=1,
+    )
+    loc_map = landing_pages.LOCALIZED_SLUGS_BY_LANG.get(lang) or landing_pages.EN_SLUG_BY_TR_SLUG
+    for tr_slug, loc_slug in loc_map.items():
+        html_text = html_text.replace(f'href="{tr_slug}"', f'href="{lang}/{loc_slug}"')
+    g_href, g_lbl = _GUIDES_FOOTER_LABEL.get(lang, ('en/guides', 'Guides'))
+    html_text = html_text.replace(
+        '<a href="rehber" class="footer-guides-link">Rehberler</a>',
+        f'<a href="{_html.escape(g_href)}" class="footer-guides-link">{_html.escape(g_lbl)}</a>',
+        1,
+    )
+    return html_text
+
+
+def apply_en_route_base(
+    html_text: str,
+    *,
+    base_href: str = '/',
+    current_path: str = '/en/',
+    en_home_href: str = 'en/',
+) -> str:
+    return apply_lang_route_base(
+        html_text,
+        base_href=base_href,
+        current_path=current_path,
+        lang_home_href=en_home_href,
+        lang='en',
+    )
+
+
+def indexed_codes() -> tuple[str, ...]:
+    avail = set(i18n.supported_codes())
+    out = tuple(code for code in INDEXED_LANGS if code in avail)
+    return out or (i18n.DEFAULT_LANG,)
+
+
+def is_indexable_query(args, *, allow_en: bool = True) -> bool:
+    """Return True when query parameters represent a clean, indexable canonical or EN variant."""
+    if not args:
+        return True
+    for key in _NON_INDEXABLE_QUERY_KEYS:
+        val = args.get(key)
+        if val is not None and str(val).strip() != '':
+            return False
+    raw_lang = args.get('lang')
+    if raw_lang is not None and str(raw_lang).strip() != '':
+        norm = i18n.normalize_lang(raw_lang)
+        if not norm:
+            return False
+        if norm == i18n.DEFAULT_LANG:
+            return True
+        if allow_en and norm in indexed_codes():
+            return True
+        return False
+    return True
 
 
 def canonical_url_for(slug: str, explicit_lang: str | None = None) -> str:
@@ -215,8 +322,10 @@ def canonical_url_for(slug: str, explicit_lang: str | None = None) -> str:
     return page_url_for(slug, norm)
 
 
-def hreflang_links_html(slug: str) -> str:
-    codes = i18n.supported_codes()
+def hreflang_links_html(slug: str, *, langs: tuple[str, ...] | None = None) -> str:
+    codes = langs if langs is not None else indexed_codes()
+    if not codes:
+        return ''
     lines = [f'  <link rel="alternate" hreflang="x-default" href="{_html.escape(page_url_for(slug))}">']
     for code in codes:
         href = page_url_for(slug, code)
@@ -280,8 +389,17 @@ def home_jsonld_tag(lang: str, canonical: str, description: str) -> str:
             '@type': 'Organization',
             '@id': f'{PUBLIC_ORIGIN}/#org',
             'name': 'Linkten',
+            'alternateName': ['Linkten App', 'linkten.app'],
+            'sameAs': ['https://github.com/ardakrt/linkten'],
+            'description': 'Ad-free online video, audio, subtitle, and photo downloader supporting 14 platforms with an iOS Shortcut and Chrome extension.',
+            'knowsAbout': ['Video Downloading', 'MP4', 'MP3', 'FLAC', 'SRT Subtitles', 'iOS Shortcuts', 'GIF & WebP Conversion'],
             'url': f'{PUBLIC_ORIGIN}/',
-            'logo': f'{PUBLIC_ORIGIN}/static/icon-512.png',
+            'logo': {
+                '@type': 'ImageObject',
+                'url': f'{PUBLIC_ORIGIN}/static/icon-512.png',
+                'width': 512,
+                'height': 512,
+            },
             'contactPoint': {
                 '@type': 'ContactPoint',
                 'contactType': 'customer support',
@@ -362,18 +480,28 @@ def legal_jsonld_tag(
     return _jsonld_script({'@context': 'https://schema.org', '@graph': graph})
 
 
-def apply_home_seo(html_text: str, *, lang: str, explicit_lang: str | None = None) -> str:
-    """Inject canonical, 6-language hreflang alternates, og:locale:alternate, and JSON-LD into index.html."""
+def apply_home_seo(html_text: str, *, lang: str, explicit_lang: str | None = None, indexable: bool = True) -> str:
+    """Inject canonical, indexed hreflang alternates, robots directive, og:locale:alternate, and JSON-LD into index.html."""
     clean = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
     canonical = canonical_url_for('', explicit_lang)
     desc = i18n.t(
         'index.view_download_options_for_videos',
         clean,
-        default='Video, müzik, fotoğraf ve çalma listeleri için indirme seçeneklerini gör.',
+        default='YouTube, Instagram Reels, TikTok, X ve Spotify\'dan reklamsız 4K MP4 video, 320 kbps MP3, FLAC ses ve çoklu fotoğraf indir. Kırpma ve iPhone kestirmesi dahil.',
     )
+    if not indexable:
+        html_text = html_text.replace(
+            '<meta name="robots" content="index, follow">',
+            '<meta name="robots" content="noindex, follow">',
+            1,
+        )
+    hreflang_block = hreflang_links_html('') if indexable else ''
+    canon_replacement = f'<link rel="canonical" href="{_html.escape(canonical)}">'
+    if hreflang_block:
+        canon_replacement += f'\n{hreflang_block}'
     html_text = html_text.replace(
         '<link rel="canonical" href="https://linkten.app/">',
-        f'<link rel="canonical" href="{_html.escape(canonical)}">\n{hreflang_links_html("")}',
+        canon_replacement,
         1,
     )
     html_text = html_text.replace(
@@ -406,6 +534,15 @@ def apply_home_seo(html_text: str, *, lang: str, explicit_lang: str | None = Non
             html_text = html_text.replace('<!-- akis-home-data -->', f'{jsonld}\n  <!-- akis-home-data -->', 1)
         elif '</head>' in html_text:
             html_text = html_text.replace('</head>', f'{jsonld}\n</head>', 1)
+    if 'seo-home-platforms' not in html_text:
+        home_platforms_nav = landing_pages.render_home_platforms_nav_html(clean)
+        showcase_close = '        </div>\n      </div>\n    </section>\n  </main>'
+        if showcase_close in html_text:
+            html_text = html_text.replace(
+                showcase_close,
+                f'        </div>\n      </div>{home_platforms_nav}\n    </section>\n  </main>',
+                1,
+            )
     return html_text
 
 
@@ -440,7 +577,7 @@ def landing_jsonld_tag(*, slug: str, lang: str, canonical: str) -> str:
                     '@type': 'ListItem',
                     'position': 1,
                     'name': 'Linkten',
-                    'item': f'{PUBLIC_ORIGIN}/',
+                    'item': page_url_for('', clean),
                 },
                 {
                     '@type': 'ListItem',
@@ -462,18 +599,39 @@ def landing_jsonld_tag(*, slug: str, lang: str, canonical: str) -> str:
                 for q, a in data['faqs']
             ],
         },
+        {
+            '@type': 'HowTo',
+            '@id': f'{canonical}#howto',
+            'name': data['h1'].rstrip('.'),
+            'description': data['lead'],
+            'inLanguage': clean,
+            'step': [
+                {'@type': 'HowToStep', 'position': idx, 'name': step_t, 'text': step_d}
+                for idx, (step_t, step_d) in enumerate(landing_pages.get_how_steps(clean), 1)
+            ],
+        },
     ]
     return _jsonld_script({'@context': 'https://schema.org', '@graph': graph})
 
 
-def apply_landing_seo(html_text: str, *, slug: str, lang: str, explicit_lang: str | None = None) -> str:
-    """Apply platform landing copy, canonical, 6-language hreflang, og:locale:alternate, and JSON-LD."""
+def apply_landing_seo(html_text: str, *, slug: str, lang: str, explicit_lang: str | None = None, indexable: bool = True) -> str:
+    """Apply platform landing copy, canonical, indexed hreflang, robots directive, og:locale:alternate, and JSON-LD."""
     clean = i18n.normalize_lang(lang) or i18n.DEFAULT_LANG
     canonical = canonical_url_for(slug, explicit_lang)
     html_text = landing_pages.transform_landing_html(html_text, slug=slug, lang=clean)
+    if not indexable:
+        html_text = html_text.replace(
+            '<meta name="robots" content="index, follow">',
+            '<meta name="robots" content="noindex, follow">',
+            1,
+        )
+    hreflang_block = hreflang_links_html(slug) if indexable else ''
+    canon_replacement = f'<link rel="canonical" href="{_html.escape(canonical)}">'
+    if hreflang_block:
+        canon_replacement += f'\n{hreflang_block}'
     html_text = html_text.replace(
         '<link rel="canonical" href="https://linkten.app/">',
-        f'<link rel="canonical" href="{_html.escape(canonical)}">\n{hreflang_links_html(slug)}',
+        canon_replacement,
         1,
     )
     html_text = html_text.replace(
@@ -512,20 +670,61 @@ def apply_landing_seo(html_text: str, *, slug: str, lang: str, explicit_lang: st
 
 
 def all_sitemap_urls() -> list[str]:
-    codes = i18n.supported_codes()
+    from . import guides
+    codes = indexed_codes()
     urls: list[str] = []
     for code in codes:
         urls.append(page_url_for('', code))
     for slug in landing_pages.landing_slugs():
         for code in codes:
             urls.append(page_url_for(slug, code))
+    urls.extend(guides.all_guide_urls())
     for slug in ('destek', 'gizlilik', 'kullanim-sartlari'):
         urls.append(page_url_for(slug))
     return urls
 
 
+def build_llms_txt() -> str:
+    from . import guides
+    lines = [
+        '# Linkten (https://linkten.app)',
+        '',
+        '> Linkten is a fast, ad-free web application for downloading public videos, audio tracks, subtitles, and photos from 14 social and media platforms without pop-up ads or mandatory sign-up.',
+        '',
+        '## Core Capabilities',
+        '- Video downloads up to 4K / 1080p60 MP4 (automatic video + audio muxing)',
+        '- Audio extraction in 320 kbps MP3, M4A, Opus, and lossless FLAC with ID3 tags and cover art',
+        '- Visual clip trimming with chapter markers and UTF-8 SRT / WebVTT subtitle downloads',
+        '- Watermark-free GIF and animated WhatsApp WebP sticker maker (up to 20 seconds)',
+        '- Native iPhone iOS Shortcut (saves straight to Apple Photos) and Manifest V3 Chrome Extension',
+        '- Address-bar prefix shortcut: prepend https://linkten.app/ before any supported media URL',
+        '- Available in 6 languages: Turkish (/), English (/en/), German (/de/), Spanish (/es/), French (/fr/), Portuguese (/pt/)',
+        '',
+        '## Supported Platforms & Tools',
+    ]
+    for slug in landing_pages.landing_slugs():
+        en_slug = landing_pages.en_slug_for(slug) or slug
+        copy_en = landing_pages.get_landing_copy(slug, 'en')
+        lines.append(f'- [{copy_en["platform"]}]({PUBLIC_ORIGIN}/en/{en_slug}) (TR: {PUBLIC_ORIGIN}/{slug}): {copy_en["desc"]}')
+    lines.extend(['', '## Guides & Documentation'])
+    lines.append(f'- [Guides Hub (EN)]({PUBLIC_ORIGIN}/en/guides)')
+    lines.append(f'- [Rehber Merkezi (TR)]({PUBLIC_ORIGIN}/rehber)')
+    for item in guides.GUIDES:
+        lines.append(f'- [{item["en"]["h1"]}]({PUBLIC_ORIGIN}/en/guides/{item["en_slug"]}) (TR: {PUBLIC_ORIGIN}/rehber/{item["tr_slug"]})')
+    lines.extend([
+        '',
+        '## Policies & Support',
+        f'- Privacy Policy: {PUBLIC_ORIGIN}/gizlilik',
+        f'- Terms of Service: {PUBLIC_ORIGIN}/kullanim-sartlari',
+        f'- Support & Contact (destek@linkten.app): {PUBLIC_ORIGIN}/destek',
+        f'- XML Sitemap: {PUBLIC_ORIGIN}/sitemap.xml',
+        '',
+    ])
+    return '\n'.join(lines)
+
+
 def build_sitemap_xml(lastmod: str = SITEMAP_LASTMOD) -> str:
-    codes = i18n.supported_codes()
+    codes = indexed_codes()
 
     def _alt_lines(slug: str) -> str:
         out = [f'    <xhtml:link rel="alternate" hreflang="x-default" href="{page_url_for(slug)}"/>']
@@ -563,12 +762,28 @@ def build_sitemap_xml(lastmod: str = SITEMAP_LASTMOD) -> str:
                 f'  </url>'
             )
 
+    from . import guides
+    for tr_url, en_url in guides.guide_sitemap_pairs():
+        g_alts = (
+            f'    <xhtml:link rel="alternate" hreflang="x-default" href="{tr_url}"/>\n'
+            f'    <xhtml:link rel="alternate" hreflang="tr" href="{tr_url}"/>\n'
+            f'    <xhtml:link rel="alternate" hreflang="en" href="{en_url}"/>'
+        )
+        for loc in (tr_url, en_url):
+            entries.append(
+                f'  <url>\n'
+                f'    <loc>{loc}</loc>\n'
+                f'{g_alts}\n'
+                f'    <lastmod>{lastmod}</lastmod>\n'
+                f'    <changefreq>monthly</changefreq>\n'
+                f'    <priority>0.7</priority>\n'
+                f'  </url>'
+            )
+
     for slug, prio in (('destek', '0.7'), ('gizlilik', '0.5'), ('kullanim-sartlari', '0.5')):
-        alts = _alt_lines(slug)
         entries.append(
             f'  <url>\n'
             f'    <loc>{page_url_for(slug)}</loc>\n'
-            f'{alts}\n'
             f'    <lastmod>{lastmod}</lastmod>\n'
             f'    <changefreq>monthly</changefreq>\n'
             f'    <priority>{prio}</priority>\n'

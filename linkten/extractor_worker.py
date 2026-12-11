@@ -14,13 +14,13 @@ if __package__:
 else:
     from network_guard import _wrap_create_connection, allow_local_proxy, install, validate_destination
 
-os.environ.setdefault('AKIS_IS_EXTRACTOR_WORKER', '1')
 MAX_RUNS = int(os.environ.get('EXTRACTOR_MAX_RUNS', '24'))
 MAX_CAPTURE_BYTES = 8 * 1024 * 1024
 _SHARED_ADAPTERS = {}
 _EPHEMERAL_ACTIVE = False
 _DIRECTOR_GUARDED = False
 _HELPER_CONN_GUARDED = False
+_EXTERNAL_FD_GUARDED = False
 
 
 class _BoundedOutputBuffer:
@@ -78,6 +78,23 @@ def _install_director_guard():
 
     RequestDirector.send = guarded_director_send
     _DIRECTOR_GUARDED = True
+
+
+def _install_external_fd_guard():
+    """Block native external downloaders (FFmpegFD/ExternalFD/CurlFD/WgetFD/etc.) outside network_guard."""
+    global _EXTERNAL_FD_GUARDED
+    if _EXTERNAL_FD_GUARDED:
+        return
+    from yt_dlp.downloader import external as ytdlp_external
+
+    def _reject_external_download(self, filename, info_dict):
+        raise ValueError('Harici indirici güvenlik politikası gereği devre dışı.')
+
+    for cls_name in ('ExternalFD', 'FFmpegFD', 'CurlFD', 'WgetFD', 'Aria2cFD', 'AxelFD', 'HttpieFD'):
+        cls = getattr(ytdlp_external, cls_name, None)
+        if cls is not None and hasattr(cls, 'real_download'):
+            cls.real_download = _reject_external_download
+    _EXTERNAL_FD_GUARDED = True
 
 
 def _register_request_proxies(argv):
@@ -223,9 +240,11 @@ def _install_fast_paths():
 
 def main():
     global _EPHEMERAL_ACTIVE
+    os.environ.setdefault('AKIS_IS_EXTRACTOR_WORKER', '1')
     install()
     _install_ytdlp_connection_guard()
     _install_director_guard()
+    _install_external_fd_guard()
     _install_fast_paths()
     # Recycle periodically to bound growth in library caches.
     for index in range(MAX_RUNS):
@@ -283,3 +302,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

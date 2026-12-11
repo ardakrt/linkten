@@ -29,12 +29,13 @@ def _build_usage(ctx, member_id, ent):
     quotas = ent.get('quotas') or {}
     is_plus = bool(ent.get('is_plus'))
     plus_quotas = subscriptions.PLANS['plus']['quotas']
+    free_quotas = subscriptions.PLANS['free']['quotas']
     return {
         'unlimited': unlimited,
         'pending': pending,
         'pending_limit': None if unlimited else (quotas.get('pending', plus_quotas['pending']) if is_plus else ctx.MEMBER_PENDING),
         'hourly_used': hourly_used,
-        'hourly_limit': None if unlimited else quotas.get('hourly_jobs', plus_quotas['hourly_jobs'] if is_plus else 60),
+        'hourly_limit': None if unlimited else quotas.get('hourly_jobs', plus_quotas['hourly_jobs'] if is_plus else free_quotas['hourly_jobs']),
         'disk_bytes': disk_bytes,
         'disk_limit': None if unlimited else (quotas.get('disk_bytes', plus_quotas['disk_bytes']) if is_plus else ctx.MEMBER_DISK_BYTES),
     }
@@ -59,6 +60,8 @@ def _dispatch_subscription_email(ctx, member_id, email, display_name, event_type
     if not sender or not email:
         return
     if ctx.accounts.limited('subscription-mail', member_id, 20, 86400):
+        return
+    if ctx.accounts.limited('subscription-mail-global', 'global', 100, 3600):
         return
     req_lang = i18n.get_request_lang()
 

@@ -289,31 +289,48 @@ class OciDownloads:
         """Mint or reuse a short-lived (default 5-minute) read PAR for public share redirects."""
         return self.download_url(job_id, expires, ttl_s=ttl_s)
 
+    _ALLOWED_MEDIA_CONTENT_TYPES = frozenset((
+        'video/mp4', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/flac',
+        'audio/wav', 'audio/x-wav', 'image/gif', 'image/webp',
+        'application/octet-stream',
+    ))
+
     def revoke_read_par(self, job_id):
-        """Immediately invalidate cached read PAR(s) for job_id and delete them in OCI."""
+        """Immediately invalidate cached read PAR(s) for job_id (and any reused source_job_id) and delete them in OCI."""
         if not self.enabled() or not job_id:
             return False
         par_ids = []
         try:
             with self._link_lock:
                 with self.state.db() as db:
+                    target_ids = [job_id]
+                    ref_row = db.execute(
+                        "SELECT source_job_id FROM oci_job_refs WHERE job_id=?",
+                        (job_id,),
+                    ).fetchone()
+                    if ref_row and ref_row[0] and ref_row[0] not in target_ids:
+                        target_ids.append(ref_row[0])
+                    placeholders = ','.join('?' for _ in target_ids)
                     rows = db.execute(
-                        "SELECT name, par_id FROM oci_downloads WHERE bucket=? AND job_id=? "
+                        f"SELECT name, par_id FROM oci_downloads WHERE bucket=? AND job_id IN ({placeholders}) "
                         "AND uploaded=1 AND (par_id IS NOT NULL OR access_uri IS NOT NULL)",
-                        (self.bucket, job_id),
+                        (self.bucket, *target_ids),
                     ).fetchall()
                     for name, pid in rows:
                         if pid:
                             par_ids.append(pid)
                         db.execute("UPDATE oci_downloads SET par_id=NULL, access_uri=NULL WHERE name=?", (name,))
                     share_rows = db.execute(
-                        "SELECT par_id FROM oci_read_pars WHERE bucket=? AND job_id=?",
-                        (self.bucket, job_id),
+                        f"SELECT par_id FROM oci_read_pars WHERE bucket=? AND job_id IN ({placeholders})",
+                        (self.bucket, *target_ids),
                     ).fetchall()
                     for (pid,) in share_rows:
                         if pid:
                             par_ids.append(pid)
-                    db.execute("DELETE FROM oci_read_pars WHERE bucket=? AND job_id=?", (self.bucket, job_id))
+                    db.execute(
+                        f"DELETE FROM oci_read_pars WHERE bucket=? AND job_id IN ({placeholders})",
+                        (self.bucket, *target_ids),
+                    )
             if not par_ids:
                 return False
             for pid in dict.fromkeys(par_ids):
@@ -402,11 +419,37 @@ class OciDownloads:
                 pass
 
     def complete_remote_upload(self, job_id, name, write_par_id, size, expires):
-        """Register a remotely uploaded OCI object and retire its one-time write PAR."""
+        """Synchronously retire the one-time write PAR, verify authoritative OCI metadata, and register the object."""
         try:
             if write_par_id:
-                threading.Thread(target=self._retire_write_par, args=(write_par_id,), daemon=True).start()
-            if not size or size <= 0 or size > self.max_bytes or time.time() >= expires:
+                self._retire_write_par(write_par_id)
+            auth_size = int(size or 0)
+            use_head = os.path.exists(self.socket_path) or getattr(self._call, '__func__', None) is not OciDownloads._call
+            if use_head:
+                head = self._call('head_object', name=name)
+                if isinstance(head, dict) and head:
+                    head_size = head.get('size')
+                    head_ct = str(head.get('content_type') or '').split(';', 1)[0].strip().lower()
+                    head_disp = str(head.get('content_disposition') or '')
+                    if (
+                        type(head_size) is not int
+                        or head_size <= 0
+                        or head_size > self.max_bytes
+                        or head_ct not in self._ALLOWED_MEDIA_CONTENT_TYPES
+                        or not head_disp.startswith('attachment; ')
+                        or '\r' in head_disp or '\n' in head_disp
+                    ):
+                        self._delete('delete_object', name, 'ObjectNotFound')
+                        with self.state.db() as db:
+                            db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
+                        return False
+                    auth_size = head_size
+                elif os.path.exists(self.socket_path):
+                    self._delete('delete_object', name, 'ObjectNotFound')
+                    with self.state.db() as db:
+                        db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
+                    return False
+            if not auth_size or auth_size <= 0 or auth_size > self.max_bytes or time.time() >= expires:
                 self._delete('delete_object', name, 'ObjectNotFound')
                 with self.state.db() as db:
                     db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
@@ -419,13 +462,13 @@ class OciDownloads:
                         "SELECT COALESCE(SUM(bytes), 0) FROM oci_downloads WHERE bucket=? AND name!=?",
                         (self.bucket, name),
                     ).fetchone()
-                    if used + size > self.max_bytes:
+                    if used + auth_size > self.max_bytes:
                         db.execute("DELETE FROM oci_downloads WHERE name=?", (name,))
                         quota_exceeded = True
                     else:
                         db.execute(
                             "INSERT OR REPLACE INTO oci_downloads (name,bucket,job_id,bytes,expires,uploaded,par_id,access_uri) VALUES (?,?,?,?,?,1,NULL,NULL)",
-                            (name, self.bucket, job_id, int(size), float(expires)),
+                            (name, self.bucket, job_id, int(auth_size), float(expires)),
                         )
             if quota_exceeded:
                 self._delete('delete_object', name, 'ObjectNotFound')

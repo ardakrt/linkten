@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import os
 import secrets
 import sqlite3
@@ -11,6 +12,7 @@ import time
 import re
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -20,6 +22,9 @@ from . import totp
 
 COOKIE = 'video_auth'
 COOKIE_DAYS = 400
+REMEMBER_SESSION_TTL = 180 * 86400
+SESSION_IDLE_TTL = 90 * 86400
+MAX_SESSIONS_PER_MEMBER = 25
 SESSION_ACTIVITY_INTERVAL = 300
 SHORTCUT_MODES = ('ask', 'exact', 'smart', 'best', 'fast', '720')
 THEME_CHOICES = ('dark', 'light', 'system')
@@ -27,6 +32,9 @@ MODE_CHOICES = ('video', 'audio')
 LANG_CHOICES = ('auto',) + i18n.supported_codes()
 VIDEO_QUALITY_CHOICES = ('', 'best', '360', '480', '720', '1080', '1440', '2160')
 AUDIO_QUALITY_CHOICES = ('', '128', '192', '320')
+PROFILE_ACCENT_CHOICES = ('auto', 'obsidian', 'iris', 'ocean', 'emerald', 'amber')
+PLUS_ONLY_ACCENTS = frozenset({'iris', 'ocean', 'emerald', 'amber'})
+SOCIAL_LINK_PLATFORMS = ('instagram', 'x', 'youtube', 'spotify', 'github', 'website')
 LATEST_SHORTCUT_VERSION = 16
 RESERVED_USERNAMES = frozenset({
     'api', 'static', 'indir', 'profil', 'ayarlar', 'gecmis', 'gizlilik',
@@ -93,6 +101,7 @@ _MEMBER_LIMIT_OPS = (
     ('profile-update', ''),
     ('preferences-update', ''),
     ('avatar-update', ''),
+    ('cover-update', ''),
     ('subscription-action', ''),
     ('subscription-mail', ''),
     ('security-lockdown', ''),
@@ -102,10 +111,10 @@ _MEMBER_LIMIT_OPS = (
     ('google-link', ''),
     ('google-unlink', ''),
 )
-_EMAIL_LIMIT_OPS = ('email-code-hourly', 'support-email', 'login-email', 'reset-code-cooldown')
+_EMAIL_LIMIT_OPS = ('email-code-hourly', 'support-email', 'login-email', 'reset-code-cooldown', 'reset-link-cooldown', 'reset-link-hourly')
 _IP_LIMIT_OPS = (
     'login-ip', 'oauth-ip', 'twofa-verify-ip', 'twofa-resend-ip',
-    'send-code-ip', 'reset-password-ip', 'register', 'support-ip',
+    'send-code-ip', 'reset-password-ip', 'reset-link-ip', 'reset-verify-ip', 'register', 'support-ip',
 )
 
 
@@ -282,8 +291,11 @@ def parse_ban_duration(payload):
     if isinstance(raw, bool):
         raise ValueError('Geçerli bir yasaklama süresi seç.')
     try:
-        secs = int(round(float(raw) * unit))
-    except (TypeError, ValueError):
+        raw_float = float(raw)
+        if not math.isfinite(raw_float):
+            raise ValueError('non-finite')
+        secs = int(round(raw_float * unit))
+    except (TypeError, ValueError, OverflowError):
         raise ValueError('Geçerli bir yasaklama süresi seç.')
     if secs < 0 or secs > 10 * 365 * 86400:
         raise ValueError('Yasaklama süresi 0 ile 10 yıl arasında olmalıdır.')
@@ -334,12 +346,147 @@ def normalize_bio(value):
     return normalized
 
 
+_SOCIAL_HANDLE_RE = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
+_SOCIAL_HOSTS = {
+    'instagram': ('instagram.com', 'www.instagram.com'),
+    'x': ('x.com', 'www.x.com', 'twitter.com', 'www.twitter.com'),
+    'youtube': ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'),
+    'spotify': ('open.spotify.com', 'play.spotify.com'),
+    'github': ('github.com', 'www.github.com'),
+}
+
+
+def normalize_profile_accent(value, *, is_plus=True):
+    if value is None or value == '':
+        return 'auto'
+    if not isinstance(value, str):
+        raise ValueError('Geçerli bir kapak tonu seç.')
+    clean = value.strip().lower()
+    if clean not in PROFILE_ACCENT_CHOICES:
+        raise ValueError('Geçerli bir kapak tonu seç.')
+    if clean in PLUS_ONLY_ACCENTS and not is_plus:
+        raise ValueError('Bu kapak tonu Linkten+ üyelerine özeldir.')
+    return clean
+
+
+def _normalize_one_social_link(platform, raw_value):
+    if raw_value is None:
+        return ''
+    if not isinstance(raw_value, str):
+        raise ValueError('Geçerli bir sosyal bağlantı gir.')
+    val = raw_value.strip()
+    if not val:
+        return ''
+    if len(val) > 160 or any(ord(c) < 32 or c.isspace() for c in val):
+        raise ValueError('Bağlantı geçersiz karakter içeriyor veya çok uzun.')
+
+    if platform in ('instagram', 'x', 'github'):
+        if '://' not in val and '/' not in val:
+            handle = val.lstrip('@')
+            if not _SOCIAL_HANDLE_RE.fullmatch(handle):
+                raise ValueError('Geçerli bir kullanıcı adı veya bağlantı gir.')
+            base_url = {'instagram': 'https://instagram.com/', 'x': 'https://x.com/', 'github': 'https://github.com/'}[platform]
+            return base_url + handle
+        candidate = val if '://' in val else ('https://' + val)
+        parsed = urlparse(candidate)
+        host = (parsed.hostname or '').lower()
+        if parsed.scheme not in ('http', 'https') or host not in _SOCIAL_HOSTS[platform]:
+            raise ValueError('Bağlantı seçili platformla eşleşmiyor.')
+        path = (parsed.path or '').strip('/')
+        if not path:
+            raise ValueError('Profil bağlantısı eksik.')
+        canonical_host = {'instagram': 'instagram.com', 'x': 'x.com', 'github': 'github.com'}[platform]
+        return f'https://{canonical_host}/{path}'
+
+    if platform == 'youtube':
+        if '://' not in val and '/' not in val:
+            handle = val if val.startswith('@') else ('@' + val)
+            if not _SOCIAL_HANDLE_RE.fullmatch(handle[1:]):
+                raise ValueError('Geçerli bir YouTube kanalı veya bağlantısı gir.')
+            return 'https://youtube.com/' + handle
+        candidate = val if '://' in val else ('https://' + val)
+        parsed = urlparse(candidate)
+        host = (parsed.hostname or '').lower()
+        if parsed.scheme not in ('http', 'https') or host not in _SOCIAL_HOSTS['youtube']:
+            raise ValueError('Geçerli bir YouTube bağlantısı gir.')
+        path = (parsed.path or '').strip('/')
+        if not path:
+            raise ValueError('YouTube kanal bağlantısı eksik.')
+        return f'https://youtube.com/{path}'
+
+    if platform == 'spotify':
+        candidate = val if '://' in val else ('https://' + val)
+        parsed = urlparse(candidate)
+        host = (parsed.hostname or '').lower()
+        if parsed.scheme not in ('http', 'https') or host not in _SOCIAL_HOSTS['spotify']:
+            raise ValueError('Geçerli bir Spotify bağlantısı gir (open.spotify.com).')
+        path = (parsed.path or '').strip('/')
+        if not path:
+            raise ValueError('Spotify profil veya sanatçı bağlantısı eksik.')
+        return f'https://open.spotify.com/{path}'
+
+    # website
+    candidate = val if '://' in val else ('https://' + val)
+    parsed = urlparse(candidate)
+    host = (parsed.hostname or '').lower()
+    if parsed.scheme not in ('http', 'https') or not host or '.' not in host or host in ('localhost', '127.0.0.1', '::1'):
+        raise ValueError('Geçerli bir web sitesi adresi gir (ör. https://ornek.com).')
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            raise ValueError('Geçerli bir genel web sitesi adresi gir.')
+    except ValueError as err:
+        if 'genel web sitesi' in str(err):
+            raise
+    if parsed.username or parsed.password:
+        raise ValueError('Geçerli bir web sitesi adresi gir.')
+    path = parsed.path or ''
+    if path == '/':
+        path = ''
+    query = ('?' + parsed.query) if parsed.query else ''
+    return f'{parsed.scheme}://{host}{path}{query}'
+
+
+def normalize_profile_links(value):
+    """Validate and normalize an optional dict of public social links."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError('Geçersiz sosyal bağlantı biçimi.')
+    out = {}
+    for key in SOCIAL_LINK_PLATFORMS:
+        if key not in value:
+            continue
+        cleaned = _normalize_one_social_link(key, value.get(key))
+        if cleaned:
+            out[key] = cleaned
+    return out
+
+
+def parse_profile_links(raw_json):
+    """Safely parse stored profile_links JSON into a clean ordered dict."""
+    if not raw_json or not isinstance(raw_json, str):
+        return {}
+    try:
+        loaded = json.loads(raw_json)
+    except Exception:
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    out = {}
+    for key in SOCIAL_LINK_PLATFORMS:
+        val = loaded.get(key)
+        if isinstance(val, str) and (val.startswith('https://') or val.startswith('http://')) and len(val) <= 160:
+            out[key] = val
+    return out
+
+
 def _code_hash(email, code):
     return hmac.new(_CODE_SECRET, (email + ':' + str(code)).encode(), hashlib.sha256).hexdigest()
 
 
 def email_address(value):
-    if not isinstance(value, str):
+    if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 for c in value):
         raise ValueError('Geçerli bir e-posta adresi gir.')
     value = value.strip().lower()
     if len(value) > 254 or not re.fullmatch(r'[a-z0-9.!#$%&\x27*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}', value):
@@ -413,6 +560,17 @@ class Accounts:
                     attempts INTEGER NOT NULL DEFAULT 0, expires REAL NOT NULL, created REAL NOT NULL, verified INTEGER NOT NULL DEFAULT 0);
                 CREATE INDEX IF NOT EXISTS email_codes_lookup ON email_codes(email, purpose);
                 CREATE INDEX IF NOT EXISTS email_codes_expires ON email_codes(expires);
+                CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                    id TEXT PRIMARY KEY,
+                    member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+                    email TEXT NOT NULL,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    expires REAL NOT NULL,
+                    created REAL NOT NULL,
+                    used INTEGER NOT NULL DEFAULT 0,
+                    used_at REAL NOT NULL DEFAULT 0);
+                CREATE INDEX IF NOT EXISTS pw_reset_tokens_member ON password_reset_tokens(member_id, used);
+                CREATE INDEX IF NOT EXISTS pw_reset_tokens_expires ON password_reset_tokens(expires);
                 CREATE TABLE IF NOT EXISTS oauth_identities (
                     provider TEXT NOT NULL, subject TEXT NOT NULL,
                     member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
@@ -481,6 +639,9 @@ class Accounts:
                 ('pref_lang', "TEXT NOT NULL DEFAULT ''"),
                 ('prefs_updated', 'REAL NOT NULL DEFAULT 0'),
                 ('avatar_version', 'INTEGER NOT NULL DEFAULT 0'),
+                ('cover_version', 'INTEGER NOT NULL DEFAULT 0'),
+                ('profile_accent', "TEXT NOT NULL DEFAULT 'auto'"),
+                ('profile_links', "TEXT NOT NULL DEFAULT '{}'"),
                 ('username', "TEXT NOT NULL DEFAULT ''"),
                 ('bio', "TEXT NOT NULL DEFAULT ''"),
                 ('profile_public', 'INTEGER NOT NULL DEFAULT 0'),
@@ -849,6 +1010,7 @@ class Accounts:
                 code_hash = _code_hash(email, code)
                 code_id = secrets.token_hex(16)
                 expires = now + 900
+                db.execute('UPDATE email_codes SET verified=1 WHERE email=? AND purpose=? AND verified=0', (email, purpose))
                 db.execute('INSERT INTO email_codes(id, email, code_hash, purpose, attempts, expires, created, verified) VALUES (?,?,?,?,?,?,?,?)',
                            (code_id, email, code_hash, purpose, 0, expires, now, 0))
                 if limit_row and (now - float(limit_row['started'] or 0)) < 3600:
@@ -924,7 +1086,7 @@ class Accounts:
             expected_hash = _code_hash(email, code)
             if hmac.compare_digest(row['code_hash'], expected_hash):
                 if consume:
-                    db.execute('UPDATE email_codes SET verified=1 WHERE id=?', (row['id'],))
+                    db.execute('UPDATE email_codes SET verified=1 WHERE email=? AND purpose=? AND verified=0', (email, purpose))
                 return True
             else:
                 new_attempts = row['attempts'] + 1
@@ -953,6 +1115,7 @@ class Accounts:
                     raise ValueError('Geçersiz veya süresi dolmuş doğrulama kodu. Yeni bir kod iste.')
                 member_id = member['id']
                 db.execute('UPDATE members SET password_hash=?,email_verified=1,has_password=1 WHERE id=?', (hashed, member_id))
+                self._invalidate_pending_reset_and_codes(db, member_id, email, now)
                 db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
                 db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
                 db.execute('DELETE FROM twofa_challenges WHERE member_id=?', (member_id,))
@@ -964,13 +1127,265 @@ class Accounts:
                 self._invalidate_member_caches(member_id)
         return True
 
+    @staticmethod
+    def _reset_token_hash(raw_token):
+        return hashlib.sha256(('linkten-pw-reset-v1:' + str(raw_token)).encode('utf-8')).hexdigest()
+
+    @staticmethod
+    def _validate_reset_token_format(raw_token):
+        if not isinstance(raw_token, str):
+            return ''
+        clean = raw_token.strip()
+        if not (20 <= len(clean) <= 128) or not re.fullmatch(r'[A-Za-z0-9_-]+', clean):
+            return ''
+        return clean
+
+    def create_password_reset_token(self, email, ttl_seconds=1800):
+        """Create a single-use, time-limited password reset token (stored hashed in SQLite)."""
+        email = email_address(email)
+        now = time.time()
+        hourly_key = self.digest('reset-link-hourly:' + email)
+        expired = []
+        try:
+            with self.db(invalidate_cache=False) as db:
+                db.execute('BEGIN IMMEDIATE')
+                expired = self._reconcile_expired_bans(db, now)
+                existing = db.execute('SELECT id, is_banned FROM members WHERE email=?', (email,)).fetchone()
+                if not existing:
+                    raise ValueError('Bu e-posta adresine ait bir hesap bulunamadı.')
+                if int(existing['is_banned'] or 0):
+                    raise ValueError('Bu e-posta adresiyle şifre sıfırlama işlemi yapılamıyor.')
+                member_id = existing['id']
+                recent = db.execute(
+                    'SELECT created FROM password_reset_tokens WHERE member_id=? ORDER BY created DESC LIMIT 1',
+                    (member_id,),
+                ).fetchone()
+                if recent and (now - float(recent['created'] or 0)) < 60:
+                    remaining = max(1, int(60 - (now - float(recent['created'] or 0))))
+                    raise ValueError(f'Yeni bir bağlantı istemeden önce lütfen {remaining} saniye bekle.')
+                hourly_count = db.execute(
+                    'SELECT COUNT(*) FROM password_reset_tokens WHERE email=? AND created > ?',
+                    (email, now - 3600),
+                ).fetchone()[0]
+                limit_row = db.execute('SELECT count, started FROM auth_limits WHERE key=?', (hourly_key,)).fetchone()
+                tracked_hourly = int(limit_row['count'] or 0) if (limit_row and (now - float(limit_row['started'] or 0)) < 3600) else 0
+                if max(hourly_count, tracked_hourly) >= 5:
+                    raise ValueError('Bu e-posta için saatlik şifre sıfırlama sınırına ulaşıldı. Lütfen daha sonra tekrar dene.')
+                raw_token = secrets.token_urlsafe(32)
+                token_hash = self._reset_token_hash(raw_token)
+                token_id = secrets.token_hex(16)
+                expires = now + max(300, int(ttl_seconds or 1800))
+                db.execute('UPDATE password_reset_tokens SET used=1, used_at=? WHERE member_id=? AND used=0', (now, member_id))
+                db.execute(
+                    'INSERT INTO password_reset_tokens(id, member_id, email, token_hash, expires, created, used, used_at) '
+                    'VALUES (?,?,?,?,?,?,0,0)',
+                    (token_id, member_id, email, token_hash, expires, now),
+                )
+                if limit_row and (now - float(limit_row['started'] or 0)) < 3600:
+                    db.execute('UPDATE auth_limits SET count=count+1 WHERE key=?', (hourly_key,))
+                else:
+                    db.execute(
+                        'INSERT OR REPLACE INTO auth_limits(key, count, started, expires) VALUES (?,?,?,?)',
+                        (hourly_key, max(hourly_count, 0) + 1, now, now + 3600),
+                    )
+                db.execute('DELETE FROM password_reset_tokens WHERE expires < ? AND created < ?', (now, now - 3600))
+                return raw_token
+        finally:
+            for mid in expired:
+                self._invalidate_member_caches(mid)
+
+    def rollback_password_reset_token(self, email, raw_token=None):
+        """Remove a newly issued password reset token if outbound SMTP delivery fails."""
+        try:
+            clean_email = email_address(email)
+        except ValueError:
+            return
+        hourly_key = self.digest('reset-link-hourly:' + clean_email)
+        token_hash = self._reset_token_hash(raw_token) if raw_token else None
+        with self.db(invalidate_cache=False) as db:
+            db.execute('BEGIN IMMEDIATE')
+            if token_hash:
+                row = db.execute(
+                    'SELECT id FROM password_reset_tokens WHERE email=? AND token_hash=? AND used=0',
+                    (clean_email, token_hash),
+                ).fetchone()
+            else:
+                row = db.execute(
+                    'SELECT id FROM password_reset_tokens WHERE email=? AND used=0 ORDER BY created DESC LIMIT 1',
+                    (clean_email,),
+                ).fetchone()
+            if row:
+                db.execute('DELETE FROM password_reset_tokens WHERE id=?', (row['id'],))
+                lim = db.execute('SELECT count FROM auth_limits WHERE key=?', (hourly_key,)).fetchone()
+                if lim:
+                    if int(lim['count'] or 0) <= 1:
+                        db.execute('DELETE FROM auth_limits WHERE key=?', (hourly_key,))
+                    else:
+                        db.execute('UPDATE auth_limits SET count=count-1 WHERE key=?', (hourly_key,))
+
+    def _invalidate_pending_reset_and_codes(self, db, member_id, email, now):
+        """Revoke all unused password reset tokens and pending email OTPs for a member inside an active write tx."""
+        db.execute(
+            'UPDATE password_reset_tokens SET used=1, used_at=? WHERE member_id=? AND used=0',
+            (now, member_id),
+        )
+        if email:
+            db.execute(
+                "DELETE FROM email_codes WHERE LOWER(email)=LOWER(?) AND purpose IN ('reset', ?, ?, ?, ?, ?, ?)",
+                (
+                    email,
+                    'change-email:' + member_id,
+                    'delete-account:' + member_id,
+                    '2fa-setup:' + member_id,
+                    '2fa-disable:' + member_id,
+                    'login-2fa:' + member_id,
+                    'login-ip:' + member_id,
+                ),
+            )
+        db.execute(
+            'DELETE FROM email_codes WHERE purpose IN (?,?,?,?,?,?)',
+            (
+                'change-email:' + member_id,
+                'delete-account:' + member_id,
+                '2fa-setup:' + member_id,
+                '2fa-disable:' + member_id,
+                'login-2fa:' + member_id,
+                'login-ip:' + member_id,
+            ),
+        )
+
+    def _prune_excess_sessions_in_tx(self, db, member_id, *, max_sessions=MAX_SESSIONS_PER_MEMBER):
+        db.execute(
+            'DELETE FROM browser_sessions WHERE member_id=? AND token_hash NOT IN ('
+            'SELECT token_hash FROM browser_sessions WHERE member_id=? '
+            'ORDER BY COALESCE(last_seen, created) DESC, created DESC LIMIT ?)',
+            (member_id, member_id, int(max_sessions)),
+        )
+
+    def _verify_active_session_in_tx(self, db, member_id, token, now):
+        if not token:
+            return False
+        hit = db.execute(
+            'SELECT 1 FROM browser_sessions WHERE member_id=? AND token_hash=? '
+            'AND (expires IS NULL OR expires>?) AND COALESCE(last_seen, created)>?',
+            (member_id, self.digest(token), now, now - SESSION_IDLE_TTL),
+        ).fetchone()
+        return hit is not None
+
+    def _increment_limit_in_tx(self, db, operation, identity, limit, seconds, now):
+        key = self.digest(operation + ':' + identity)
+        row = db.execute('SELECT count, started, expires FROM auth_limits WHERE key=?', (key,)).fetchone()
+        if not row or now - float(row['started'] or 0) >= seconds:
+            db.execute(
+                'INSERT OR REPLACE INTO auth_limits(key, count, started, expires) VALUES (?,1,?,?)',
+                (key, now, now + seconds),
+            )
+            return False
+        count = int(row['count'] or 0)
+        if count >= limit:
+            return True
+        db.execute('UPDATE auth_limits SET count=? WHERE key=?', (count + 1, key))
+        return False
+
+    def verify_password_reset_token(self, raw_token):
+        """Verify that a password reset token exists, matches current email, is unused, and has not expired (read-only)."""
+        clean = self._validate_reset_token_format(raw_token)
+        if not clean:
+            raise ValueError('Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.')
+        token_hash = self._reset_token_hash(clean)
+        now = time.time()
+        with self.db(invalidate_cache=False) as db:
+            row = db.execute(
+                'SELECT t.member_id, t.email, t.expires, m.email AS cur_email, m.approved, m.video_access, m.is_banned '
+                'FROM password_reset_tokens t '
+                'JOIN members m ON m.id = t.member_id '
+                'WHERE t.token_hash=? AND t.used=0 AND t.expires > ?',
+                (token_hash, now),
+            ).fetchone()
+        if (
+            not row
+            or int(row['is_banned'] or 0)
+            or not int(row['approved'] or 0)
+            or not int(row['video_access'] or 0)
+            or (row['email'] or '').strip().lower() != (row['cur_email'] or '').strip().lower()
+        ):
+            raise ValueError('Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.')
+        return {'member_id': row['member_id'], 'email': row['email'], 'expires': float(row['expires'])}
+
+    def reset_password_with_token(self, raw_token, new_password):
+        """Consume a valid password reset token, update the password, and revoke active sessions."""
+        validated_password = password_value(new_password)
+        clean = self._validate_reset_token_format(raw_token)
+        if not clean:
+            raise ValueError('Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.')
+        token_hash = self._reset_token_hash(clean)
+        now = time.time()
+        # Check token existence before running expensive PBKDF2 hashing.
+        with self.db(invalidate_cache=False) as db:
+            preview = db.execute(
+                'SELECT t.id, t.member_id, t.email, m.email AS cur_email, m.approved, m.video_access, m.is_banned '
+                'FROM password_reset_tokens t '
+                'JOIN members m ON m.id = t.member_id '
+                'WHERE t.token_hash=? AND t.used=0 AND t.expires > ?',
+                (token_hash, now),
+            ).fetchone()
+        if (
+            not preview
+            or int(preview['is_banned'] or 0)
+            or not int(preview['approved'] or 0)
+            or not int(preview['video_access'] or 0)
+            or (preview['email'] or '').strip().lower() != (preview['cur_email'] or '').strip().lower()
+        ):
+            raise ValueError('Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.')
+        hashed = generate_password_hash(validated_password, method='pbkdf2:sha256:1000000')
+        expired = []
+        member_id = None
+        try:
+            with self.db(invalidate_cache=False) as db:
+                db.execute('BEGIN IMMEDIATE')
+                expired = self._reconcile_expired_bans(db, now)
+                row = db.execute(
+                    'SELECT t.id, t.member_id, t.email, m.email AS cur_email, m.approved, m.video_access, m.is_banned '
+                    'FROM password_reset_tokens t '
+                    'JOIN members m ON m.id = t.member_id '
+                    'WHERE t.token_hash=? AND t.used=0 AND t.expires > ?',
+                    (token_hash, time.time()),
+                ).fetchone()
+                if (
+                    not row
+                    or int(row['is_banned'] or 0)
+                    or not int(row['approved'] or 0)
+                    or not int(row['video_access'] or 0)
+                    or (row['email'] or '').strip().lower() != (row['cur_email'] or '').strip().lower()
+                ):
+                    raise ValueError('Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.')
+                cur = db.execute(
+                    'UPDATE password_reset_tokens SET used=1, used_at=? WHERE id=? AND used=0',
+                    (now, row['id']),
+                )
+                if cur.rowcount != 1:
+                    raise ValueError('Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.')
+                member_id = row['member_id']
+                self._invalidate_pending_reset_and_codes(db, member_id, row['email'], now)
+                db.execute('UPDATE members SET password_hash=?,email_verified=1,has_password=1 WHERE id=?', (hashed, member_id))
+                db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
+                db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
+                db.execute('DELETE FROM twofa_challenges WHERE member_id=?', (member_id,))
+                db.execute('INSERT INTO membership_audit(member_id, action, created) VALUES (?,?,?)', (member_id, 'reset-password-email', now))
+        finally:
+            for mid in expired:
+                self._invalidate_member_caches(mid)
+            if member_id:
+                self._invalidate_member_caches(member_id)
+        return member_id
+
     def _purge_member(self, db, member_id, email):
-        """Delete a member and every row that can identify them. Caller owns the transaction."""
+        """Delete a member and every row that can identify them while preserving anti-abuse rate limits."""
         db.execute('DELETE FROM members WHERE id=?', (member_id,))
+        db.execute('DELETE FROM password_reset_tokens WHERE member_id=?', (member_id,))
         if email:
             db.execute('DELETE FROM email_codes WHERE email=?', (email,))
-            for em_op in ('email-code-hourly', 'login-email', 'reset-code-cooldown'):
-                db.execute('DELETE FROM auth_limits WHERE key=?', (self.digest(f'{em_op}:{email}'),))
+            db.execute('DELETE FROM password_reset_tokens WHERE email=?', (email,))
         db.execute('DELETE FROM email_codes WHERE purpose IN (?,?,?,?,?,?)', (
             'change-email:' + member_id,
             'delete-account:' + member_id,
@@ -984,18 +1399,14 @@ class Accounts:
         db.execute('DELETE FROM totp_recovery_codes WHERE member_id=?', (member_id,))
         db.execute('DELETE FROM membership_audit WHERE member_id=?', (member_id,))
         for operation, identity in (
-            ('job-budget', 'member:' + member_id),
-            ('spotify-budget', 'member:' + member_id),
             ('profile-update', member_id),
             ('preferences-update', member_id),
             ('avatar-update', member_id),
             ('shortcut-key', member_id),
             ('shortcut-mode', member_id),
             ('shortcut-poll', member_id),
-            ('account-delete', member_id),
             ('account-export', member_id),
             ('subscription-action', member_id),
-            ('subscription-mail', member_id),
             ('totp-setup', member_id),
             ('twofa-toggle', member_id),
             ('twofa-recovery', member_id),
@@ -1031,12 +1442,12 @@ class Accounts:
             ).fetchone()
         return bool(row and row['member_id'] == member_id)
 
-    def delete_self(self, member_id, password=None, *, code=None, oauth_verified=False):
+    def delete_self(self, member_id, password=None, *, code=None, oauth_verified=False, current_token=None):
         """Delete an account after verifying password, fresh Google login, or email code for OAuth accounts."""
         with self.db() as db:
-            row = db.execute('SELECT id,email,password_hash FROM members WHERE id=?', (member_id,)).fetchone()
+            row = db.execute('SELECT id,email,password_hash,approved,video_access,is_banned FROM members WHERE id=?', (member_id,)).fetchone()
             has_oauth = db.execute('SELECT 1 FROM oauth_identities WHERE member_id=? LIMIT 1', (member_id,)).fetchone() is not None
-        if not row:
+        if not row or not row['approved'] or not row['video_access'] or int(row['is_banned'] or 0):
             raise ValueError('Hesap bulunamadı.')
         if oauth_verified:
             if not has_oauth:
@@ -1050,26 +1461,40 @@ class Accounts:
             valid = check_password_hash(row['password_hash'], password)
             if not valid:
                 raise ValueError('Şifren yanlış. Hesabı silmek için mevcut şifreni gir.')
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
-            current = db.execute('SELECT email,password_hash FROM members WHERE id=?', (member_id,)).fetchone()
-            if not current or not hmac.compare_digest(current['password_hash'], row['password_hash']):
-                raise ValueError('Hesap bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
-            email = current['email']
-            self._purge_member(db, member_id, email)
-        return email
-
-    def maintenance(self):
-        """Drop short-lived security rows, expired sessions, stale queues, and old audit records."""
         now = time.time()
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            db.execute('DELETE FROM browser_sessions WHERE expires IS NOT NULL AND expires < ?', (now,))
+            current = db.execute('SELECT email,password_hash,approved,video_access,is_banned FROM members WHERE id=?', (member_id,)).fetchone()
+            if (
+                not current
+                or not current['approved']
+                or not current['video_access']
+                or int(current['is_banned'] or 0)
+                or not hmac.compare_digest(current['password_hash'], row['password_hash'])
+            ):
+                raise ValueError('Hesap bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+            if current_token and not self._verify_active_session_in_tx(db, member_id, current_token, now):
+                raise ValueError('Oturum bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+            email = current['email']
+            self._purge_member(db, member_id, email)
+        self._invalidate_member_caches(member_id)
+        return email
+
+    def maintenance(self):
+        """Drop short-lived security rows, expired/idle sessions, stale queues, and old audit records."""
+        now = time.time()
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute(
+                'DELETE FROM browser_sessions WHERE (expires IS NOT NULL AND expires < ?) OR COALESCE(last_seen, created) < ?',
+                (now, now - SESSION_IDLE_TTL),
+            )
             db.execute(
                 'DELETE FROM auth_limits WHERE (expires > 0 AND expires <= ?) OR (expires <= 0 AND started < ?)',
                 (now, now - 2 * 86400),
             )
             db.execute('DELETE FROM email_codes WHERE expires < ? OR created < ?', (now - 86400, now - 7 * 86400))
+            db.execute('DELETE FROM password_reset_tokens WHERE expires < ? OR (used=1 AND created < ?)', (now - 3600, now - 3600))
             db.execute('DELETE FROM twofa_challenges WHERE expires <= ? OR consumed = 1', (now - 60,))
             db.execute("UPDATE job_metrics SET status='cancelled', error='expired_queue' WHERE status='queued' AND created < ?", (now - 7200,))
             db.execute('DELETE FROM membership_audit WHERE created < ?', (now - 365 * 86400,))
@@ -1094,12 +1519,14 @@ class Accounts:
             if not row:
                 raise ValueError('Bu e-posta ile kayıtlı bir üyelik yok.')
             member_id = row['id']
+            now = time.time()
             db.execute('UPDATE members SET password_hash=?, has_password=1, email_verified=1 WHERE id=?', (hashed, member_id))
+            self._invalidate_pending_reset_and_codes(db, member_id, email, now)
             db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
             db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
             db.execute('DELETE FROM twofa_challenges WHERE member_id=?', (member_id,))
             db.execute('INSERT INTO membership_audit(member_id,action,detail,created) VALUES (?,?,?,?)',
-                       (member_id, 'admin-reset-password', detail[:200], time.time()))
+                       (member_id, 'admin-reset-password', detail[:200], now))
         self._invalidate_member_caches(member_id)
         return member_id
 
@@ -1242,6 +1669,56 @@ class Accounts:
                 )
             return new_attempts
 
+    def reserve_2fa_challenge_attempt(self, jti, member_id, max_attempts=5):
+        """Atomically reserve one verification attempt slot before checking OTP/TOTP to stop concurrent brute-force races."""
+        if not isinstance(jti, str) or not re.fullmatch(r'[a-f0-9]{32}', jti):
+            raise ValueError('Doğrulama oturumu geçersiz veya süresi doldu. Lütfen yeniden giriş yap.')
+        if not isinstance(member_id, str) or not re.fullmatch(r'[a-f0-9]{32}', member_id):
+            raise ValueError('Doğrulama oturumu geçersiz veya süresi doldu. Lütfen yeniden giriş yap.')
+        now = time.time()
+        with self.db(invalidate_cache=False) as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute(
+                'SELECT attempts, consumed, expires FROM twofa_challenges WHERE jti=? AND member_id=?',
+                (jti, member_id),
+            ).fetchone()
+            if not row or int(row['consumed'] or 0) or float(row['expires'] or 0) <= now:
+                raise ValueError('Doğrulama oturumu geçersiz veya süresi doldu. Lütfen yeniden giriş yap.')
+            cur_attempts = int(row['attempts'] or 0)
+            if cur_attempts >= max_attempts:
+                db.execute('UPDATE twofa_challenges SET consumed=1 WHERE jti=? AND member_id=?', (jti, member_id))
+                raise ValueError('Çok fazla hatalı doğrulama denemesi yapıldı. Güvenlik için yeniden giriş yap.')
+            new_attempts = cur_attempts + 1
+            db.execute(
+                'UPDATE twofa_challenges SET attempts=? WHERE jti=? AND member_id=?',
+                (new_attempts, jti, member_id),
+            )
+            return new_attempts
+
+    def lock_2fa_challenge_if_exhausted(self, jti, member_id, max_attempts=5):
+        """Consume a 2FA challenge if its reserved attempts reached max_attempts on failure."""
+        if not isinstance(jti, str) or not re.fullmatch(r'[a-f0-9]{32}', jti):
+            return max_attempts
+        if not isinstance(member_id, str) or not re.fullmatch(r'[a-f0-9]{32}', member_id):
+            return max_attempts
+        now = time.time()
+        with self.db(invalidate_cache=False) as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute(
+                'SELECT attempts, consumed FROM twofa_challenges WHERE jti=? AND member_id=?',
+                (jti, member_id),
+            ).fetchone()
+            if not row:
+                return max_attempts
+            attempts = int(row['attempts'] or 0)
+            if attempts >= max_attempts and not int(row['consumed'] or 0):
+                db.execute('UPDATE twofa_challenges SET consumed=1 WHERE jti=? AND member_id=?', (jti, member_id))
+                db.execute(
+                    'INSERT INTO membership_audit(member_id,action,created,detail) VALUES (?,?,?,?)',
+                    (member_id, 'twofa-challenge-locked', now, f'jti:{jti[:8]}'),
+                )
+            return attempts
+
     def consume_2fa_challenge(self, jti, member_id):
         """Atomically consume a single-use 2FA challenge record."""
         if not isinstance(jti, str) or not re.fullmatch(r'[a-f0-9]{32}', jti):
@@ -1250,7 +1727,7 @@ class Accounts:
         with self.db(invalidate_cache=False) as db:
             db.execute('BEGIN IMMEDIATE')
             cur = db.execute(
-                'UPDATE twofa_challenges SET consumed=1 WHERE jti=? AND member_id=? AND consumed=0 AND attempts<5 AND expires>?',
+                'UPDATE twofa_challenges SET consumed=1 WHERE jti=? AND member_id=? AND consumed=0 AND attempts<=5 AND expires>?',
                 (jti, member_id, now),
             )
             if cur.rowcount != 1:
@@ -1416,9 +1893,6 @@ class Accounts:
                 (cur_now, member_id, clean_ip),
             )
             return True
-        if (created_ip or '').strip() == clean_ip:
-            self._record_trusted_ip_in_tx(db, member_id, clean_ip, cur_now)
-            return True
         return False
 
     def trust_ip(self, member_id, ip):
@@ -1476,7 +1950,7 @@ class Accounts:
                 expired = self._reconcile_expired_bans(db, now)
                 if challenge_jti:
                     cur = db.execute(
-                        'UPDATE twofa_challenges SET consumed=1 WHERE jti=? AND member_id=? AND consumed=0 AND attempts<5 AND expires>?',
+                        'UPDATE twofa_challenges SET consumed=1 WHERE jti=? AND member_id=? AND consumed=0 AND attempts<=5 AND expires>?',
                         (challenge_jti, member_id, now),
                     )
                     if cur.rowcount != 1:
@@ -1525,11 +1999,13 @@ class Accounts:
                 if (trust_ip_addr or '').strip():
                     self._record_trusted_ip_in_tx(db, member_id, trust_ip_addr, now)
                 db.execute('DELETE FROM browser_sessions WHERE expires IS NOT NULL AND expires < ?', (now,))
+                sess_expires = (now + REMEMBER_SESSION_TTL) if remember else (now + 43200)
                 db.execute(
                     'INSERT INTO browser_sessions(token_hash,member_id,remember,expires,created,device,last_seen,ip,client_type) '
                     'VALUES (?,?,?,?,?,?,?,?,?)',
-                    (self.digest(token), member_id, int(remember), None if remember else now + 43200, now, (device or '')[:250], now, clean_ip, clean_client),
+                    (self.digest(token), member_id, int(remember), sess_expires, now, (device or '')[:250], now, clean_ip, clean_client),
                 )
+                self._prune_excess_sessions_in_tx(db, member_id)
                 db.execute('UPDATE members SET last_login=? WHERE id=?', (now, member_id))
         finally:
             for mid in expired:
@@ -1587,11 +2063,13 @@ class Accounts:
                 elif clean_ip:
                     self._record_trusted_ip_in_tx(db, row['id'], clean_ip, now)
                 db.execute('DELETE FROM browser_sessions WHERE expires IS NOT NULL AND expires < ?', (now,))
+                sess_expires = (now + REMEMBER_SESSION_TTL) if remember else (now + 43200)
                 db.execute(
                     'INSERT INTO browser_sessions(token_hash,member_id,remember,expires,created,device,last_seen,ip,client_type) '
                     'VALUES (?,?,?,?,?,?,?,?,?)',
-                    (self.digest(token), row['id'], int(remember), None if remember else now + 43200, now, device[:250], now, clean_ip, clean_client),
+                    (self.digest(token), row['id'], int(remember), sess_expires, now, device[:250], now, clean_ip, clean_client),
                 )
+                self._prune_excess_sessions_in_tx(db, row['id'])
                 db.execute('UPDATE members SET last_login=? WHERE id=?', (now, row['id']))
         finally:
             for mid in expired:
@@ -1640,12 +2118,18 @@ class Accounts:
                         fallback_hash = generate_password_hash(secrets.token_urlsafe(32), method='pbkdf2:sha256:1000000')
                     ip_bucket = client_ip_bucket(clean_ip)
                     if ip_bucket:
+                        if self._increment_limit_in_tx(db, 'register', ip_bucket, 5, 3600, now):
+                            raise ValueError('Çok fazla kayıt isteği. Daha sonra tekrar dene.')
                         count = db.execute(
                             "SELECT COUNT(*) FROM members WHERE created_ip_bucket=? OR (created_ip_bucket='' AND created_ip=?)",
                             (ip_bucket, clean_ip),
                         ).fetchone()[0]
                         if count >= 2:
                             raise ValueError('Bu IP adresinden en fazla 2 hesap oluşturulabilir.')
+                    if self._increment_limit_in_tx(db, 'oauth-create-sub', subject, 3, 86400, now):
+                        raise ValueError('Bu Google hesabıyla çok sık yeni üyelik oluşturuldu. Lütfen daha sonra tekrar dene.')
+                    if self._increment_limit_in_tx(db, 'oauth-create-email', email, 3, 86400, now):
+                        raise ValueError('Bu e-posta adresiyle çok sık yeni üyelik oluşturuldu. Lütfen daha sonra tekrar dene.')
                     member_id = secrets.token_hex(16)
                     name = (display_name or '').strip()[:80]
                     db.execute(
@@ -1698,11 +2182,13 @@ class Accounts:
                         self._record_trusted_ip_in_tx(db, row['id'], clean_ip, now)
                     token = secrets.token_urlsafe(32)
                     db.execute('DELETE FROM browser_sessions WHERE expires IS NOT NULL AND expires < ?', (now,))
+                    sess_expires = (now + REMEMBER_SESSION_TTL) if remember else (now + 43200)
                     db.execute(
                         'INSERT INTO browser_sessions(token_hash,member_id,remember,expires,created,device,last_seen,ip,client_type) '
                         'VALUES (?,?,?,?,?,?,?,?,?)',
-                        (self.digest(token), row['id'], int(remember), None if remember else now + 43200, now, device[:250], now, clean_ip, clean_client),
+                        (self.digest(token), row['id'], int(remember), sess_expires, now, device[:250], now, clean_ip, clean_client),
                     )
+                    self._prune_excess_sessions_in_tx(db, row['id'])
                     db.execute('UPDATE members SET last_login=? WHERE id=?', (now, row['id']))
         finally:
             for mid in expired:
@@ -1727,14 +2213,21 @@ class Accounts:
             if cached is not None and cached[0] <= now < cached[0] + 5.0 and (cached[1] is None or cached[1] > now):
                 return dict(cached[2])
         with self.db(invalidate_cache=False) as db:
-            row = db.execute('''SELECT m.id,m.email,m.display_name,m.is_vip,m.is_admin,m.two_factor_enabled,m.pref_lang,s.remember,s.expires,s.last_seen,s.client_type FROM browser_sessions s
+            row = db.execute('''SELECT m.id,m.email,m.display_name,m.is_vip,m.is_admin,m.two_factor_enabled,m.pref_lang,s.remember,s.expires,s.last_seen,s.created,s.client_type FROM browser_sessions s
                 JOIN members m ON m.id=s.member_id WHERE s.token_hash=? AND m.approved=1 AND m.video_access=1 AND m.is_banned=0
-                AND (s.expires IS NULL OR s.expires>?)''', (token_hash, now)).fetchone()
+                AND (s.expires IS NULL OR s.expires>?) AND COALESCE(s.last_seen, s.created)>?''',
+                (token_hash, now, now - SESSION_IDLE_TTL)).fetchone()
         # Track activity without writing SQLite on every polling request, using an explicit write tx only when due.
         if row and (row['last_seen'] is None or row['last_seen'] <= now - SESSION_ACTIVITY_INTERVAL):
             with self.db(invalidate_cache=False) as db:
                 db.execute('BEGIN IMMEDIATE')
-                db.execute('UPDATE browser_sessions SET last_seen=? WHERE token_hash=?', (now, token_hash))
+                if row['remember'] and (row['expires'] is None or float(row['expires']) < now + REMEMBER_SESSION_TTL - 86400):
+                    db.execute(
+                        'UPDATE browser_sessions SET last_seen=?, expires=? WHERE token_hash=?',
+                        (now, now + REMEMBER_SESSION_TTL, token_hash),
+                    )
+                else:
+                    db.execute('UPDATE browser_sessions SET last_seen=? WHERE token_hash=?', (now, token_hash))
         if not row:
             with self._cache_lock:
                 self._auth_cache.pop(token_hash, None)
@@ -1845,12 +2338,14 @@ class Accounts:
             if cached is not None and cached[0] <= now < cached[0] + 5.0:
                 res = dict(cached[1])
                 res['preferences'] = dict(res['preferences'])
+                res['profile_links'] = dict(res.get('profile_links') or {})
                 return res
         with self.db(invalidate_cache=False) as db:
             row = db.execute(
                 'SELECT display_name,email,created,username,bio,profile_public,public_stats,is_vip,two_factor_enabled,'
                 'has_password,notify_security_changes,notify_new_login,'
-                'pref_theme,pref_mode,pref_video,pref_audio,pref_lang,prefs_updated,avatar_version '
+                'pref_theme,pref_mode,pref_video,pref_audio,pref_lang,prefs_updated,avatar_version,'
+                'cover_version,profile_accent,profile_links '
                 'FROM members WHERE id=?',
                 (member_id,),
             ).fetchone()
@@ -1875,7 +2370,8 @@ class Accounts:
                 row = db.execute(
                     'SELECT display_name,email,created,username,bio,profile_public,public_stats,is_vip,two_factor_enabled,'
                     'has_password,notify_security_changes,notify_new_login,'
-                    'pref_theme,pref_mode,pref_video,pref_audio,pref_lang,prefs_updated,avatar_version '
+                    'pref_theme,pref_mode,pref_video,pref_audio,pref_lang,prefs_updated,avatar_version,'
+                    'cover_version,profile_accent,profile_links '
                     'FROM members WHERE id=?',
                     (member_id,),
                 ).fetchone()
@@ -1883,6 +2379,13 @@ class Accounts:
         sub = subscriptions.format_subscription(sub_row, now=now)
         is_plus = bool(sub['is_plus']) or (sub_row is None and bool(row['is_vip']))
         avatar_version = int(row['avatar_version'] or 0)
+        cover_version = int(row['cover_version'] or 0)
+        raw_accent = (row['profile_accent'] or 'auto').strip().lower()
+        if raw_accent not in PROFILE_ACCENT_CHOICES:
+            raw_accent = 'auto'
+        eff_accent = raw_accent if (is_plus or raw_accent not in PLUS_ONLY_ACCENTS) else 'auto'
+        eff_cover = cover_version if is_plus else 0
+        links_dict = parse_profile_links(row['profile_links'])
         data = dict(
             display_name=row['display_name'],
             email=row['email'],
@@ -1903,11 +2406,16 @@ class Accounts:
             trusted_ips_count=int(ip_count or 0),
             avatar_version=avatar_version,
             avatar_url=f'api/profile/avatar?v={avatar_version}' if avatar_version > 0 else None,
+            cover_version=eff_cover,
+            cover_url=f'api/profile/cover?v={eff_cover}' if eff_cover > 0 else None,
+            profile_accent=eff_accent,
+            profile_links=links_dict,
             preferences=self._preferences_from_row(row),
         )
         with self._cache_lock:
             snap = dict(data)
             snap['preferences'] = dict(data['preferences'])
+            snap['profile_links'] = dict(links_dict)
             self._cache_put(self._profile_cache, member_id, (now, snap), now)
         return data
 
@@ -1963,20 +2471,90 @@ class Accounts:
             (member_id,),
         ).fetchone()
 
+        pcount_row = db.execute(
+            "SELECT COUNT(DISTINCT platform) AS pc FROM download_history WHERE member_id=? AND TRIM(platform) <> ''",
+            (member_id,),
+        ).fetchone()
+        platform_count = int(pcount_row['pc'] or 0) if pcount_row else len(platforms)
+
+        today_dt = datetime.fromtimestamp(today_idx * 86400, tz=timezone.utc)
+        today_wd = today_dt.weekday()  # 0=Mon .. 6=Sun
+        grid_start_idx = today_idx - (12 * 7 + today_wd)  # 13 aligned Mon..Sun weeks ending today
+        since_grid = min(since_90d, grid_start_idx * 86400 - shift_sec)
+
         day_counts = {}
+        weekday_counts = [0] * 7
+        period_counts = {'night': 0, 'morning': 0, 'afternoon': 0, 'evening': 0}
         for r in db.execute(
             'SELECT downloaded FROM download_history WHERE member_id=? AND downloaded >= ?',
-            (member_id, since_90d),
+            (member_id, since_grid),
         ):
-            d_idx = int((float(r['downloaded']) + shift_sec) // 86400)
+            ts_local = float(r['downloaded']) + shift_sec
+            d_idx = int(ts_local // 86400)
             day_counts[d_idx] = day_counts.get(d_idx, 0) + 1
+            if d_idx >= grid_start_idx:
+                loc_dt = datetime.fromtimestamp(ts_local, tz=timezone.utc)
+                weekday_counts[loc_dt.weekday()] += 1
+                hr = loc_dt.hour
+                if 5 <= hr < 12:
+                    period_counts['morning'] += 1
+                elif 12 <= hr < 18:
+                    period_counts['afternoon'] += 1
+                elif 18 <= hr < 22:
+                    period_counts['evening'] += 1
+                else:
+                    period_counts['night'] += 1
 
         active_days_30d = sum(1 for d in day_counts if today_idx - 29 <= d <= today_idx)
         streak = 0
         cursor = today_idx if day_counts.get(today_idx) else today_idx - 1
-        while day_counts.get(cursor, 0) > 0 and streak < 90:
+        while day_counts.get(cursor, 0) > 0 and streak < 95:
             streak += 1
             cursor -= 1
+
+        longest_streak = 0
+        run_streak = 0
+        max_90d = 0
+        peak_day = None
+        total_90d = 0
+        active_days_90d = 0
+        raw_grid = []
+        for idx in range(grid_start_idx, today_idx + 1):
+            dt = datetime.fromtimestamp(idx * 86400, tz=timezone.utc)
+            cnt = int(day_counts.get(idx, 0))
+            lbl = f'{dt.day} {months_short[dt.month - 1]}'
+            iso_day = dt.strftime('%Y-%m-%d')
+            if cnt > 0:
+                run_streak += 1
+                if run_streak > longest_streak:
+                    longest_streak = run_streak
+                active_days_90d += 1
+                total_90d += cnt
+                if cnt >= max_90d:
+                    max_90d = cnt
+                    peak_day = dict(day=iso_day, label=lbl, count=cnt)
+            else:
+                run_streak = 0
+            raw_grid.append((iso_day, lbl, dt.weekday(), cnt))
+
+        daily_90d = []
+        for iso_day, lbl, wd, cnt in raw_grid:
+            if cnt <= 0 or max_90d <= 0:
+                lvl = 0
+            elif max_90d <= 3:
+                lvl = min(4, cnt + 1) if cnt == max_90d else min(3, cnt)
+            else:
+                ratio = (cnt / max_90d) ** 0.55
+                lvl = 4 if ratio >= 0.82 else (3 if ratio >= 0.56 else (2 if ratio >= 0.30 else 1))
+            daily_90d.append(dict(day=iso_day, label=lbl, weekday=wd, count=cnt, level=lvl))
+
+        top_wd = max(range(7), key=lambda i: weekday_counts[i]) if sum(weekday_counts) > 0 else None
+        top_period = max(period_counts, key=lambda k: period_counts[k]) if sum(period_counts.values()) > 0 else ''
+        rhythm = dict(
+            top_weekday=top_wd,
+            top_period=top_period,
+            avg_per_active_day=round(total_90d / active_days_90d, 1) if active_days_90d else 0.0,
+        )
 
         daily_14d = []
         for idx in range(today_idx - 13, today_idx + 1):
@@ -2002,12 +2580,19 @@ class Accounts:
             top_quality=(qual_row['quality'] if qual_row else ''),
             active_days_30d=active_days_30d,
             streak_days=streak,
+            longest_streak=longest_streak,
+            total_90d=total_90d,
+            active_days_90d=active_days_90d,
+            peak_day=peak_day,
+            platform_count=platform_count,
+            rhythm=rhythm,
             platforms=platforms,
             daily_14d=daily_14d,
+            daily_90d=daily_90d,
         )
 
     def public_avatar_info(self, username):
-        """Return minimal fields needed to serve /@username/avatar without analytics scans."""
+        """Return minimal fields needed to serve /@username/avatar and /cover without analytics scans."""
         try:
             clean = normalize_username(username)
         except ValueError:
@@ -2016,14 +2601,21 @@ class Accounts:
             return None
         with self.db(invalidate_cache=False) as db:
             row = db.execute(
-                'SELECT id, avatar_version, profile_public FROM members WHERE username=? AND approved=1 AND video_access=1 AND is_banned=0',
+                'SELECT id, avatar_version, cover_version, profile_public, is_vip FROM members WHERE username=? AND approved=1 AND video_access=1 AND is_banned=0',
                 (clean,),
             ).fetchone()
-        if not row:
-            return None
-        return dict(id=row['id'], avatar_version=int(row['avatar_version'] or 0), profile_public=bool(row['profile_public']))
+            if not row:
+                return None
+            sub_row = db.execute('SELECT * FROM subscriptions WHERE member_id=?', (row['id'],)).fetchone()
+        is_plus = bool(subscriptions.format_subscription(sub_row)['is_plus']) if sub_row else bool(row['is_vip'])
+        return dict(
+            id=row['id'],
+            avatar_version=int(row['avatar_version'] or 0),
+            cover_version=int(row['cover_version'] or 0) if is_plus else 0,
+            profile_public=bool(row['profile_public']),
+        )
 
-    def public_profile(self, username, tz_offset=-180):
+    def public_profile(self, username, tz_offset=-180, *, viewer_id=None):
         """Return public-safe fields for an approved active member by username, or None."""
         try:
             clean = normalize_username(username)
@@ -2034,11 +2626,13 @@ class Accounts:
         now = time.time()
         with self.db(invalidate_cache=False) as db:
             row = db.execute(
-                'SELECT id,display_name,username,bio,created,avatar_version,profile_public,public_stats,is_vip '
+                'SELECT id,display_name,username,bio,created,avatar_version,cover_version,profile_accent,profile_links,profile_public,public_stats,is_vip '
                 'FROM members WHERE username=? AND approved=1 AND video_access=1 AND is_banned=0',
                 (clean,),
             ).fetchone()
             if not row:
+                return None
+            if not bool(row['profile_public']) and (not viewer_id or viewer_id != row['id']):
                 return None
             sub_row = db.execute('SELECT * FROM subscriptions WHERE member_id=?', (row['id'],)).fetchone()
             show_stats = bool(row['public_stats'])
@@ -2048,6 +2642,11 @@ class Accounts:
             with self.db(invalidate_cache=False) as db:
                 sub_row = db.execute('SELECT * FROM subscriptions WHERE member_id=?', (row['id'],)).fetchone()
         is_plus = bool(subscriptions.format_subscription(sub_row, now=now)['is_plus']) if sub_row else bool(row['is_vip'])
+        raw_accent = (row['profile_accent'] or 'auto').strip().lower()
+        if raw_accent not in PROFILE_ACCENT_CHOICES:
+            raw_accent = 'auto'
+        eff_accent = raw_accent if (is_plus or raw_accent not in PLUS_ONLY_ACCENTS) else 'auto'
+        eff_cover = int(row['cover_version'] or 0) if is_plus else 0
         return dict(
             id=row['id'],
             display_name=row['display_name'] or '',
@@ -2055,6 +2654,9 @@ class Accounts:
             bio=row['bio'] or '',
             created=row['created'],
             avatar_version=int(row['avatar_version'] or 0),
+            cover_version=eff_cover,
+            profile_accent=eff_accent,
+            profile_links=parse_profile_links(row['profile_links']),
             profile_public=bool(row['profile_public']),
             public_stats=show_stats,
             is_vip=is_plus,
@@ -2068,7 +2670,8 @@ class Accounts:
         with self.db(invalidate_cache=False) as db:
             member_row = db.execute(
                 'SELECT display_name,email,created,username,bio,profile_public,public_stats,is_vip,two_factor_enabled,shortcut_mode,'
-                'pref_theme,pref_mode,pref_video,pref_audio,pref_lang,prefs_updated,avatar_version '
+                'pref_theme,pref_mode,pref_video,pref_audio,pref_lang,prefs_updated,avatar_version,'
+                'cover_version,profile_accent,profile_links '
                 'FROM members WHERE id=?',
                 (member_id,),
             ).fetchone()
@@ -2097,6 +2700,12 @@ class Accounts:
         sub = subscriptions.format_subscription(sub_row, now=now)
         is_plus = bool(sub['is_plus']) or (sub_row is None and bool(member_row['is_vip']))
         avatar_version = int(member_row['avatar_version'] or 0)
+        cover_version = int(member_row['cover_version'] or 0)
+        raw_accent = (member_row['profile_accent'] or 'auto').strip().lower()
+        if raw_accent not in PROFILE_ACCENT_CHOICES:
+            raw_accent = 'auto'
+        eff_accent = raw_accent if (is_plus or raw_accent not in PLUS_ONLY_ACCENTS) else 'auto'
+        eff_cover = cover_version if is_plus else 0
         profile = dict(
             display_name=member_row['display_name'],
             email=member_row['email'],
@@ -2111,6 +2720,10 @@ class Accounts:
             two_factor_enabled=bool(member_row['two_factor_enabled']),
             avatar_version=avatar_version,
             avatar_url=f'api/profile/avatar?v={avatar_version}' if avatar_version > 0 else None,
+            cover_version=eff_cover,
+            cover_url=f'api/profile/cover?v={eff_cover}' if eff_cover > 0 else None,
+            profile_accent=eff_accent,
+            profile_links=parse_profile_links(member_row['profile_links']),
             preferences=self._preferences_from_row(member_row),
         )
         analytics['active_sessions'] = int(session_row['active_sessions'] or 0)
@@ -2179,6 +2792,22 @@ class Accounts:
             )
         return self.profile(member_id)
 
+    def set_cover_version(self, member_id, has_cover=True):
+        """Increment or clear the profile cover cache-busting version for a member."""
+        now = time.time()
+        with self.db(member_id=member_id) as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT cover_version FROM members WHERE id=?', (member_id,)).fetchone()
+            if not row:
+                raise ValueError('Hesap bulunamadı. Yeniden giriş yap.')
+            next_version = max(int(row['cover_version'] or 0) + 1, int(now)) if has_cover else 0
+            db.execute('UPDATE members SET cover_version=? WHERE id=?', (next_version, member_id))
+            db.execute(
+                'INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)',
+                (member_id, 'profile-cover' if has_cover else 'profile-cover-delete', now),
+            )
+        return self.profile(member_id)
+
     def update_profile(self, member_id, token, payload):
         """Update only the authenticated account; credentials require reauthentication."""
         action = payload.get('action')
@@ -2186,8 +2815,12 @@ class Accounts:
             raise ValueError('Geçerli bir ayar seç.')
         has_username = 'username' in payload
         has_bio = 'bio' in payload
+        has_links = 'profile_links' in payload
+        has_accent = 'profile_accent' in payload
         username_val = ''
         bio_val = ''
+        links_json = '{}'
+        accent_val = 'auto'
         if action == 'name':
             value = payload.get('display_name')
             if not isinstance(value, str) or len(value) > 80 or any(ord(c) < 32 for c in value):
@@ -2197,6 +2830,11 @@ class Accounts:
                 username_val = normalize_username(payload.get('username'))
             if has_bio:
                 bio_val = normalize_bio(payload.get('bio'))
+            if has_links:
+                links_json = json.dumps(normalize_profile_links(payload.get('profile_links')), ensure_ascii=False, separators=(',', ':'))
+            if has_accent:
+                member_prof = self.profile(member_id)
+                accent_val = normalize_profile_accent(payload.get('profile_accent'), is_plus=bool(member_prof.get('is_vip')))
         elif action == 'visibility':
             has_pub = 'profile_public' in payload
             has_stats = 'public_stats' in payload
@@ -2213,11 +2851,26 @@ class Accounts:
         else:
             value = password_value(payload.get('new_password'))
         with self.db(invalidate_cache=False) as db:
-            original = db.execute('SELECT password_hash FROM members WHERE id=?', (member_id,)).fetchone()
+            original = db.execute(
+                'SELECT email, password_hash, two_factor_enabled, totp_secret, totp_last_step FROM members WHERE id=?',
+                (member_id,),
+            ).fetchone()
         if action not in ('name', 'visibility'):
             password = payload.get('current_password')
             if not isinstance(password, str) or len(password) > 128 or not original or not check_password_hash(original['password_hash'], password):
                 raise ValueError('Mevcut şifren yanlış. Kontrol edip tekrar dene.')
+        totp_input = payload.get('totp_code') if action == 'email' else (
+            payload.get('totp_code') if payload.get('totp_code') is not None else payload.get('code')
+        )
+        key_material = self._totp_key_material()
+        now_ts = time.time()
+        # Pre-check TOTP before burning a one-time email OTP (atomic replay check still runs inside BEGIN IMMEDIATE).
+        if action == 'email' and original and int(original['two_factor_enabled'] or 0):
+            pre_secret = original['totp_secret'] or ''
+            if not pre_secret or not totp_input or not str(totp_input).strip():
+                raise ValueError('Bu işlem için Authenticator (2FA) uygulamasındaki 6 haneli kodu gir.')
+            pre_plain = totp.decrypt_secret(pre_secret, key_material=key_material)
+            totp.verify_totp(pre_plain, totp_input, for_time=now_ts, last_step=int(original['totp_last_step'] or 0))
         if action == 'password':
             value = generate_password_hash(value, method='pbkdf2:sha256:1000000')
         if action == 'email':
@@ -2225,11 +2878,20 @@ class Accounts:
         try:
             with self.db(member_id=member_id) as db:
                 db.execute('BEGIN IMMEDIATE')
-                current = db.execute('''SELECT m.password_hash, m.profile_public, m.username FROM members m JOIN browser_sessions s ON s.member_id=m.id
+                current = db.execute('''SELECT m.email, m.password_hash, m.profile_public, m.username, m.two_factor_enabled, m.totp_secret, m.totp_last_step
+                    FROM members m JOIN browser_sessions s ON s.member_id=m.id
                     WHERE m.id=? AND s.token_hash=? AND m.approved=1 AND m.video_access=1 AND m.is_banned=0
-                    AND (s.expires IS NULL OR s.expires>?)''', (member_id,self.digest(token),time.time())).fetchone()
+                    AND (s.expires IS NULL OR s.expires>?) AND COALESCE(s.last_seen, s.created)>?''',
+                    (member_id, self.digest(token), now_ts, now_ts - SESSION_IDLE_TTL)).fetchone()
                 if not current or not original or current['password_hash'] != original['password_hash']:
                     raise ValueError('Oturum bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+                if action in ('email', 'password') and int(current['two_factor_enabled'] or 0):
+                    secret = current['totp_secret'] or ''
+                    if not secret or not totp_input or not str(totp_input).strip():
+                        raise ValueError('Bu işlem için Authenticator (2FA) uygulamasındaki 6 haneli kodu gir.')
+                    secret_plain = totp.decrypt_secret(secret, key_material=key_material)
+                    _, step = totp.verify_totp(secret_plain, totp_input, for_time=now_ts, last_step=int(current['totp_last_step'] or 0))
+                    db.execute('UPDATE members SET totp_last_step=? WHERE id=?', (step, member_id))
                 if action == 'name':
                     if has_username and not username_val and int(current['profile_public'] or 0):
                         raise ValueError('Herkese açık profil için kullanıcı adı gereklidir. Önce profilini gizliye al.')
@@ -2241,6 +2903,12 @@ class Accounts:
                     if has_bio:
                         clauses.append('bio=?')
                         params.append(bio_val)
+                    if has_links:
+                        clauses.append('profile_links=?')
+                        params.append(links_json)
+                    if has_accent:
+                        clauses.append('profile_accent=?')
+                        params.append(accent_val)
                     params.append(member_id)
                     db.execute('UPDATE members SET ' + ', '.join(clauses) + ' WHERE id=?', params)
                 elif action == 'visibility':
@@ -2257,6 +2925,7 @@ class Accounts:
                     v_params.append(member_id)
                     db.execute('UPDATE members SET ' + ', '.join(v_clauses) + ' WHERE id=?', v_params)
                 else:
+                    old_email = current['email']
                     column = {'email': 'email', 'password': 'password_hash'}[action]
                     db.execute('UPDATE members SET ' + column + '=? WHERE id=?', (value, member_id))
                     if action == 'email':
@@ -2264,10 +2933,11 @@ class Accounts:
                         db.execute('DELETE FROM oauth_identities WHERE member_id=?', (member_id,))
                     else:
                         db.execute('UPDATE members SET has_password=1 WHERE id=?', (member_id,))
+                    self._invalidate_pending_reset_and_codes(db, member_id, old_email, now_ts)
                     db.execute('DELETE FROM browser_sessions WHERE member_id=? AND token_hash<>?', (member_id, self.digest(token)))
                     db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
                     db.execute('DELETE FROM twofa_challenges WHERE member_id=?', (member_id,))
-                db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id, 'profile-' + action, time.time()))
+                db.execute('INSERT INTO membership_audit(member_id,action,created) VALUES (?,?,?)', (member_id, 'profile-' + action, now_ts))
         except sqlite3.IntegrityError:
             if action == 'name':
                 raise ValueError('Bu kullanıcı adı zaten kullanılıyor. Farklı bir ad dene.')
@@ -2338,6 +3008,8 @@ class Accounts:
                 raise PermissionError(_ban_error_message(row['ban_reason'], row['ban_expires'], now=now))
             if not row['approved'] or not row['video_access']:
                 raise PermissionError('Video paneline erişimin kapalı. Yöneticiye başvur.')
+            if current_token and not self._verify_active_session_in_tx(db, member_id, current_token, now):
+                raise ValueError('Oturum bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
             pending = row['totp_pending_secret'] or ''
             pending_created = float(row['totp_pending_created'] or 0)
             if not pending or (now - pending_created) > 1800:
@@ -2490,13 +3162,25 @@ class Accounts:
             self.verify_email_code(row['email'], email_code, '2fa-disable', consume=True, member_id=member_id)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
+            self._reconcile_expired_bans(db, now)
             cur_row = db.execute(
-                'SELECT two_factor_enabled,totp_secret,totp_last_step FROM members WHERE id=?',
+                'SELECT email,approved,video_access,is_banned,ban_reason,ban_expires,password_hash,two_factor_enabled,totp_secret,totp_last_step '
+                'FROM members WHERE id=?',
                 (member_id,),
             ).fetchone()
             if not cur_row:
                 raise ValueError('Hesap bulunamadı.')
-            if not has_email_code and int(cur_row['two_factor_enabled'] or 0):
+            if int(cur_row['is_banned'] or 0):
+                raise PermissionError(_ban_error_message(cur_row['ban_reason'], cur_row['ban_expires'], now=now))
+            if not cur_row['approved'] or not cur_row['video_access']:
+                raise PermissionError('Video paneline erişimin kapalı. Yöneticiye başvur.')
+            if not int(cur_row['two_factor_enabled'] or 0):
+                raise ValueError('Bu hesapta Authenticator iki aşamalı doğrulaması zaten devre dışı.')
+            if password is not None and not hmac.compare_digest(cur_row['password_hash'], row['password_hash']):
+                raise ValueError('Hesap bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+            if current_token and not self._verify_active_session_in_tx(db, member_id, current_token, now):
+                raise ValueError('Oturum bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+            if not has_email_code:
                 if not (cur_row['totp_secret'] or ''):
                     raise ValueError('Doğrulama kodu geçersiz.')
                 secret_plain = totp.decrypt_secret(cur_row['totp_secret'], key_material=key_material)
@@ -2625,7 +3309,7 @@ class Accounts:
                     id=r['id'],
                     action=r['action'],
                     label=labels.get(r['action'], r['action']),
-                    detail=r['detail'] or '',
+                    detail=_parse_audit_detail(r['detail'])[1],
                     created=r['created'],
                 )
                 for r in audit_rows
@@ -2655,19 +3339,34 @@ class Accounts:
                 )
         return True
 
-    def set_initial_password(self, member_id, new_password, *, current_token=None):
+    def set_initial_password(self, member_id, new_password, *, current_token=None, totp_code=None):
         hashed = generate_password_hash(password_value(new_password), method='pbkdf2:sha256:1000000')
         now = time.time()
+        key_material = self._totp_key_material()
         with self.db(member_id=member_id) as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute('SELECT has_password, approved, video_access, is_banned FROM members WHERE id=?', (member_id,)).fetchone()
+            row = db.execute(
+                'SELECT email, has_password, approved, video_access, is_banned, two_factor_enabled, totp_secret, totp_last_step '
+                'FROM members WHERE id=?',
+                (member_id,),
+            ).fetchone()
             if not row:
                 raise ValueError('Hesap bulunamadı.')
             if not row['approved'] or not row['video_access'] or int(row['is_banned'] or 0):
                 raise PermissionError('Video paneline erişimin kapalı. Yöneticiye başvur.')
             if int(row['has_password'] or 0):
                 raise ValueError('Hesabında zaten şifre tanımlı. Şifre değiştirme formunu kullan.')
+            if current_token and not self._verify_active_session_in_tx(db, member_id, current_token, now):
+                raise ValueError('Oturum bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+            if int(row['two_factor_enabled'] or 0):
+                secret = row['totp_secret'] or ''
+                if not secret or not totp_code or not str(totp_code).strip():
+                    raise ValueError('Bu işlem için Authenticator (2FA) uygulamasındaki 6 haneli kodu gir.')
+                secret_plain = totp.decrypt_secret(secret, key_material=key_material)
+                _, step = totp.verify_totp(secret_plain, totp_code, for_time=now, last_step=int(row['totp_last_step'] or 0))
+                db.execute('UPDATE members SET totp_last_step=? WHERE id=?', (step, member_id))
             db.execute('UPDATE members SET password_hash=?, has_password=1 WHERE id=?', (hashed, member_id))
+            self._invalidate_pending_reset_and_codes(db, member_id, row['email'], now)
             if current_token:
                 db.execute(
                     'DELETE FROM browser_sessions WHERE member_id=? AND token_hash<>?',
@@ -2720,6 +3419,8 @@ class Accounts:
                 raise PermissionError('Video paneline erişimin kapalı. Yöneticiye başvur.')
             if has_pw_arg and not hmac.compare_digest(member['password_hash'], pre['password_hash']):
                 raise ValueError('Hesap bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+            if current_token and not self._verify_active_session_in_tx(db, member_id, current_token, now):
+                raise ValueError('Oturum bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
             existing_sub = db.execute(
                 "SELECT member_id FROM oauth_identities WHERE provider='google' AND subject=?",
                 (subject,),
@@ -2736,17 +3437,21 @@ class Accounts:
                 ).fetchone()
                 if existing_member:
                     raise ValueError('Hesabına zaten bir Google kimliği bağlı.')
-                if has_totp_arg:
-                    secret = member['totp_secret'] or ''
-                    if not int(member['two_factor_enabled'] or 0) or not secret:
-                        raise ValueError('Bu hesapta Authenticator iki aşamalı doğrulaması aktif değil.')
-                    secret_plain = totp.decrypt_secret(secret, key_material=key_material)
-                    _, step = totp.verify_totp(secret_plain, totp_code, for_time=now, last_step=int(member['totp_last_step'] or 0))
-                    db.execute('UPDATE members SET totp_last_step=? WHERE id=?', (step, member_id))
-                    step_up_ok = True
                 same_email = clean_email.lower() == (member['email'] or '').strip().lower()
-                if not same_email and not step_up_ok:
-                    raise ValueError('Farklı e-posta adresine sahip bir Google hesabını bağlamak için mevcut şifreni veya Authenticator kodunu doğrulamalısın.')
+                has_pw_member = bool(int(member['has_password'] or 0))
+                has_totp_member = bool(int(member['two_factor_enabled'] or 0))
+                if not same_email:
+                    if has_pw_member and not step_up_ok:
+                        raise ValueError('Farklı e-posta adresine sahip bir Google hesabını bağlamak için mevcut şifreni doğrulamalısın.')
+                    if has_totp_member:
+                        secret = member['totp_secret'] or ''
+                        if not secret or not has_totp_arg:
+                            raise ValueError('Bu işlem için Authenticator (2FA) uygulamasındaki 6 haneli kodu gir.')
+                        secret_plain = totp.decrypt_secret(secret, key_material=key_material)
+                        _, step = totp.verify_totp(secret_plain, totp_code, for_time=now, last_step=int(member['totp_last_step'] or 0))
+                        db.execute('UPDATE members SET totp_last_step=? WHERE id=?', (step, member_id))
+                    elif not has_pw_member:
+                        raise ValueError('Farklı e-posta adresine sahip bir Google hesabını bağlamak için mevcut şifreni veya Authenticator kodunu doğrulamalısın.')
                 db.execute(
                     "INSERT INTO oauth_identities(provider,subject,member_id) VALUES ('google',?,?)",
                     (subject, member_id),
@@ -2767,7 +3472,7 @@ class Accounts:
                 )
         return self.profile(member_id)
 
-    def unlink_google(self, member_id, *, password=None, totp_code=None):
+    def unlink_google(self, member_id, *, password=None, totp_code=None, current_token=None):
         if password is not None and not isinstance(password, str):
             raise ValueError('Mevcut şifren yanlış. Kontrol edip tekrar dene.')
         has_pw_arg = isinstance(password, str) and bool(password)
@@ -2791,11 +3496,10 @@ class Accounts:
             raise ValueError('Google bağlantısını kaldırmadan önce hesabın için bir şifre belirlemelisin.')
         if not has_google:
             raise ValueError('Bağlı bir Google hesabı bulunamadı.')
-        if not has_pw_arg and not has_totp_arg:
-            raise ValueError('Google bağlantısını kaldırmak için mevcut şifreni veya Authenticator kodunu gir.')
-        if has_pw_arg:
-            if len(password) > 128 or not check_password_hash(pre['password_hash'], password):
-                raise ValueError('Mevcut şifren yanlış. Kontrol edip tekrar dene.')
+        if not has_pw_arg:
+            raise ValueError('Google bağlantısını kaldırmak için mevcut şifreni gir.')
+        if len(password) > 128 or not check_password_hash(pre['password_hash'], password):
+            raise ValueError('Mevcut şifren yanlış. Kontrol edip tekrar dene.')
         key_material = self._totp_key_material()
         with self.db(member_id=member_id) as db:
             db.execute('BEGIN IMMEDIATE')
@@ -2810,12 +3514,14 @@ class Accounts:
                 raise PermissionError('Video paneline erişimin kapalı. Yöneticiye başvur.')
             if not int(row['has_password'] or 0):
                 raise ValueError('Google bağlantısını kaldırmadan önce hesabın için bir şifre belirlemelisin.')
-            if has_pw_arg and not hmac.compare_digest(row['password_hash'], pre['password_hash']):
+            if not hmac.compare_digest(row['password_hash'], pre['password_hash']):
                 raise ValueError('Hesap bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
-            if has_totp_arg:
+            if current_token and not self._verify_active_session_in_tx(db, member_id, current_token, now):
+                raise ValueError('Oturum bilgilerin değişti. Sayfayı yenileyip tekrar dene.')
+            if int(row['two_factor_enabled'] or 0):
                 secret = row['totp_secret'] or ''
-                if not int(row['two_factor_enabled'] or 0) or not secret:
-                    raise ValueError('Bu hesapta Authenticator iki aşamalı doğrulaması aktif değil.')
+                if not secret or not has_totp_arg:
+                    raise ValueError('Bu işlem için Authenticator (2FA) uygulamasındaki 6 haneli kodu gir.')
                 secret_plain = totp.decrypt_secret(secret, key_material=key_material)
                 _, step = totp.verify_totp(secret_plain, totp_code, for_time=now, last_step=int(row['totp_last_step'] or 0))
                 db.execute('UPDATE members SET totp_last_step=? WHERE id=?', (step, member_id))
@@ -2869,6 +3575,7 @@ class Accounts:
             db.execute('DELETE FROM trusted_ips WHERE member_id=?', (member_id,))
             db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
             db.execute('DELETE FROM twofa_challenges WHERE member_id=?', (member_id,))
+            self._invalidate_pending_reset_and_codes(db, member_id, row['email'], now)
             if int(row['has_password'] or 0):
                 db.execute('DELETE FROM oauth_identities WHERE member_id=?', (member_id,))
             db.execute(
@@ -3489,7 +4196,8 @@ class Accounts:
             ).rowcount
             c2 = db.execute('DELETE FROM email_codes WHERE expires<=?', (now,)).rowcount
             c3 = db.execute('DELETE FROM twofa_challenges WHERE expires<=? OR consumed=1', (now,)).rowcount
-            return int(c1 or 0) + int(c2 or 0) + int(c3 or 0)
+            c4 = db.execute('DELETE FROM password_reset_tokens WHERE expires<=? OR (used=1 AND created<?)', (now, now - 3600)).rowcount
+            return int(c1 or 0) + int(c2 or 0) + int(c3 or 0) + int(c4 or 0)
 
     def manage(self, member_id, action, reason='', duration_seconds=0, *, actor_id=''):
         if action not in ('approve', 'grant', 'revoke', 'grant_vip', 'revoke_vip', 'grant_admin', 'revoke_admin', 'ban', 'unban', 'delete'):
@@ -3563,6 +4271,7 @@ class Accounts:
                 db.execute('DELETE FROM browser_sessions WHERE member_id=?', (member_id,))
                 db.execute('DELETE FROM shortcut_keys WHERE member_id=?', (member_id,))
                 db.execute('DELETE FROM twofa_challenges WHERE member_id=?', (member_id,))
+                self._invalidate_pending_reset_and_codes(db, member_id, row['email'], now)
             if action != 'delete':
                 db.execute(
                     'INSERT INTO membership_audit(member_id,action,detail,created) VALUES (?,?,?,?)',

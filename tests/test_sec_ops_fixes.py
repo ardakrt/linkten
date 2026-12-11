@@ -457,14 +457,14 @@ class SyncWorkerHardeningTests(unittest.TestCase):
         self.assertEqual(cmd[0], 'ssh')
         self.assertNotIn('sudo', cmd)
 
-        # Root (euid=0) with WORKER_SSH_USER=opc: prepends sudo -u opc
+        # Root (euid=0) with WORKER_SSH_USER=opc: prepends sudo -n -u opc --
         with mock.patch.dict(os.environ, {'WORKER_SSH_USER': 'opc'}, clear=False), \
              mock.patch.object(os, 'geteuid', return_value=0, create=True), \
              mock.patch.object(self.sync_worker.subprocess, 'run', return_value=fake_proc) as run_mock:
             self.sync_worker.ssh_run('echo ok')
         cmd = run_mock.call_args[0][0]
-        self.assertEqual(cmd[:3], ['sudo', '-u', 'opc'])
-        self.assertEqual(cmd[3], 'ssh')
+        self.assertEqual(cmd[:5], ['sudo', '-n', '-u', 'opc', '--'])
+        self.assertEqual(cmd[5], 'ssh')
 
         # Root (euid=0) without WORKER_SSH_USER: runs ssh directly without sudo
         with mock.patch.dict(os.environ, {}, clear=False), \

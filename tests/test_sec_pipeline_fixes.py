@@ -231,7 +231,8 @@ class EphemeralCookieAndLogHardeningTests(unittest.TestCase):
             def fake_ytdlp_main(args):
                 print(json.dumps({'id': 'vid1', 'cookies': 'secret=1'}))
 
-            with patch.object(extractor_worker, 'install'), \
+            with patch.dict(os.environ, {}, clear=False), \
+                 patch.object(extractor_worker, 'install'), \
                  patch.object(extractor_worker, '_install_ytdlp_connection_guard'), \
                  patch.object(extractor_worker, '_install_director_guard'), \
                  patch.object(extractor_worker, '_install_fast_paths'), \

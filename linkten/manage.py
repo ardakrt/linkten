@@ -59,7 +59,8 @@ def _revoke_member_shares(directory, member_id):
                 ('member:' + member_id,),
             )
             return int(cur.rowcount or 0)
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        _emit(f'Uyarı: Paylaşım bağlantıları iptal edilemedi ({type(exc).__name__}).', err=True)
         return 0
     finally:
         conn.close()

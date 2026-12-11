@@ -74,20 +74,36 @@ def read_env_value(key: str) -> str:
     return ''
 
 
-def ssh_run(cmd: str, input_bytes=None) -> subprocess.CompletedProcess:
-    ssh_cmd = ['ssh', '-F', SSH_CFG, 'akis-aws-worker', cmd]
-    env = dict(os.environ)
+def ssh_run(cmd: str, input_bytes=None, timeout: int = 60) -> subprocess.CompletedProcess:
+    ssh_cmd = [
+        'ssh',
+        '-F', SSH_CFG,
+        '-o', 'StrictHostKeyChecking=yes',
+        '-o', 'IdentitiesOnly=yes',
+        '-o', 'BatchMode=yes',
+        '-o', 'ConnectTimeout=10',
+        '--',
+        'akis-aws-worker',
+        cmd,
+    ]
+    env = {
+        k: v for k, v in os.environ.items()
+        if k in ('PATH', 'HOME', 'LANG', 'LC_ALL', 'USER', 'LOGNAME', 'TERM')
+    }
     ssh_user = ''
-    if os.geteuid() == 0:
+    if hasattr(os, 'geteuid') and os.geteuid() == 0:
         ssh_user = os.environ.get('WORKER_SSH_USER', '').strip()
     if ssh_user:
-        ssh_cmd = ['sudo', '-u', ssh_user] + ssh_cmd
+        if not re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}', ssh_user):
+            raise ValueError(f'Invalid WORKER_SSH_USER: {ssh_user!r}')
+        ssh_cmd = ['sudo', '-n', '-u', ssh_user, '--'] + ssh_cmd
     return subprocess.run(
         ssh_cmd,
         input=input_bytes,
         capture_output=True,
         check=True,
         env=env,
+        timeout=timeout,
     )
 
 
@@ -112,14 +128,24 @@ def main() -> int:
     if ORACLE_COOKIES.is_file():
         cdata = ORACLE_COOKIES.read_bytes()
         if remote_hashes.get(AWS_COOKIES) != md5_bytes(cdata):
-            ssh_run(f'cat > {AWS_COOKIES}.tmp && chmod 600 {AWS_COOKIES}.tmp && mv -f {AWS_COOKIES}.tmp {AWS_COOKIES}', cdata)
+            ssh_run(
+                'umask 077 && tmp=$(mktemp /opt/akis-worker/data/.youtube-cookies.XXXXXX) '
+                '&& trap \'rm -f -- "$tmp"\' EXIT && cat > "$tmp" && chmod 600 -- "$tmp" '
+                f'&& mv -f -- "$tmp" {AWS_COOKIES}',
+                cdata,
+            )
             cookies_changed = True
 
     watermark_changed = False
     if ORACLE_WATERMARK.is_file():
         wdata = ORACLE_WATERMARK.read_bytes()
         if remote_hashes.get(AWS_WATERMARK) != md5_bytes(wdata):
-            ssh_run(f'mkdir -p {AWS_APP}/static && cat > {AWS_WATERMARK}.tmp && chmod 644 {AWS_WATERMARK}.tmp && mv -f {AWS_WATERMARK}.tmp {AWS_WATERMARK}', wdata)
+            ssh_run(
+                f'mkdir -p {AWS_APP}/static && tmp=$(mktemp {AWS_APP}/static/.watermark.XXXXXX) '
+                '&& trap \'rm -f -- "$tmp"\' EXIT && cat > "$tmp" && chmod 644 -- "$tmp" '
+                f'&& mv -f -- "$tmp" {AWS_WATERMARK}',
+                wdata,
+            )
             watermark_changed = True
 
     if code_changed:

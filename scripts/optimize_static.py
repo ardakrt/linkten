@@ -131,10 +131,12 @@ def rewrite_text_targets(versions: dict[str, str], *, include_python: bool = Tru
 
     mapping = {
         'STYLE_VERSION': versions.get('static/style.css'),
+        'PROFILE_CSS_VERSION': versions.get('static/profile.css'),
         'MOBILE_VERSION': versions.get('static/mobile.css'),
         'THEME_VERSION': versions.get('static/theme.js'),
         'I18N_VERSION': versions.get('static/i18n.js'),
         'SVG_VERSION': versions.get('static/linkten.svg'),
+        'ICON_192_VERSION': versions.get('static/icon-192.png'),
         'PUBLIC_JS_VERSION': versions.get('static/public-profile.js'),
     }
     for pv_path in PROFILE_VIEW_PATHS:

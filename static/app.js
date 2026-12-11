@@ -580,6 +580,7 @@ function extractShareTargetUrl(params) {
 const ALLOWED_NEXT_PAGES = new Set(['gecmis', 'ayarlar', 'profil']);
 const startParams = new URLSearchParams(location.search);
 let authRedirectPending = startParams.get('auth') === '1';
+let resetTokenPending = (startParams.get('reset') || '').trim();
 const rawNextParam = startParams.get('next');
 let nextRedirectPending = rawNextParam && ALLOWED_NEXT_PAGES.has(rawNextParam) ? rawNextParam : '';
 const shareTargetUrl = extractShareTargetUrl(startParams);
@@ -590,9 +591,10 @@ if (shareTargetUrl && $('url') && !$('url').value) {
 }
 const hadShareQuery = ['url', 'text', 'title'].some(k => startParams.has(k));
 if (authRedirectPending) startParams.delete('auth');
+if (resetTokenPending) startParams.delete('reset');
 if (rawNextParam !== null) startParams.delete('next');
 for (const k of ['url', 'text', 'title']) startParams.delete(k);
-if (sharedLinkPending || focusQueuePending || authRedirectPending || rawNextParam !== null || hadShareQuery) {
+if (sharedLinkPending || focusQueuePending || authRedirectPending || resetTokenPending || rawNextParam !== null || hadShareQuery) {
   const nextSearch = startParams.toString();
   const nextHash = (sharedLinkPending || focusQueuePending) ? '' : location.hash;
   history.replaceState(null, '', location.pathname + (nextSearch ? '?' + nextSearch : '') + nextHash);
@@ -847,8 +849,11 @@ function showAuth(authenticated, account = null, initialHome = null) {
   closeAccountMenu();
   $('accountMenuToggle').hidden=!authenticated || !account;
   if($('guestAuthActions'))$('guestAuthActions').hidden=authenticated;
-  $('homeConnectionAccess').hidden=authenticated;
-  if(!authenticated)document.body.removeAttribute('data-home-pending');
+  if($('homeConnectionAccess'))$('homeConnectionAccess').hidden=authenticated;
+  if(!authenticated){
+    document.body.removeAttribute('data-home-pending');
+    document.documentElement.removeAttribute('data-home-initial');
+  }
   authVersion++;
   document.body.classList.toggle('authenticated', authenticated);
   if(!authenticated && wasAuthenticated){
@@ -1134,15 +1139,25 @@ async function prepare(quality) {
 }
 let codeCountdown = null;
 let registerStep = 'details';
+let forgotStep = 'request';
 let lastSentRegisterEmail = '';
+let lastSentResetEmail = '';
+let pendingResetToken = '';
+let pendingResetEmail = '';
+let pendingResetVerifying = false;
 let pendingTwoFa = null;
 let usingRecoveryCode = false;
+
+function setVerifyBarLabel(text) {
+  const lbl = $('registerVerifyBar')?.querySelector('.auth-verify-copy > span');
+  if (lbl) lbl.textContent = text;
+}
 
 function setRecoveryMode(useRecovery) {
   usingRecoveryCode = Boolean(useRecovery);
   if ($('otpBoxWrap')) $('otpBoxWrap').hidden = usingRecoveryCode;
   if ($('recoveryCodeWrap')) $('recoveryCodeWrap').hidden = !usingRecoveryCode;
-  if ($('authCode')) $('authCode').required = (window.currentAuthMode === 'register' || window.currentAuthMode === 'forgot' || (window.currentAuthMode === 'login-2fa' && !usingRecoveryCode));
+  if ($('authCode')) $('authCode').required = ((window.currentAuthMode === 'register' && registerStep === 'verify') || (window.currentAuthMode === 'login-2fa' && !usingRecoveryCode));
   if ($('recoveryCodeInput')) {
     $('recoveryCodeInput').required = (window.currentAuthMode === 'login-2fa' && usingRecoveryCode);
     if (!usingRecoveryCode) $('recoveryCodeInput').value = '';
@@ -1171,6 +1186,10 @@ function resetCodeCountdown() {
     $('registerResendCode').disabled = false;
     $('registerResendCode').textContent = (window.__t ? window.__t('js.resend', 'Tekrar gönder'):'Tekrar gönder');
   }
+  if ($('loginButton') && window.currentAuthMode === 'forgot' && forgotStep === 'sent') {
+    $('loginButton').disabled = false;
+    setButtonLabel($('loginButton'), (window.__t ? window.__t('js.resend', 'Tekrar gönder'):'Tekrar gönder'));
+  }
 }
 
 function startCodeCountdown(button, seconds = 60) {
@@ -1192,6 +1211,31 @@ function startCodeCountdown(button, seconds = 60) {
   }, 1000);
 }
 
+function startResetLinkCountdown(seconds = 60) {
+  resetCodeCountdown();
+  const btn = $('loginButton');
+  if (!btn) return;
+  let remaining = seconds;
+  btn.disabled = true;
+  const formatWait = (s) => (window.__t ? window.__t('js.resend_in_seconds', 'Tekrar gönder ({seconds}s)', { seconds: s }) : `Tekrar gönder (${s}s)`);
+  setButtonLabel(btn, formatWait(remaining));
+  codeCountdown = setInterval(() => {
+    remaining--;
+    if (window.currentAuthMode !== 'forgot' || forgotStep !== 'sent') {
+      resetCodeCountdown();
+      return;
+    }
+    if (remaining <= 0) {
+      clearInterval(codeCountdown);
+      codeCountdown = null;
+      btn.disabled = false;
+      setButtonLabel(btn, (window.__t ? window.__t('js.resend', 'Tekrar gönder'):'Tekrar gönder'));
+    } else {
+      setButtonLabel(btn, formatWait(remaining));
+    }
+  }, 1000);
+}
+
 function setAuthControlsDisabled(disabled) {
   if ($('loginButton')) $('loginButton').disabled = disabled;
   if ($('googleSignInBtn')) $('googleSignInBtn').disabled = disabled;
@@ -1203,6 +1247,8 @@ function setAuthControlsDisabled(disabled) {
 function applyRegisterView() {
   const isVerify = registering && registerStep === 'verify';
   const emailVal = $('email')?.value.trim() || '';
+  setVerifyBarLabel(window.__t ? window.__t('index.verification_address', 'Doğrulama adresi') : 'Doğrulama adresi');
+  if ($('registerEditBtn')) $('registerEditBtn').hidden = !isVerify;
   if ($('registerVerifyBar')) $('registerVerifyBar').hidden = !isVerify;
   if ($('registerVerifyEmail')) $('registerVerifyEmail').textContent = emailVal;
   if ($('authCapsule')) $('authCapsule').hidden = isVerify;
@@ -1240,22 +1286,122 @@ function applyRegisterView() {
   setButtonLabel($('loginButton'), isVerify ? (window.__t ? window.__t('js.verify_complete', 'Doğrula ve tamamla'):'Doğrula ve tamamla') : (window.__t ? window.__t('js.continue', 'Devam et'):'Devam et'));
 }
 
+function applyForgotView() {
+  const isSent = forgotStep === 'sent';
+  const lt = (k, txt, p) => (window.__t ? window.__t(k, txt, p) : txt);
+  const emailVal = lastSentResetEmail || $('email')?.value.trim() || '';
+  setVerifyBarLabel(lt('js.reset_email_label', 'E-posta adresi'));
+  if ($('registerVerifyBar')) $('registerVerifyBar').hidden = !isSent;
+  if ($('registerVerifyEmail')) $('registerVerifyEmail').textContent = emailVal;
+  if ($('registerEditBtn')) $('registerEditBtn').hidden = !isSent;
+  if ($('authCapsule')) $('authCapsule').hidden = isSent;
+  if ($('emailGroup')) $('emailGroup').hidden = isSent;
+  if ($('email')) $('email').required = !isSent;
+  if ($('passwordGroup')) $('passwordGroup').hidden = true;
+  if ($('password')) {
+    $('password').required = false;
+    $('password').minLength = 1;
+  }
+  if ($('confirmGroup')) $('confirmGroup').hidden = true;
+  if ($('confirmPassword')) $('confirmPassword').required = false;
+  if ($('sendCodeButton')) $('sendCodeButton').hidden = true;
+  if ($('codeGroup')) $('codeGroup').hidden = true;
+  if ($('authCode')) {
+    $('authCode').required = false;
+    $('authCode').value = '';
+  }
+  if ($('registerResendCode')) $('registerResendCode').hidden = true;
+  const oauthSection = document.querySelector('.oauth-section');
+  if (oauthSection) oauthSection.hidden = true;
+  syncRegisterPwMeter('forgot');
+  if ($('authTitle')) {
+    $('authTitle').textContent = isSent
+      ? lt('js.reset_link_sent_title', 'Bağlantı gönderildi')
+      : lt('js.reset_your_password', 'Şifreni sıfırla');
+  }
+  if ($('authIntro')) {
+    $('authIntro').textContent = isSent
+      ? lt('js.reset_link_sent_intro', 'E-postandaki bağlantıya tıklayarak yeni şifreni belirle.')
+      : lt('js.forgot_email_intro', 'E-posta adresini gir, sana şifre sıfırlama bağlantısı gönderelim.');
+  }
+  if (!isSent) {
+    if ($('loginButton')) $('loginButton').disabled = false;
+    setButtonLabel($('loginButton'), lt('js.send_reset_link', 'Sıfırlama bağlantısı gönder'));
+  } else if (!codeCountdown) {
+    if ($('loginButton')) $('loginButton').disabled = false;
+    setButtonLabel($('loginButton'), lt('js.resend', 'Tekrar gönder'));
+  }
+}
+
+function applyResetPasswordView() {
+  const lt = (k, txt, p) => (window.__t ? window.__t(k, txt, p) : txt);
+  setVerifyBarLabel(lt('js.reset_account_label', 'Hesap'));
+  if ($('registerVerifyBar')) $('registerVerifyBar').hidden = !pendingResetEmail;
+  if ($('registerVerifyEmail')) $('registerVerifyEmail').textContent = pendingResetEmail;
+  if ($('registerEditBtn')) $('registerEditBtn').hidden = true;
+  if ($('authCapsule')) $('authCapsule').hidden = pendingResetVerifying;
+  if ($('emailGroup')) $('emailGroup').hidden = true;
+  if ($('email')) $('email').required = false;
+  if ($('passwordGroup')) $('passwordGroup').hidden = pendingResetVerifying;
+  if ($('password')) {
+    $('password').required = !pendingResetVerifying;
+    $('password').autocomplete = 'new-password';
+    $('password').minLength = 10;
+    $('password').placeholder = lt('js.new_password_min_10_chars', 'Yeni şifre (en az 10 karakter)');
+  }
+  if ($('confirmGroup')) $('confirmGroup').hidden = pendingResetVerifying;
+  if ($('confirmPassword')) $('confirmPassword').required = !pendingResetVerifying;
+  if ($('sendCodeButton')) $('sendCodeButton').hidden = true;
+  if ($('codeGroup')) $('codeGroup').hidden = true;
+  if ($('authCode')) {
+    $('authCode').required = false;
+    $('authCode').value = '';
+  }
+  if ($('registerResendCode')) $('registerResendCode').hidden = true;
+  const oauthSection = document.querySelector('.oauth-section');
+  if (oauthSection) oauthSection.hidden = true;
+  syncRegisterPwMeter(pendingResetVerifying ? 'login' : 'reset-password');
+  if ($('authTitle')) $('authTitle').textContent = lt('js.set_new_password_title', 'Yeni şifreni belirle');
+  if ($('authIntro')) {
+    $('authIntro').textContent = pendingResetVerifying
+      ? lt('js.reset_verify_loading', 'Bağlantı doğrulanıyor…')
+      : lt('js.set_new_password_intro', 'Hesabın için en az 10 karakterli yeni bir şifre oluştur.');
+  }
+  setButtonLabel($('loginButton'), pendingResetVerifying
+    ? lt('js.reset_verify_loading', 'Bağlantı doğrulanıyor…')
+    : lt('js.update_password', 'Şifreyi güncelle'));
+  if ($('loginButton')) $('loginButton').disabled = pendingResetVerifying;
+}
+
 function authMode(create) {
   let mode = typeof create === 'string' ? create : (create ? 'register' : 'login');
   const isLogin2fa = (mode === 'login-2fa');
   const isForgot = (mode === 'forgot');
+  const isResetPw = (mode === 'reset-password');
+  const isRecoveryFlow = (isForgot || isResetPw);
   if (!isLogin2fa) pendingTwoFa = null;
+  if (!isResetPw) {
+    pendingResetToken = '';
+    pendingResetEmail = '';
+    pendingResetVerifying = false;
+  }
   setRecoveryMode(false);
   if ($('toggleRecoveryModeBtn')) $('toggleRecoveryModeBtn').hidden = true;
   registering = (mode === 'register');
   registerStep = 'details';
+  if (!isForgot) {
+    forgotStep = 'request';
+    lastSentResetEmail = '';
+  } else {
+    forgotStep = 'request';
+  }
   lastSentRegisterEmail = '';
   window.currentAuthMode = mode;
   $('login').classList.toggle('registering', registering);
-  $('login').classList.toggle('forgot-mode', isForgot || isLogin2fa);
-  if ($('authModeTabs')) $('authModeTabs').hidden = (isForgot || isLogin2fa);
+  $('login').classList.toggle('forgot-mode', isRecoveryFlow || isLogin2fa);
+  if ($('authModeTabs')) $('authModeTabs').hidden = (isRecoveryFlow || isLogin2fa);
   if ($('authPerks')) $('authPerks').hidden = isLogin2fa;
-  if ($('registerEditBtn')) $('registerEditBtn').hidden = isLogin2fa;
+  if ($('registerEditBtn')) $('registerEditBtn').hidden = (isLogin2fa || isResetPw);
   if ($('authTabLogin')) {
     $('authTabLogin').setAttribute('aria-selected', String(mode === 'login'));
     $('authTabLogin').tabIndex = mode === 'login' ? 0 : -1;
@@ -1268,7 +1414,7 @@ function authMode(create) {
     const lt = (k, txt, p) => (window.__t ? window.__t(k, txt, p) : txt);
     $('showcaseTitle').innerHTML = isLogin2fa
       ? lt('js.verify_your_account', 'Hesabını<br><span>doğrula.</span>')
-      : (isForgot
+      : (isRecoveryFlow
         ? lt('js.return_safely_to_your_account', 'Hesabına<br><span>güvenle dön.</span>')
         : (registering
           ? lt('js.join_free_expand_your_limits', 'Ücretsiz katıl.<br><span>Sınırları genişlet.</span>')
@@ -1277,10 +1423,10 @@ function authMode(create) {
   if ($('showcaseDesc')) {
     $('showcaseDesc').textContent = isLogin2fa
       ? (window.__t ? window.__t('js.two_factor_authentication_is_on_enter', 'İki aşamalı doğrulama açık. E-postana gönderilen tek seferlik 6 haneli kodla girişini tamamla.'):'İki aşamalı doğrulama açık. E-postana gönderilen tek seferlik 6 haneli kodla girişini tamamla.')
-      : (isForgot
-        ? (window.__t ? window.__t('js.reset_your_password_in_seconds_with', 'E-postana gönderilen tek kullanımlık 6 haneli kodla şifreni saniyeler içinde yenile.'):'E-postana gönderilen tek kullanımlık 6 haneli kodla şifreni saniyeler içinde yenile.')
+      : (isRecoveryFlow
+        ? (window.__t ? window.__t('js.reset_your_password_in_seconds_with', 'E-postana gönderilen tek kullanımlık sıfırlama bağlantısıyla şifreni güvenle yenile.'):'E-postana gönderilen tek kullanımlık sıfırlama bağlantısıyla şifreni güvenle yenile.')
         : (registering
-          ? (window.__t ? window.__t('js.get_45_min_videos_2_gb', 'Hesabınla 45 dk video, 2 GB dosya kotası, iPhone Kestirmesi ve senkron geçmişe ücretsiz eriş.'):'Hesabınla 45 dk video, 2 GB dosya kotası, iPhone Kestirmesi ve senkron geçmişe ücretsiz eriş.')
+          ? (window.__t ? window.__t('js.get_45_min_videos_2_gb', 'Hesabınla 45 dk video, 2 GB dosya kotası, iPhone için Linkten ve senkron geçmişe ücretsiz eriş.'):'Hesabınla 45 dk video, 2 GB dosya kotası, iPhone için Linkten ve senkron geçmişe ücretsiz eriş.')
           : (window.__t ? window.__t('js.prepare_video_music_and_photo_albums', 'Video, müzik ve fotoğraf albümlerini reklamsız, orijinal kalitede hazırla; tüm cihazlarından ulaş.'):'Video, müzik ve fotoğraf albümlerini reklamsız, orijinal kalitede hazırla; tüm cihazlarından ulaş.')));
   }
   if (typeof setAuthQuotaTier === 'function') {
@@ -1288,7 +1434,7 @@ function authMode(create) {
   }
   syncRegisterPwMeter(mode);
   const legalNote = $('login')?.querySelector('.auth-legal');
-  if (legalNote) legalNote.hidden = (isForgot || isLogin2fa);
+  if (legalNote) legalNote.hidden = (isRecoveryFlow || isLogin2fa);
   resetCodeCountdown();
   message();
   setAuthNotice();
@@ -1298,7 +1444,7 @@ function authMode(create) {
   AkisCommon.resetPasswordToggles($('loginForm'));
   AkisCommon.syncOtpInputs($('loginForm'));
   if ($('passwordLabel')) {
-    $('passwordLabel').textContent = isForgot ? (window.__t ? window.__t('js.new_pw_label', 'Yeni şifre'):'Yeni şifre') : (window.__t ? window.__t('js.password', 'Şifre'):'Şifre');
+    $('passwordLabel').textContent = isResetPw ? (window.__t ? window.__t('js.new_pw_label', 'Yeni şifre'):'Yeni şifre') : (window.__t ? window.__t('js.password', 'Şifre'):'Şifre');
     const pwToggle = $('loginForm')?.querySelector('button.password-toggle[aria-controls="password"]');
     if (pwToggle) pwToggle.setAttribute('aria-label', $('passwordLabel').textContent + (window.__t ? window.__t('js.visibility', ' görünürlüğü'):' görünürlüğü'));
   }
@@ -1306,11 +1452,16 @@ function authMode(create) {
     $('codeHint').hidden = false;
     $('codeHint').textContent = isLogin2fa
       ? (window.__t ? window.__t('js.enter_the_6_digit_sign_in', 'E-postana gönderilen 6 haneli giriş kodunu gir.'):'E-postana gönderilen 6 haneli giriş kodunu gir.')
-      : (isForgot ? (window.__t ? window.__t('js.enter_the_6_digit_code_sent_2', 'Şifre sıfırlama için gönderilen 6 haneli kodu gir.'):'Şifre sıfırlama için gönderilen 6 haneli kodu gir.') : (window.__t ? window.__t('js.enter_the_6_digit_security_code', 'E-postana gelen 6 haneli güvenlik kodunu gir.'):'E-postana gelen 6 haneli güvenlik kodunu gir.'));
+      : (window.__t ? window.__t('js.enter_the_6_digit_security_code', 'E-postana gelen 6 haneli güvenlik kodunu gir.'):'E-postana gelen 6 haneli güvenlik kodunu gir.');
   }
   if (mode === 'register') {
     applyRegisterView();
+  } else if (isForgot) {
+    applyForgotView();
+  } else if (isResetPw) {
+    applyResetPasswordView();
   } else if (isLogin2fa) {
+    setVerifyBarLabel(window.__t ? window.__t('index.verification_address', 'Doğrulama adresi') : 'Doğrulama adresi');
     if ($('registerVerifyBar')) $('registerVerifyBar').hidden = false;
     if ($('registerVerifyEmail')) $('registerVerifyEmail').textContent = pendingTwoFa?.masked_email || '';
     if ($('authCapsule')) $('authCapsule').hidden = true;
@@ -1344,33 +1495,32 @@ function authMode(create) {
     if ($('passwordGroup')) $('passwordGroup').hidden = false;
     if ($('password')) {
       $('password').required = true;
-      $('password').placeholder = isForgot ? (window.__t ? window.__t('js.new_password_min_10_chars', 'Yeni şifre (en az 10 karakter)'):'Yeni şifre (en az 10 karakter)') : (window.__t ? window.__t('js.password', 'Şifre'):'Şifre');
+      $('password').placeholder = (window.__t ? window.__t('js.password', 'Şifre'):'Şifre');
     }
     if ($('registerResendCode')) $('registerResendCode').hidden = true;
-    if ($('sendCodeButton')) $('sendCodeButton').hidden = !isForgot;
+    if ($('sendCodeButton')) $('sendCodeButton').hidden = true;
     if ($('codeGroup')) {
-      $('codeGroup').hidden = !isForgot;
-      $('authCode').required = isForgot;
-      if (!isForgot) $('authCode').value = '';
+      $('codeGroup').hidden = true;
+      $('authCode').required = false;
+      $('authCode').value = '';
     }
-    $('confirmGroup').hidden = !isForgot; $('confirmPassword').required = isForgot;
+    $('confirmGroup').hidden = true; $('confirmPassword').required = false;
     const oauthSection = document.querySelector('.oauth-section');
-    if (oauthSection) oauthSection.hidden = isForgot || !googleClientId;
-    $('password').autocomplete = isForgot ? 'new-password' : 'current-password';
-    $('password').minLength = isForgot ? 10 : 1;
-    $('authTitle').textContent = isForgot ? (window.__t ? window.__t('js.reset_your_password', 'Şifreni sıfırla'):'Şifreni sıfırla') : (window.__t ? window.__t('js.sign_in_to_linkten', 'Linkten’e giriş yap'):'Linkten’e giriş yap');
-    $('authIntro').textContent = isForgot
-      ? (window.__t ? window.__t('js.set_your_new_password_with_the', 'Doğrulama koduyla yeni şifreni belirle.'):'Doğrulama koduyla yeni şifreni belirle.')
-      : (window.__t ? window.__t('js.pick_up_where_you_left_off', 'Kaldığın yerden devam et.'):'Kaldığın yerden devam et.');
-    setButtonLabel($('loginButton'), isForgot ? (window.__t ? window.__t('js.update_password', 'Şifreyi güncelle'):'Şifreyi güncelle') : (window.__t ? window.__t('js.sign_in', 'Giriş yap'):'Giriş yap'));
+    if (oauthSection) oauthSection.hidden = !googleClientId;
+    $('password').autocomplete = 'current-password';
+    $('password').minLength = 1;
+    $('authTitle').textContent = (window.__t ? window.__t('js.sign_in_to_linkten', 'Linkten’e giriş yap'):'Linkten’e giriş yap');
+    $('authIntro').textContent = (window.__t ? window.__t('js.pick_up_where_you_left_off', 'Kaldığın yerden devam et.'):'Kaldığın yerden devam et.');
+    if ($('loginButton')) $('loginButton').disabled = false;
+    setButtonLabel($('loginButton'), (window.__t ? window.__t('js.sign_in', 'Giriş yap'):'Giriş yap'));
   }
-  const needsConfirm = (mode === 'register' || isForgot || isLogin2fa);
+  const needsConfirm = (mode === 'register' || isRecoveryFlow || isLogin2fa);
   if ($('loginActionsRow')) $('loginActionsRow').hidden = needsConfirm;
   if ($('forgotPasswordBtn')) $('forgotPasswordBtn').hidden = needsConfirm;
   $('rememberGroup').hidden = needsConfirm;
   const switchRow = $('authSwitch')?.parentElement;
-  if (switchRow) switchRow.hidden = (isForgot || isLogin2fa);
-  if ($('forgotBackRow')) $('forgotBackRow').hidden = (!isForgot && !isLogin2fa);
+  if (switchRow) switchRow.hidden = (isRecoveryFlow || isLogin2fa);
+  if ($('forgotBackRow')) $('forgotBackRow').hidden = (!isRecoveryFlow && !isLogin2fa);
   if ($('authSwitchHint')) $('authSwitchHint').textContent = registering ? (window.__t ? window.__t('js.already_a_member', 'Zaten üye misin?'):'Zaten üye misin?') : (window.__t ? window.__t('js.don_t_have_an_account', 'Hesabın yok mu?'):'Hesabın yok mu?');
   if ($('authSwitch')) $('authSwitch').textContent = registering ? (window.__t ? window.__t('js.sign_in', 'Giriş yap'):'Giriş yap') : (window.__t ? window.__t('js.create_account', 'Üyelik oluştur'):'Üyelik oluştur');
   if ($('googleSignInBtn')) setButtonLabel($('googleSignInBtn'), (window.__t ? window.__t('js.continue_with_google', 'Google ile devam et'):'Google ile devam et'));
@@ -1381,12 +1531,14 @@ function applyAuthMode(modeArg) {
   const mode = typeof modeArg === 'string' ? modeArg : (window.currentAuthMode || (registering ? 'register' : 'login'));
   const isLogin2fa = (mode === 'login-2fa');
   const isForgot = (mode === 'forgot');
+  const isResetPw = (mode === 'reset-password');
+  const isRecoveryFlow = (isForgot || isResetPw);
   const isReg = (mode === 'register');
   const lt = (k, txt, p) => (window.__t ? window.__t(k, txt, p) : txt);
   if ($('showcaseTitle')) {
     $('showcaseTitle').innerHTML = isLogin2fa
       ? lt('js.verify_your_account', 'Hesabını<br><span>doğrula.</span>')
-      : (isForgot
+      : (isRecoveryFlow
         ? lt('js.return_safely_to_your_account', 'Hesabına<br><span>güvenle dön.</span>')
         : (isReg
           ? lt('js.join_free_expand_your_limits', 'Ücretsiz katıl.<br><span>Sınırları genişlet.</span>')
@@ -1395,38 +1547,44 @@ function applyAuthMode(modeArg) {
   if ($('showcaseDesc')) {
     $('showcaseDesc').textContent = isLogin2fa
       ? lt('js.two_factor_authentication_is_on_enter', 'İki aşamalı doğrulama açık. E-postana gönderilen tek seferlik 6 haneli kodla girişini tamamla.')
-      : (isForgot
-        ? lt('js.reset_your_password_in_seconds_with', 'E-postana gönderilen tek kullanımlık 6 haneli kodla şifreni saniyeler içinde yenile.')
+      : (isRecoveryFlow
+        ? lt('js.reset_your_password_in_seconds_with', 'E-postana gönderilen tek kullanımlık sıfırlama bağlantısıyla şifreni güvenle yenile.')
         : (isReg
-          ? lt('js.get_45_min_videos_2_gb', 'Hesabınla 45 dk video, 2 GB dosya kotası, iPhone Kestirmesi ve senkron geçmişe ücretsiz eriş.')
+          ? lt('js.get_45_min_videos_2_gb', 'Hesabınla 45 dk video, 2 GB dosya kotası, iPhone için Linkten ve senkron geçmişe ücretsiz eriş.')
           : lt('js.prepare_video_music_and_photo_albums', 'Video, müzik ve fotoğraf albümlerini reklamsız, orijinal kalitede hazırla; tüm cihazlarından ulaş.')));
   }
   syncRegisterPwMeter(mode);
   if ($('passwordLabel')) {
-    $('passwordLabel').textContent = isForgot ? lt('js.new_pw_label', 'Yeni şifre') : lt('js.password', 'Şifre');
+    $('passwordLabel').textContent = isResetPw ? lt('js.new_pw_label', 'Yeni şifre') : lt('js.password', 'Şifre');
     const pwToggle = $('loginForm')?.querySelector('button.password-toggle[aria-controls="password"]');
     if (pwToggle) pwToggle.setAttribute('aria-label', $('passwordLabel').textContent + lt('js.visibility', ' görünürlüğü'));
   }
   if ($('codeHint') && !$('codeHint').hidden) {
     $('codeHint').textContent = isLogin2fa
       ? lt('js.enter_the_6_digit_sign_in', 'E-postana gönderilen 6 haneli giriş kodunu gir.')
-      : (isForgot ? lt('js.enter_the_6_digit_code_sent_2', 'Şifre sıfırlama için gönderilen 6 haneli kodu gir.') : lt('js.enter_the_6_digit_security_code', 'E-postana gelen 6 haneli güvenlik kodunu gir.'));
+      : lt('js.enter_the_6_digit_security_code', 'E-postana gelen 6 haneli güvenlik kodunu gir.');
   }
   if (isReg) {
     const isVerify = registerStep === 'verify';
+    setVerifyBarLabel(lt('index.verification_address', 'Doğrulama adresi'));
     if ($('password')) $('password').placeholder = lt('js.password_min_10_chars', 'Şifre (en az 10 karakter)');
     if ($('authTitle')) $('authTitle').textContent = isVerify ? lt('js.verify_your_email', 'E-postanı doğrula') : lt('js.create_your_account', 'Hesabını oluştur');
     if ($('authIntro')) $('authIntro').textContent = isVerify ? lt('js.enter_the_6_digit_code_sent', 'E-postana gelen 6 haneli kodu gir.') : lt('js.join_free_in_seconds', 'Birkaç saniyede ücretsiz katıl.');
     setButtonLabel($('loginButton'), isVerify ? lt('js.verify_complete', 'Doğrula ve tamamla') : lt('js.continue', 'Devam et'));
+  } else if (isForgot) {
+    applyForgotView();
+  } else if (isResetPw) {
+    applyResetPasswordView();
   } else if (isLogin2fa) {
+    setVerifyBarLabel(lt('index.verification_address', 'Doğrulama adresi'));
     if ($('authTitle')) $('authTitle').textContent = lt('js.two_factor_authentication', 'İki aşamalı doğrulama');
     if ($('authIntro')) $('authIntro').textContent = lt('js.enter_the_6_digit_code_sent_3', 'E-postana gönderilen 6 haneli kodu girerek girişi tamamla.');
     setButtonLabel($('loginButton'), lt('js.verify_sign_in', 'Doğrula ve giriş yap'));
   } else {
-    if ($('password')) $('password').placeholder = isForgot ? lt('js.new_password_min_10_chars', 'Yeni şifre (en az 10 karakter)') : lt('js.password', 'Şifre');
-    if ($('authTitle')) $('authTitle').textContent = isForgot ? lt('js.reset_your_password', 'Şifreni sıfırla') : lt('js.sign_in_to_linkten', 'Linkten’e giriş yap');
-    if ($('authIntro')) $('authIntro').textContent = isForgot ? lt('js.set_your_new_password_with_the', 'Doğrulama koduyla yeni şifreni belirle.') : lt('js.pick_up_where_you_left_off', 'Kaldığın yerden devam et.');
-    setButtonLabel($('loginButton'), isForgot ? lt('js.update_password', 'Şifreyi güncelle') : lt('js.sign_in', 'Giriş yap'));
+    if ($('password')) $('password').placeholder = lt('js.password', 'Şifre');
+    if ($('authTitle')) $('authTitle').textContent = lt('js.sign_in_to_linkten', 'Linkten’e giriş yap');
+    if ($('authIntro')) $('authIntro').textContent = lt('js.pick_up_where_you_left_off', 'Kaldığın yerden devam et.');
+    setButtonLabel($('loginButton'), lt('js.sign_in', 'Giriş yap'));
   }
   if ($('authSwitchHint')) $('authSwitchHint').textContent = isReg ? lt('js.already_a_member', 'Zaten üye misin?') : lt('js.don_t_have_an_account', 'Hesabın yok mu?');
   if ($('authSwitch')) $('authSwitch').textContent = isReg ? lt('js.sign_in', 'Giriş yap') : lt('js.create_account', 'Üyelik oluştur');
@@ -1490,12 +1648,92 @@ $('authModeTabs')?.addEventListener('keydown',event=>{
 $('forgotPasswordBtn')?.addEventListener('click',()=>{authMode('forgot');$('email').focus();});
 $('forgotBack')?.addEventListener('click',()=>{authMode('login');$('email').focus();});
 $('registerEditBtn')?.addEventListener('click', () => {
+  if (window.currentAuthMode === 'forgot' && forgotStep === 'sent') {
+    forgotStep = 'request';
+    resetCodeCountdown();
+    setAuthNotice();
+    if ($('email') && lastSentResetEmail) $('email').value = lastSentResetEmail;
+    applyForgotView();
+    $('email')?.focus();
+    return;
+  }
   if (!registering) return;
   registerStep = 'details';
   setAuthNotice();
   applyRegisterView();
   $('email')?.focus();
 });
+
+async function requestPasswordResetLink(rawEmail) {
+  const email = String(rawEmail || '').trim();
+  if (!email || !email.includes('@')) {
+    setAuthNotice((window.__t ? window.__t('js.please_enter_a_valid_email_address', 'Lütfen geçerli bir e-posta adresi gir.'):'Lütfen geçerli bir e-posta adresi gir.'), 'error');
+    if (forgotStep === 'request') $('email')?.focus();
+    return false;
+  }
+  message();
+  setAuthNotice();
+  setAuthControlsDisabled(true);
+  setButtonLabel($('loginButton'), (window.__t ? window.__t('js.sending_reset_link', 'Bağlantı gönderiliyor…'):'Bağlantı gönderiliyor…'));
+  try {
+    const res = await api('auth/request-password-reset', { email });
+    lastSentResetEmail = email;
+    forgotStep = 'sent';
+    applyForgotView();
+    setAuthNotice(
+      res.message || (window.__t ? window.__t('js.reset_link_sent_notice', 'Eğer bu adrese ait aktif bir hesap varsa şifre sıfırlama bağlantısı gönderildi.'):'Eğer bu adrese ait aktif bir hesap varsa şifre sıfırlama bağlantısı gönderildi.'),
+      'saved',
+    );
+    startResetLinkCountdown(60);
+    return true;
+  } catch (e) {
+    setAuthNotice(e.message, 'error');
+    if (forgotStep === 'request') {
+      setButtonLabel($('loginButton'), (window.__t ? window.__t('js.send_reset_link', 'Sıfırlama bağlantısı gönder'):'Sıfırlama bağlantısı gönder'));
+    } else if (!codeCountdown) {
+      setButtonLabel($('loginButton'), (window.__t ? window.__t('js.resend', 'Tekrar gönder'):'Tekrar gönder'));
+    }
+    return false;
+  } finally {
+    if (!codeCountdown) setAuthControlsDisabled(false);
+    else {
+      if ($('googleSignInBtn')) $('googleSignInBtn').disabled = false;
+      if ($('authSwitch')) $('authSwitch').disabled = false;
+      if ($('authTabLogin')) $('authTabLogin').disabled = false;
+      if ($('authTabRegister')) $('authTabRegister').disabled = false;
+    }
+  }
+}
+
+async function openResetPasswordFlow(token) {
+  stopAllAudioPreviews();
+  document.documentElement.classList.remove('auth-redirect');
+  authMode('reset-password');
+  pendingResetToken = token;
+  pendingResetEmail = '';
+  pendingResetVerifying = true;
+  applyResetPasswordView();
+  $('panel').hidden = true;
+  $('login').hidden = false;
+  syncGuestNavState();
+  window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  try {
+    const res = await api('auth/verify-reset-token', { token });
+    if (window.currentAuthMode !== 'reset-password' || pendingResetToken !== token) return;
+    pendingResetEmail = res.masked_email || '';
+    pendingResetVerifying = false;
+    applyResetPasswordView();
+    $('password')?.focus({ preventScroll: true });
+  } catch (e) {
+    if (window.currentAuthMode !== 'reset-password') return;
+    pendingResetToken = '';
+    pendingResetEmail = '';
+    pendingResetVerifying = false;
+    authMode('forgot');
+    setAuthNotice(e.message || (window.__t ? window.__t('js.reset_link_invalid_or_expired', 'Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.'):'Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bir bağlantı iste.'), 'error');
+    $('email')?.focus({ preventScroll: true });
+  }
+}
 
 async function sendAuthCode(purpose, button) {
   const email = $('email').value.trim();
@@ -1594,15 +1832,61 @@ $('loginForm').addEventListener('submit', async event => {
     return;
   }
 
-  if (mode === 'forgot' && password !== $('confirmPassword').value) {
-    setAuthNotice((window.__t ? window.__t('js.passwords_do_not_match_check_again', 'Şifreler eşleşmiyor. Tekrar kontrol et.'):'Şifreler eşleşmiyor. Tekrar kontrol et.'), 'error');
-    $('confirmPassword').focus();
+  if (mode === 'forgot') {
+    const targetEmail = (forgotStep === 'sent' && lastSentResetEmail) ? lastSentResetEmail : email;
+    if (forgotStep === 'sent' && codeCountdown) return;
+    await requestPasswordResetLink(targetEmail);
     return;
   }
+
+  if (mode === 'reset-password') {
+    if (pendingResetVerifying || !pendingResetToken) return;
+    if (password.length < 10) {
+      setAuthNotice((window.__t ? window.__t('js.password_must_be_at_least_10', 'Şifre en az 10 karakter olmalı.'):'Şifre en az 10 karakter olmalı.'), 'error');
+      $('password').focus();
+      return;
+    }
+    if (password !== $('confirmPassword').value) {
+      setAuthNotice((window.__t ? window.__t('js.passwords_do_not_match_check_again', 'Şifreler eşleşmiyor. Tekrar kontrol et.'):'Şifreler eşleşmiyor. Tekrar kontrol et.'), 'error');
+      $('confirmPassword').focus();
+      return;
+    }
+    AkisCommon.resetPasswordToggles($('loginForm'));
+    setAuthControlsDisabled(true);
+    setButtonLabel($('loginButton'), (window.__t ? window.__t('js.updating_password', 'Şifre güncelleniyor…'):'Şifre güncelleniyor…'));
+    try {
+      const result = await api('auth/reset-password', { token: pendingResetToken, new_password: password });
+      $('password').value = '';
+      $('confirmPassword').value = '';
+      AkisCommon.resetPasswordToggles($('loginForm'));
+      pendingResetToken = '';
+      pendingResetEmail = '';
+      if (document.body.classList.contains('authenticated')) {
+        showAuth(false);
+      }
+      authMode('login');
+      $('panel').hidden = true;
+      $('login').hidden = false;
+      syncGuestNavState();
+      setAuthNotice(result.message, 'saved');
+      window.AkisCommon?.toast?.(
+        window.__t ? window.__t('js.reset_your_password', 'Şifreni sıfırla') : 'Şifreni sıfırla',
+        result.message,
+      );
+      $('email')?.focus();
+    } catch (e) {
+      setAuthNotice(e.message, 'error');
+      setButtonLabel($('loginButton'), (window.__t ? window.__t('js.update_password', 'Şifreyi güncelle'):'Şifreyi güncelle'));
+    } finally {
+      setAuthControlsDisabled(false);
+    }
+    return;
+  }
+
   const code = (mode === 'login-2fa' && usingRecoveryCode)
     ? ($('recoveryCodeInput')?.value.trim() || '')
     : ($('authCode')?.value.trim() || '');
-  if ((mode === 'register' || mode === 'forgot' || (mode === 'login-2fa' && !usingRecoveryCode)) && !/^\d{6}$/.test(code)) {
+  if ((mode === 'register' || (mode === 'login-2fa' && !usingRecoveryCode)) && !/^\d{6}$/.test(code)) {
     setAuthNotice((window.__t ? window.__t('js.please_enter_the_6_digit_code', 'Lütfen e-postana gelen 6 haneli doğrulama kodunu gir.'):'Lütfen e-postana gelen 6 haneli doğrulama kodunu gir.'), 'error');
     $('authCode').focus();
     return;
@@ -1626,8 +1910,6 @@ $('loginForm').addEventListener('submit', async event => {
       result = await api('auth/2fa/verify', { challenge_token: pendingTwoFa.challenge_token, code });
     } else if (mode === 'register') {
       result = await api('register', { email, password, code, remember: $('remember').checked });
-    } else if (mode === 'forgot') {
-      result = await api('auth/reset-password', { email, code, new_password: password });
     } else {
       result = await api('login', { email, password, remember: $('remember').checked });
     }
@@ -1653,7 +1935,7 @@ $('loginForm').addEventListener('submit', async event => {
       syncGuestNavState();
       announce(result.message || (window.__t ? window.__t('js.your_account_was_created_and_you', 'Hesabın oluşturuldu ve giriş yapıldı.'):'Hesabın oluşturuldu ve giriş yapıldı.'));
       $('url').focus();
-    } else if (mode === 'register' || mode === 'forgot') {
+    } else if (mode === 'register') {
       authMode('login');
       setAuthNotice(result.message, 'saved');
     } else {
@@ -2491,6 +2773,14 @@ function applyInitialSession(result, initialHome = null) {
   googleClientId = result.google_client_id || null;
   const oauthSection = document.querySelector('.oauth-section');
   if (oauthSection && !googleClientId) oauthSection.hidden = true;
+  if (resetTokenPending) {
+    const tok = resetTokenPending;
+    resetTokenPending = '';
+    authRedirectPending = false;
+    showAuth(Boolean(result.authenticated), result.authenticated ? result : null, initialHome);
+    openResetPasswordFlow(tok);
+    return;
+  }
   if (result.authenticated && maybeRedirectNext()) return;
   showAuth(Boolean(result.authenticated), result.authenticated ? result : null, initialHome);
   if (!result.authenticated) {
@@ -2522,6 +2812,13 @@ if (initialHomeData?.account?.authenticated && (Array.isArray(initialHomeData.re
 } else {
   api('session').then(result => applyInitialSession(result)).catch(() => {
   showAuth(false);
+  if (resetTokenPending) {
+    const tok = resetTokenPending;
+    resetTokenPending = '';
+    authRedirectPending = false;
+    openResetPasswordFlow(tok);
+    return;
+  }
   if (authRedirectPending) {
     authRedirectPending = false;
     openLoginPanel(false, (window.__t ? window.__t('js.sign_in_or_sign_up_for', 'Bu sayfaya erişmek için hesabına giriş yap veya ücretsiz kayıt ol.'):'Bu sayfaya erişmek için hesabına giriş yap veya ücretsiz kayıt ol.'));
@@ -2566,7 +2863,7 @@ function syncRegisterPwMeter(mode) {
   const meter = $('registerPwMeter');
   if (!meter) return;
   const activeMode = mode || window.currentAuthMode || (registering ? 'register' : 'login');
-  const show = (activeMode === 'register' && registerStep !== 'verify') || activeMode === 'forgot';
+  const show = (activeMode === 'register' && registerStep !== 'verify') || (activeMode === 'reset-password' && !pendingResetVerifying);
   meter.hidden = !show;
   if (!show) return;
   const len = ($('password')?.value || '').length;
@@ -2590,21 +2887,21 @@ function getAuthQuotaTiers() {
   return {
     guest: {
       duration: { value: '15', unit: lt('js.min', 'dk') },
-      file: { value: '300', unit: 'MB' },
-      space: { value: '300', unit: 'MB' },
-      caption: lt('js.1_concurrent_task_quick_trial_without', '1 eşzamanlı işlem · Hesap açmadan hızlı deneme; indirme geçmişi, kestirme ve eklenti kapalı.'),
+      file: { value: '500', unit: 'MB' },
+      space: { value: '500', unit: 'MB' },
+      caption: lt('js.1_concurrent_task_quick_trial_without', '1 eşzamanlı işlem · Hesap açmadan hızlı deneme; indirme geçmişi, iPhone için Linkten ve eklenti kapalı.'),
     },
     member: {
       duration: { value: '45', unit: lt('js.min', 'dk') },
       file: { value: '2', unit: 'GB' },
-      space: { value: '8', unit: 'GB' },
-      caption: lt('js.4_concurrent_60_hourly_tasks_includes', '4 eşzamanlı ve saatte 60 işlem; iPhone Kestirmesi v16, Chrome eklentisi ve senkron geçmiş dahil.'),
+      space: { value: '4', unit: 'GB' },
+      caption: lt('js.4_concurrent_60_hourly_tasks_includes', '3 eşzamanlı ve saatte 45 işlem; iPhone için Linkten, Chrome eklentisi ve senkron geçmiş dahil.'),
     },
     plus: {
-      duration: { value: '45', unit: lt('js.min', 'dk') },
-      file: { value: '2', unit: 'GB' },
-      space: { value: '10', unit: 'GB' },
-      caption: lt('js.12_concurrent_200_hourly_tasks_20', '12 eşzamanlı ve saatte 200 işlem, 10 GB alan, Linkten+ rozeti, profil kartı ve iris ambiyansı (ücretsiz).'),
+      duration: { value: '120', unit: lt('js.min', 'dk') },
+      file: { value: '4', unit: 'GB' },
+      space: { value: '12', unit: 'GB' },
+      caption: lt('js.12_concurrent_200_hourly_tasks_20', '8 eşzamanlı ve saatte 180 işlem, 120 dk video, 4 GB dosya, 12 GB alan, Linkten+ rozeti ve iris ambiyansı (ücretsiz).'),
     },
   };
 }
@@ -2704,7 +3001,7 @@ setAuthQuotaTier('member', { animate: false });
 
 window.addEventListener('linkten:lang-change', () => {
   setAuthQuotaTier(activeAuthQuotaTier, { animate: false });
-  if (typeof applyAuthMode === 'function' && !$('login').hidden) applyAuthMode(authMode);
+  if (typeof applyAuthMode === 'function' && !$('login').hidden) applyAuthMode(window.currentAuthMode);
   syncGuestNavState();
   window.refreshAudioLangPicker?.();
   if (typeof batchEntries !== 'undefined' && typeof renderBatchEntry === 'function') {
@@ -2739,7 +3036,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   const loginSection = $('login');
   if (!loginSection || loginSection.hidden) return;
-  if (window.currentAuthMode === 'forgot') {
+  if (window.currentAuthMode === 'forgot' || window.currentAuthMode === 'reset-password') {
     authMode('login');
     $('email')?.focus();
     return;

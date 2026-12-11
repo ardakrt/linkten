@@ -161,6 +161,14 @@ def video_key(url, platform, video_index=None):
     elif platform == 'Spotify':
         parsed = parse_spotify_url(url)
         identity = f'{parsed[0]}:{parsed[1]}' if parsed else u.hostname.lower() + path
+    elif platform == 'Vimeo':
+        qs = parse_qs(u.query)
+        h_tok = (qs.get('h') or [''])[0].strip()
+        identity = u.hostname.lower() + path + (f':h:{h_tok}' if h_tok else '')
+    elif platform == 'SoundCloud':
+        qs = parse_qs(u.query)
+        sc_tok = (qs.get('secret_token') or [''])[0].strip()
+        identity = u.hostname.lower() + path + (f':st:{sc_tok}' if sc_tok else '')
     else:
         identity = u.hostname.lower() + path
         if video_index is not None and int(video_index) > 1:

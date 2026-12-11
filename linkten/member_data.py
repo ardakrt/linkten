@@ -14,7 +14,7 @@ def export_member(accounts, member_id):
     with accounts.db() as db:
         member = db.execute(
             'SELECT email,display_name,username,bio,profile_public,public_stats,is_vip,created,last_login,created_ip,shortcut_mode,'
-            'pref_theme,pref_mode,pref_video,pref_audio,prefs_updated,avatar_version '
+            'pref_theme,pref_mode,pref_video,pref_audio,prefs_updated,avatar_version,cover_version,profile_accent,profile_links '
             'FROM members WHERE id=?',
             (member_id,)
         ).fetchone()
@@ -29,6 +29,9 @@ def export_member(accounts, member_id):
             'public_stats': bool(member['public_stats']),
             'is_vip': bool(member['is_vip']),
             'has_avatar': bool(member['avatar_version']),
+            'has_cover': bool(member['cover_version']),
+            'profile_accent': member['profile_accent'] or 'auto',
+            'profile_links': json.loads(member['profile_links'] or '{}') if (member['profile_links'] or '').startswith('{') else {},
             'created_at': _iso(member['created']),
             'last_login_at': _iso(member['last_login']),
             'registration_ip': member['created_ip'] or '',

@@ -372,6 +372,8 @@
     abortCtrl?.abort();
     abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
     if (typeof message === 'function') message();
+    finder.classList.add('has-music-query');
+    resultsTitle.textContent = `“${q}”`;
     resultsMeta.textContent = (window.__t ? window.__t('js.searching', 'Aranıyor…'):'Aranıyor…');
     if (searchBtn) searchBtn.disabled = true;
     try {

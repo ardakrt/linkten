@@ -102,6 +102,77 @@ PLATFORM_ICONS: dict[str, str] = {
         ' 0-3.7 3.12-8.14 9.31-8.14 4.97 0 8.24 3.6 8.24 7.46 0 5.11-2.84 8.93-7.03 8.93-1.41 0-2.73-.76-3.18-1.62'
         'l-.89 3.53c-.32 1.17-.95 2.33-1.51 3.24A10 10 0 1 0 12 2Z"/>'
     ),
+    "threads-video-indir": (
+        '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M19.5 11.2c-.3-4.6-3.5-7.4-7.5-7.4C7.3 3.8 4 7.3 4 12s3.3 8.2 8 8.2c3.1 0 5.5-1.3 6.8-3.6"/>'
+        '<path d="M15.6 12.3c0 2.1-1.3 3.4-3.3 3.4-1.8 0-3.1-1.2-3.1-2.9 0-1.8 1.3-3 3.2-3 1.5 0 2.6.8 3.1 2.1.3-2.5-.8-4.1-3.3-4.1-1.4 0-2.5.5-3.3 1.3"/>'
+        '</g>'
+    ),
+    "bluesky-video-indir": (
+        '<path fill="currentColor" d="M12 10.8C9.8 6.6 5 3.6 3.2 5c-1.5 1.1-.8 5.9.1 7.6.8 1.5 3.1 2.2 5.4 1.9'
+        '-2.8.5-5.3 2-3.4 4.9 1.8 2.8 5.2-.3 6.7-3.4 1.5 3.1 4.9 6.2 6.7 3.4 1.9-2.9-.6-4.4-3.4-4.9'
+        ' 2.3.3 4.6-.4 5.4-1.9.9-1.7 1.6-6.5.1-7.6-1.8-1.4-6.6 1.6-8.8 5.8Z"/>'
+    ),
+    "twitch-klip-indir": (
+        '<path fill="currentColor" fill-rule="evenodd" d="M4.3 2 3 5.5v13.2h4.6V22l3.3-3.3h2.9l6.2-6.2V2H4.3Z'
+        'm14 9.7-2.6 2.6h-4l-2.6 2.6v-2.6H5.7V3.7h12.6v8Zm-5-4.4v4.3h1.7V7.3h-1.7Zm-4.2 0v4.3h1.7V7.3H9.1Z"/>'
+    ),
+    "vimeo-video-indir": (
+        '<path fill="currentColor" d="M21.5 7.4c-.1 2.2-1.6 5.2-4.6 9-3 3.9-5.6 5.8-7.7 5.8-1.3 0-2.4-1.2-3.3-3.6'
+        'l-1.8-6.6c-.7-2.4-1.4-3.6-2.2-3.6-.2 0-.8.3-1.8 1L0 8.1c1.2-1 2.3-2 3.4-3C5 3.8 6.2 3.1 7 3'
+        'c1.8-.2 2.9 1.1 3.3 3.8.5 3 .8 4.9 1 5.6.5 2.4 1.1 3.6 1.8 3.6.5 0 1.3-.8 2.4-2.5 1.1-1.7 1.6-3 1.7-3.9'
+        '.2-1.5-.4-2.2-1.7-2.2-.6 0-1.2.1-1.9.4 1.3-4.1 3.7-6.1 7.3-6 2.6.1 3.9 1.8 3.6 5.6Z"/>'
+    ),
+    "iphone-video-indir": (
+        '<rect x="6.5" y="2.5" width="11" height="19" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.75"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M10.5 5.2h3M11 18.2h2"/>'
+    ),
+    "youtube-altyazi-indir": (
+        '<rect x="2.5" y="4.5" width="19" height="15" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.75"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M6.8 10.2h5.2M14 10.2h3.2M6.8 13.8h3.4M12.2 13.8h5"/>'
+    ),
+    "youtube-video-kirpma": (
+        '<circle cx="6.2" cy="6.8" r="2.6" fill="none" stroke="currentColor" stroke-width="1.75"/>'
+        '<circle cx="6.2" cy="17.2" r="2.6" fill="none" stroke="currentColor" stroke-width="1.75"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M8.5 8.2 20 16M8.5 15.8 20 8"/>'
+    ),
+    "video-gif-yap": (
+        '<rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.75"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="m10 9 5.5 3L10 15V9Z"/>'
+    ),
+    "chrome-video-indirme-eklentisi": (
+        '<rect x="3" y="4" width="18" height="16" rx="2.8" fill="none" stroke="currentColor" stroke-width="1.75"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M3.5 9h17M7.5 6.5h.01M10.8 6.5h.01"/>'
+    ),
+    "video-whatsapp-cikartma-yap": (
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" '
+        'd="M5 4h10l5 5v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" d="M15 4v5h5"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M8 14.2c1 1.4 2.4 2.1 4 2.1s3-.7 4-2.1"/>'
+    ),
+    "tiktok-fotograf-slayt-indir": (
+        '<rect x="3" y="5" width="13.5" height="13.5" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.75"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" '
+        'd="M7.5 2.8h10.5A2.5 2.5 0 0 1 20.5 5.3v10.5M5.5 15.2l3.2-3.2 2.4 2.2 2.8-2.8 2.6 2.8"/>'
+    ),
+    "reddit-sesli-video-indir": (
+        '<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M11 5 6.5 9H3.5a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3L11 19V5Z"/>'
+        '<path d="M15.2 8.8a4.8 4.8 0 0 1 0 6.4M18 6.2a8.2 8.2 0 0 1 0 11.6"/>'
+        '</g>'
+    ),
+    "instagram-karusel-indir": (
+        '<rect x="3" y="4.5" width="14" height="14" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.75"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" '
+        'd="M20.5 8v9.2a3.3 3.3 0 0 1-3.3 3.3H8"/>'
+        '<circle cx="8" cy="9.2" r="1.3" fill="currentColor"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="m5.5 15.8 3.2-3.2 2.5 2.4 2.4-2.4 3.2 3.2"/>'
+    ),
+    "x-gif-indir": (
+        '<path fill="currentColor" fill-rule="evenodd" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24'
+        'H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52'
+        'h1.833L7.084 4.126H5.117z"/>'
+    ),
 }
 
 # Restrained 28px monochrome outline icons for utility/fallback cards
@@ -750,7 +821,7 @@ def _render_platform(slug: str, lang: str) -> str:
     line1 = copy["h1"]
     line2 = copy["h1_sub"]
     specs = " · ".join(h[0].strip() for h in copy["highlights"][:3])
-    glyph = PLATFORM_ICONS[slug]
+    glyph = PLATFORM_ICONS.get(slug) or UTILITY_ICONS["share"]
     platform = page["platform"]
 
     return f"""

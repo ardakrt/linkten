@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -39,9 +40,13 @@ class AccountsTests(unittest.TestCase):
         long = self.store.login('member@example.com', 'a-long-password', True)
         short = self.store.login('member@example.com', 'a-long-password', False)
         reopened = Accounts(self.store.path)
-        with patch('linkten.accounts.time.time', return_value=9999999999):
+        # 14 days later: remember session still valid, 12-hour short session expired.
+        with patch('linkten.accounts.time.time', return_value=time.time() + 14 * 86400):
             self.assertEqual(reopened.authenticate(long)['id'], uid)
             self.assertIsNone(reopened.authenticate(short))
+        # Far future (past REMEMBER_SESSION_TTL & idle TTL): remember session also expires (no eternal tokens).
+        with patch('linkten.accounts.time.time', return_value=9999999999):
+            self.assertIsNone(reopened.authenticate(long))
         self.store.logout(long)
         self.assertIsNone(reopened.authenticate(long))
         with self.store.db() as db:

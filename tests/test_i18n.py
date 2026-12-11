@@ -337,7 +337,10 @@ class I18nHttpAndTemplatesTests(unittest.TestCase):
         tr_payload = _extract_i18n_payload(tr_html)
         self.assertEqual(tr_payload['lang'], 'tr')
 
-        en_home = self.guest.get('/indir/', headers={'Accept-Language': 'en-US,en;q=0.9'})
+        tr_for_english_browser = self.guest.get('/indir/', headers={'Accept-Language': 'en-US,en;q=0.9'})
+        self.assertEqual(_extract_i18n_payload(tr_for_english_browser.get_data(as_text=True))['lang'], 'tr')
+
+        en_home = self.guest.get('/en/', headers={'Accept-Language': 'tr-TR'})
         self.assertEqual(en_home.status_code, 200)
         en_html = en_home.get_data(as_text=True)
         self.assertIn('<html lang="en"', en_html)
@@ -351,7 +354,7 @@ class I18nHttpAndTemplatesTests(unittest.TestCase):
         en_payload = _extract_i18n_payload(en_html)
         self.assertEqual(en_payload['lang'], 'en')
         self.assertNotIn('literals', en_payload)
-        self.assertGreater(len(en_payload.get('ui', {})), 200)
+        self.assertNotIn('ui', en_payload)
 
         tr_bilingual_home = self.guest.get(
             '/indir/',
@@ -544,7 +547,7 @@ class I18nHttpAndTemplatesTests(unittest.TestCase):
         tr_payload = json.loads(raw_match.group(1))
         self.assertIn('en', tr_payload.get('client_versions', {}))
 
-        en_html = self.guest.get('/indir/', headers={'Accept-Language': 'en-US'}).get_data(as_text=True)
+        en_html = self.guest.get('/en/', headers={'Accept-Language': 'tr-TR'}).get_data(as_text=True)
         self.assertIn('data-i18n="auth.or">or<', en_html)
         self.assertNotIn('>veya<', en_html)
         self.assertLess(tr_html.index('id="linktenI18nData"'), tr_html.index('i18n.js'))

@@ -139,8 +139,9 @@ def _shell(
 
     full_title = html.escape(f'{title} · Linkten')
     explicit_lang = request.args.get('lang') if has_request_context() else None
+    is_indexable = seo.is_indexable_query(request.args, allow_en=False) if has_request_context() else True
+    robots_content = 'index, follow' if is_indexable else 'noindex, follow'
     canonical = seo.canonical_url_for(slug, explicit_lang)
-    hreflang_block = seo.hreflang_links_html(slug)
     og_alt_block = seo.og_locale_alternates_html(lang)
     raw_og_desc = og_desc_override if og_desc_override is not None else (
         loc['og_desc_terms'] if active_slug == 'kullanim-sartlari' else loc['og_desc_privacy']
@@ -159,9 +160,8 @@ def _shell(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="index, follow">
+<meta name="robots" content="{robots_content}">
 <link rel="canonical" href="{html.escape(canonical)}">
-{hreflang_block}
 <meta name="theme-color" content="#08090b">
 <title>{full_title}</title>
 <meta name="description" content="{og_desc}">
@@ -184,11 +184,13 @@ def _shell(
 <meta name="twitter:image" content="{og_image}">
 <meta name="twitter:image:alt" content="{full_title}">
 {jsonld_block}
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="192x192" href="static/icon-192.png?v=2428916">
 <link rel="icon" type="image/svg+xml" href="static/linkten.svg?v=1442673">
-<script src="static/i18n.js?v=2626874"></script>
-<script src="static/theme.js?v=7419219"></script>
-<link rel="stylesheet" href="static/style.css?v=5512136">
-  <link rel="stylesheet" href="static/mobile.css?v=9571504">
+<script src="static/i18n.js?v=4631434"></script>
+<script src="static/theme.js?v=6229472"></script>
+<link rel="stylesheet" href="static/style.css?v=1873762">
+  <link rel="stylesheet" href="static/mobile.css?v=7643309">
 <script src="static/legal.js?v=8737580" defer></script>
 </head>
 <body class="legal-page">

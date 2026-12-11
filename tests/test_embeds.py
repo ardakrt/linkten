@@ -101,7 +101,7 @@ class EmbedsTests(unittest.TestCase):
 
     def test_homepage_all_six_locales_emit_localized_og_twitter_and_jsonld(self):
         for lang in ('tr', 'en', 'de', 'es', 'fr', 'pt'):
-            url = '/indir/' if lang == 'tr' else f'/indir/?lang={lang}'
+            url = '/indir/' if lang == 'tr' else f'/indir/{lang}/'
             resp = self.guest.get(url, headers={'Host': 'evil.example'})
             self.assertEqual(resp.status_code, 200, lang)
             body = resp.get_data(as_text=True)
@@ -132,7 +132,8 @@ class EmbedsTests(unittest.TestCase):
     def test_platform_landing_pages_emit_platform_localized_og_cards_and_alt(self):
         for slug in landing_pages.landing_slugs():
             for lang in ('tr', 'en', 'fr'):
-                url = f'/indir/{slug}' if lang == 'tr' else f'/indir/{slug}?lang={lang}'
+                loc_slug = landing_pages.slug_for_lang(slug, lang) or slug
+                url = f'/indir/{slug}' if lang == 'tr' else f'/indir/{lang}/{loc_slug}'
                 resp = self.guest.get(url)
                 self.assertEqual(resp.status_code, 200, f'{slug}:{lang}')
                 body = resp.get_data(as_text=True)

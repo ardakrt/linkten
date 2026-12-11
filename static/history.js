@@ -31,13 +31,15 @@ function historyRow(item) {
     image.addEventListener('error',()=>image.hidden=true); row.append(image);
   }
   const content=document.createElement('div'); content.className='history-copy';
-  const source=document.createElement('span'); source.className='source'; source.textContent=item.platform;
+  const safeUrl=typeof item.url==='string'&&/^https?:\/\//i.test(item.url.trim())?item.url.trim():'';
+  const source=document.createElement(safeUrl?'a':'span'); source.className='source'; source.textContent=item.platform;
+  if(safeUrl){source.href=safeUrl;source.target='_blank';source.rel='noopener noreferrer';}
   const title=document.createElement('h2'); title.textContent=item.title;
   const metadata=document.createElement('p'); metadata.className='hint';
   const date=new Intl.DateTimeFormat((window.LinktenI18n?.getLocale?.()||'tr-TR'),{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.downloaded*1000));
   const status=item.available
     ? (AkisCommon.formatFileExpiry(item.file_expires_at)||window.__t?.('js.ready_2','Hazır')||'Hazır')
-    : (window.__t?.('js.file_expired_can_prepare','Dosya süresi dolmuş · yeniden hazırlanabilir')||'Dosya süresi dolmuş · yeniden hazırlanabilir');
+    : '';
   metadata.textContent=[qualityLabel(item),AkisCommon.formatBytes(item.size),date,status].filter(Boolean).join(' · ');
   content.append(source,title,metadata);
   const isImage=item.media_type==='image';

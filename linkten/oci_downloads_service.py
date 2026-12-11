@@ -91,6 +91,20 @@ class ObjectRequests:
             if not par.access_uri.startswith('/p/'):
                 raise ValueError('unexpected pre-authenticated request path')
             return {'id': par.id, 'url': self.origin + par.access_uri}
+        if action == 'head_object':
+            head = self.client.head_object(*target)
+            hdrs = getattr(head, 'headers', None) or {}
+            ci = {str(k).lower(): str(v) for k, v in hdrs.items()}
+            raw_len = ci.get('content-length', '0')
+            try:
+                size_val = int(raw_len)
+            except (TypeError, ValueError):
+                size_val = 0
+            return {
+                'size': size_val,
+                'content_type': ci.get('content-type', ''),
+                'content_disposition': ci.get('content-disposition', ''),
+            }
         if action == 'delete_object':
             self.client.delete_object(*target)
             return {}

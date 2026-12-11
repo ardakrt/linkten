@@ -2,7 +2,7 @@
 (() => {
   const key = 'akis-theme', choices = ['dark', 'light', 'system'];
   const system = window.matchMedia('(prefers-color-scheme: light)');
-  if (/(?:^|[?&])auth=1(?:&|$)/.test(location.search)) {
+  if (/(?:^|[?&])(?:auth=1|reset=[^&]+)/.test(location.search)) {
     document.documentElement.classList.add('auth-redirect');
   }
   let preference = 'dark';
@@ -39,6 +39,17 @@
   }
 
   apply();
+  // The stylesheet for result cards should not delay the initial page render.
+  function enableResultStyles(event) {
+    const link = event.target;
+    if (!(link instanceof HTMLLinkElement) || !link.hasAttribute('data-deferred-result-style')) return;
+    link.media = 'all';
+    document.removeEventListener('load', enableResultStyles, true);
+  }
+  if (document.documentElement.classList.contains('home-page')) {
+    document.addEventListener('load', enableResultStyles, true);
+  }
+
   let activeTransition, settleTimer;
 
   function changeTheme() {

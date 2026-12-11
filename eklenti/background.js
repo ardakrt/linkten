@@ -5,7 +5,8 @@ const COOKIE_NAME = 'video_auth';
 const LEGACY_COOKIE_NAME = 'video_member';
 const RECOVERABLE_CODES = new Set(['platform_blocked', 'login_required', 'rate_limit', 'region']);
 
-const ALLOWED_MEDIA_HOST_RE = /(?:^|\.)(?:video\.twimg\.com|twimg\.com|fbcdn\.net|cdninstagram\.com|tiktokcdn(?:-[a-z0-9]+)?\.com|tiktokcdn\.com|tiktokv\.com|musical\.ly)$/i;
+const ALLOWED_MEDIA_HOST_RE = /(?:^|\.)(?:video\.twimg\.com|fbcdn\.net|cdninstagram\.com|tiktokcdn(?:-[a-z0-9]+)?\.com|tiktokv\.com)$/i;
+const SENSITIVE_COOKIE_SUBDOMAIN_RE = /^(?:studio|business|developers|ads|accounts|pay|billing|admin|help|support|about|blog|legal|privacy|status)\./i;
 
 const PLATFORM_COOKIE_DOMAINS = {
   YouTube: ['youtube.com'],
@@ -380,6 +381,9 @@ async function apiRequest(path, body) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401) {
+      try { await chrome.storage.session?.remove?.(['sessionToken', 'sessionRemember']); } catch {}
+    }
     const err = new Error(data.error || 'İşlem tamamlanamadı. Tekrar dene.');
     err.status = response.status;
     throw err;
@@ -411,23 +415,22 @@ async function setGlobalBadge(text, color = '#262830') {
   }
 }
 
+if (typeof chrome !== 'undefined' && chrome.cookies && chrome.cookies.onChanged) {
+  chrome.cookies.onChanged.addListener((changeInfo) => {
+    const c = changeInfo && changeInfo.cookie;
+    if (!c || c.name !== COOKIE_NAME) return;
+    const dom = String(c.domain || '').replace(/^\./, '').toLowerCase();
+    if (dom !== 'linkten.app' && !dom.endsWith('.linkten.app')) return;
+    if (changeInfo.removed) {
+      chrome.storage?.session?.remove?.(['sessionToken', 'sessionRemember'])?.catch?.(() => {});
+    } else if (c.value) {
+      chrome.storage?.session?.set?.({ sessionToken: c.value })?.catch?.(() => {});
+    }
+  });
+}
+
 async function triggerFileDownload(jobId, kind = 'file', itemIndex = 0) {
   const safeId = assertValidJobId(jobId);
-  const token = await getSessionToken();
-  if (token) {
-    let existing = null;
-    try {
-      existing = await chrome.cookies.get({ url: BASE_URL + '/', name: COOKIE_NAME });
-    } catch {}
-    if (!existing || existing.value !== token) {
-      let remember = false;
-      try {
-        const sess = await chrome.storage?.session?.get?.(['sessionRemember']);
-        remember = Boolean(sess?.sessionRemember);
-      } catch {}
-      await syncBrowserCookie(token, remember);
-    }
-  }
   let fileUrl;
   if (kind === 'item') {
     const idx = Number.parseInt(itemIndex, 10);
@@ -467,14 +470,14 @@ function parseTrustedDirectStreamUrl(rawUrl) {
   if (!ALLOWED_MEDIA_HOST_RE.test(parsed.hostname)) {
     return null;
   }
+  parsed.hash = '';
   const lower = parsed.href.toLowerCase();
   if (lower.includes('.m3u8') || lower.includes('.mpd') || /[?&](?:bytestart|byteend|range)=/i.test(parsed.search)) {
     return null;
   }
-  if (!/\.mp4(?:$|[?#])/i.test(parsed.href) && parsed.searchParams.get('mime_type') !== 'video_mp4') {
+  if (!/\.mp4$/i.test(parsed.pathname) && parsed.searchParams.get('mime_type') !== 'video_mp4') {
     return null;
   }
-  parsed.hash = '';
   return parsed.href;
 }
 
@@ -512,10 +515,11 @@ async function captureTabMedia({ tabId, expectedUrl, platform }) {
   }
   const expectedNorm = normalizeVideoUrl(expectedUrl);
   const tabNorm = normalizeVideoUrl(tab.url);
-  const resolvedPlatform = expectedNorm?.platform || platform;
+  const resolvedPlatform = expectedNorm?.platform || (PLATFORM_HOSTS[platform] ? platform : '');
   if (
     tabUrl.protocol !== 'https:'
-    || (resolvedPlatform && !hostMatchesPlatform(tabUrl.hostname, resolvedPlatform))
+    || !resolvedPlatform
+    || !hostMatchesPlatform(tabUrl.hostname, resolvedPlatform)
     || (expectedNorm && (!tabNorm || tabNorm.url !== expectedNorm.url))
   ) {
     return { matchedTab: false, ok: false, streams: [] };
@@ -563,11 +567,14 @@ async function collectNetscapeCookies(platform, storeId = undefined) {
     const query = storeId ? { domain, storeId } : { domain };
     const list = await chrome.cookies.getAll(query);
     for (const item of list || []) {
-      const dom = String(item.domain || '').trim();
+      const dom = String(item.domain || '').replace(/[\r\n\t\x00]/g, '').trim();
+      const bareDom = dom.replace(/^\./, '').toLowerCase();
       const name = String(item.name || '').replace(/[\r\n\t\x00]/g, '');
       const value = String(item.value || '').replace(/[\r\n\t\x00]/g, '');
       const cookiePath = String(item.path || '/').replace(/[\r\n\t\x00]/g, '') || '/';
-      if (!dom || !name) continue;
+      if (!dom || !name || !/^\.?[a-z0-9.-]+$/i.test(dom)) continue;
+      if (!(bareDom === domain || bareDom.endsWith('.' + domain))) continue;
+      if (SENSITIVE_COOKIE_SUBDOMAIN_RE.test(bareDom)) continue;
       const key = `${dom}|${cookiePath}|${name}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -876,16 +883,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         throw new Error('Hızlı indirme yalnızca ana sekmeden başlatılabilir.');
       }
       const senderUrl = sender.url || sender.tab?.url || '';
-      if (senderUrl) {
-        const senderNorm = normalizeVideoUrl(senderUrl);
-        const requestedNorm = normalizeVideoUrl(msg.url);
-        if (!senderNorm || !requestedNorm || senderNorm.url !== requestedNorm.url) {
-          throw new Error('İstek bağlantısı aktif sekmeyle eşleşmiyor.');
-        }
+      const senderNorm = normalizeVideoUrl(senderUrl);
+      const requestedNorm = normalizeVideoUrl(msg.url);
+      if (!senderNorm || !requestedNorm || senderNorm.url !== requestedNorm.url) {
+        throw new Error('İstek bağlantısı aktif sekmeyle eşleşmiyor.');
       }
       const safeMode = msg.mode === 'audio' ? 'audio' : 'video';
       const data = await startQuickDownload({
-        rawUrl: msg.url,
+        rawUrl: requestedNorm.url,
         mode: safeMode,
         quality: msg.quality || (safeMode === 'audio' ? 320 : 'best'),
         tabId: sender.tab ? sender.tab.id : null
@@ -977,9 +982,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       const jobId = assertValidJobId(msg.jobId);
       const urlNorm = msg.url ? normalizeVideoUrl(msg.url) : null;
-      const targetPlatform = urlNorm?.platform || String(msg.platform || '').trim();
-      if (urlNorm && msg.platform && urlNorm.platform !== msg.platform) {
+      if (!urlNorm) {
+        throw new Error('Çerez paylaşımı için geçerli bir medya bağlantısı gerekiyor.');
+      }
+      const targetPlatform = urlNorm.platform;
+      if (msg.platform && urlNorm.platform !== msg.platform) {
         throw new Error('Platform bilgisi bağlantıyla uyuşmuyor.');
+      }
+      const tracked = trackedJobs.get(jobId);
+      if (tracked && tracked.platform && tracked.platform !== targetPlatform) {
+        throw new Error('İş platformu bağlantıyla uyuşmuyor.');
       }
       let storeId;
       if (msg.tabId && chrome.tabs?.get) {

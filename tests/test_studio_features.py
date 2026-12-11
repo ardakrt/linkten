@@ -192,7 +192,7 @@ class StudioFeaturesTests(unittest.TestCase):
                 url='https://www.youtube.com/watch?v=HOfdboHvshg',
                 platform='YouTube',
                 title='Bad Cover',
-                thumbnail='https://cdn.example.com/not-an-image.jpg',
+                thumbnail='https://i.ytimg.com/vi/HOfdboHvshg/not-an-image.jpg',
                 status='ready',
                 updated=time.time(),
             )

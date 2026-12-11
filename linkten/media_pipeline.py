@@ -16,6 +16,7 @@ import zlib
 from .download_settings import settings as download_settings
 from . import ephemeral_cookies as _ephemeral_mod
 from .instagram_photos import download_photo_music, photo_entries, render_photo_video
+from .process_runner import sanitized_child_env
 from .ios_media import fast_native_quality, instant_qualities, native_format, native_format_for_height
 from .media import (
     AUDIO_QUALITIES,
@@ -119,6 +120,23 @@ def register_media_pipeline(ctx):
         'YouTube', 'TikTok', 'X', 'SoundCloud', 'Twitch',
         'Vimeo', 'Reddit', 'Bluesky', 'Pinterest', 'Threads',
     ))
+    _PRIVATE_QUERY_PARAMS = frozenset(('h', 'secret_token', 'token', 'key', 'hash', 'sig', 'auth', 'password', 'pass', 'access_token'))
+    _VIMEO_UNLISTED_PATH_RE = re.compile(r'^/\d+/[A-Za-z0-9]{6,}/?$')
+
+    def _is_public_cacheable_url(raw_url, platform):
+        if platform not in _PUBLIC_META_PLATFORMS:
+            return False
+        parsed = urlsplit(str(raw_url or ''))
+        if platform == 'Vimeo' and _VIMEO_UNLISTED_PATH_RE.fullmatch(parsed.path or ''):
+            return False
+        if parsed.query:
+            if platform not in ('YouTube', 'Facebook'):
+                return False
+            for pair in parsed.query.split('&'):
+                k = pair.split('=', 1)[0].strip().lower()
+                if k in _PRIVATE_QUERY_PARAMS:
+                    return False
+        return True
 
     def _meta_cache_enabled():
         return bool(getattr(ctx, 'ENABLE_META_CACHE', getattr(ctx, 'IS_REMOTE_WORKER', False)))
@@ -231,15 +249,64 @@ def register_media_pipeline(ctx):
             _cleanup_partial_audio(directory)
         ctx.run_process(std_cmd, directory, 900, job_id)
 
+    def _owner_max_duration(owner):
+        if str(owner or '').startswith('guest:'):
+            val = getattr(ctx, 'GUEST_MAX_DURATION', 900)
+            return val if isinstance(val, (int, float)) else 900
+        if callable(getattr(ctx, 'owner_max_duration', None)):
+            val = ctx.owner_max_duration(owner)
+            if isinstance(val, (int, float)):
+                return val
+        val = getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
+        return val if isinstance(val, (int, float)) else 2700
+
+    def _owner_max_file_bytes(owner):
+        if str(owner or '').startswith('guest:'):
+            val = getattr(ctx, 'GUEST_DISK_BYTES', getattr(ctx, 'MAX_BYTES', 2 * 1024 ** 3))
+            return val if isinstance(val, (int, float)) else 2 * 1024 ** 3
+        if callable(getattr(ctx, 'owner_max_file_bytes', None)):
+            val = ctx.owner_max_file_bytes(owner)
+            if isinstance(val, (int, float)):
+                return val
+        val = getattr(ctx, 'MAX_BYTES', 2 * 1024 ** 3)
+        return val if isinstance(val, (int, float)) else 2 * 1024 ** 3
+
+    def _raise_duration_limit(owner, *, item='video', live_note=False):
+        if str(owner or '').startswith('guest:'):
+            if item == 'track':
+                raise ctx.JoinPrompt('Misafir olarak 15 dakikaya kadar parçalar hazırlayabilirsin. Ücretsiz kayıt olursan 45 dakikaya kadar indirebilirsin.')
+            raise ctx.JoinPrompt('Misafir olarak 15 dakikaya kadar videolar hazırlayabilirsin. Ücretsiz kayıt olursan 45 dakikaya kadar videoları indirebilirsin.')
+        max_dur = _owner_max_duration(owner)
+        mins = max(1, round(max_dur / 60))
+        is_plus = callable(getattr(ctx, 'is_vip_owner', None)) and bool(ctx.is_vip_owner(owner))
+        if not is_plus and mins < 120 and hasattr(ctx, 'PlusUpgradePrompt'):
+            if item == 'track':
+                raise ctx.PlusUpgradePrompt(f'Free planda en fazla {mins} dakikalık parçalar hazırlanabilir. Ücretsiz Linkten+ ile 120 dakikaya çıkabilirsin.')
+            raise ctx.PlusUpgradePrompt(f'Free planda en fazla {mins} dakikalık videolar hazırlanabilir. Ücretsiz Linkten+ ile 120 dakikaya çıkabilirsin.')
+        if item == 'track':
+            raise ValueError(f'En fazla {mins} dakikalık bir parça seç.')
+        if live_note:
+            raise ValueError(f'En fazla {mins} dakikalık, canlı yayın olmayan bir video seç.')
+        raise ValueError(f'En fazla {mins} dakikalık bir video seç.')
+
+    def _raise_file_size_limit(owner, *, prefix='Seçilen kalite'):
+        if str(owner or '').startswith('guest:'):
+            guest_mb = max(1, round(getattr(ctx, 'GUEST_DISK_BYTES', 500 * 1024 * 1024) / (1024 ** 2)))
+            raise ctx.GuestSizeLimit(f'Bu video misafir indirme sınırı olan {guest_mb} MB’ı aşıyor. Ücretsiz kayıt olursan 2 GB’a kadar indirebilirsin.')
+        limit_bytes = _owner_max_file_bytes(owner)
+        limit_gb = max(1, round(limit_bytes / (1024 ** 3)))
+        is_plus = callable(getattr(ctx, 'is_vip_owner', None)) and bool(ctx.is_vip_owner(owner))
+        if not is_plus and limit_gb < 4:
+            raise ctx.SizeLimitError(f'{prefix} {limit_gb} GB sınırını aşıyor. Daha düşük bir kalite seç veya ücretsiz Linkten+ ile 4 GB sınırını aç.')
+        raise ctx.SizeLimitError(f'{prefix} {limit_gb} GB sınırını aşıyor. Daha düşük bir kalite seç.')
+
     def _process_preseeded_ytm_inspect(job, job_id, phase_start):
         track = job.get('_music_search_track') or {}
         dur = track.get('duration') or 0
-        is_guest = job.get('owner', '').startswith('guest:')
-        max_dur = ctx.GUEST_MAX_DURATION if is_guest else getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
+        owner = job.get('owner', '')
+        max_dur = _owner_max_duration(owner)
         if dur > max_dur:
-            if is_guest:
-                raise ctx.JoinPrompt('Misafir olarak 15 dakikaya kadar parçalar hazırlayabilirsin. Ücretsiz kayıt olursan 45 dakikaya kadar indirebilirsin.')
-            raise ValueError('En fazla 45 dakikalık bir parça seç.')
+            _raise_duration_limit(owner, item='track')
         audio_est = {str(rate): round(dur * rate * 1000 / 8) if dur else None for rate in AUDIO_RATES}
         use_remote_dl = False
         with ctx.lock:
@@ -336,7 +403,9 @@ def register_media_pipeline(ctx):
         """Publish verified carousel photo outputs after enforcing guest quota and nginx ACLs."""
         total_size = sum(i.get('size', 0) for i in items)
         if job.get('owner', '').startswith('guest:') and total_size > ctx.GUEST_DISK_BYTES:
-            raise ctx.JoinPrompt('Bu fotoğraf gönderisi misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 8 GB kotayla tüm fotoğrafları indirebilirsin.')
+            guest_mb = max(1, round(ctx.GUEST_DISK_BYTES / (1024 ** 2)))
+            free_gb = max(1, round(getattr(ctx, 'MEMBER_DISK_BYTES', 4 * 1024 ** 3) / (1024 ** 3)))
+            raise ctx.JoinPrompt(f'Bu fotoğraf gönderisi misafir indirme sınırı olan {guest_mb} MB’ı aşıyor. Ücretsiz kayıt olursan {free_gb} GB kotayla tüm fotoğrafları indirebilirsin.')
         if items:
             ctx._grant_nginx_access(directory, *(directory / f"photo-{i['index']}.jpg" for i in items))
         with ctx.lock:
@@ -582,13 +651,11 @@ def register_media_pipeline(ctx):
                 ctx.state.save(job)
             return
 
-        is_guest = job.get('owner', '').startswith('guest:')
-        max_dur = ctx.GUEST_MAX_DURATION if is_guest else getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
+        owner = job.get('owner', '')
+        max_dur = _owner_max_duration(owner)
         dur = meta.get('duration') or 0
         if dur > max_dur:
-            if is_guest:
-                raise ctx.JoinPrompt('Misafir olarak 15 dakikaya kadar parçalar hazırlayabilirsin. Ücretsiz kayıt olursan 45 dakikaya kadar indirebilirsin.')
-            raise ValueError('En fazla 45 dakikalık bir parça seç.')
+            _raise_duration_limit(owner, item='track')
         meta_to_save = dict(meta)
         if authoritative_meta:
             meta_to_save['verified'] = True
@@ -698,7 +765,7 @@ def register_media_pipeline(ctx):
             if entry.get('live_status') in ('is_live', 'is_upcoming'):
                 continue
             dur = entry.get('duration')
-            if isinstance(dur, (int, float)) and dur > getattr(ctx, 'MEMBER_MAX_DURATION', 2700):
+            if isinstance(dur, (int, float)) and dur > max(getattr(ctx, 'MEMBER_MAX_DURATION', 2700), 7200):
                 continue
             artist = (entry.get('uploader') or entry.get('channel') or '').strip()
             if artist.endswith(' - Topic'):
@@ -822,7 +889,8 @@ def register_media_pipeline(ctx):
             cached_metadata = ctx.reuse_metadata(job, ctx.jobs, ctx.DATA, ctx.job_expired)
         allow_public_cache = (
             not no_reuse
-            and job.get('platform') in _PUBLIC_META_PLATFORMS
+            and not strip_cookies
+            and _is_public_cacheable_url(source_url, job.get('platform'))
             and int(job.get('selected_video') or 1) == 1
         )
         if cached_metadata is None and allow_public_cache:
@@ -988,12 +1056,13 @@ def register_media_pipeline(ctx):
             return
         if not info or info.get('_type') in ('playlist', 'multi_video'):
             raise ValueError('Tek bir videonun bağlantısını kullan. Albüm ve oynatma listeleri desteklenmiyor.')
-        is_guest = job.get('owner', '').startswith('guest:')
-        max_dur = ctx.GUEST_MAX_DURATION if is_guest else getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
+        owner = job.get('owner', '')
+        max_dur = _owner_max_duration(owner)
         if info.get('is_live') or (info.get('duration') or 0) > max_dur:
-            if is_guest and (info.get('duration') or 0) > ctx.GUEST_MAX_DURATION:
-                raise ctx.JoinPrompt('Misafir olarak 15 dakikaya kadar videolar hazırlayabilirsin. Ücretsiz kayıt olursan 45 dakikaya kadar videoları indirebilirsin.')
-            raise ValueError('En fazla 45 dakikalık, canlı yayın olmayan bir video seç.')
+            if info.get('is_live'):
+                mins = max(1, round(max_dur / 60))
+                raise ValueError(f'En fazla {mins} dakikalık, canlı yayın olmayan bir video seç.')
+            _raise_duration_limit(owner, item='video', live_note=True)
         # Keep extraction results private to this job and reuse the signed media URLs.
         metadata = directory / 'source.info.json'
         if strip_cookies:
@@ -1079,11 +1148,11 @@ def register_media_pipeline(ctx):
                         below = [labels_map[k] for k in labels_map if int(k[:-1]) <= short_val]
                         target_h = max(below) if below else min(labels_map.values())
                     est_bytes = job.get('best_source_bytes') if target_h == 'best' else job.get('estimates', {}).get('video', {}).get(str(target_h))
-                    if est_bytes and est_bytes > ctx.MAX_BYTES:
+                    if est_bytes and est_bytes > _owner_max_file_bytes(owner):
                         job['quality'] = target_h
                         job['mode'] = 'video'
                         ctx.state.save(job)
-                        raise ctx.SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
+                        _raise_file_size_limit(owner)
                 job.update(download_settings(job, job.get('duration') or 0))
                 job['quality'] = target_h
                 job['mode'] = def_mode
@@ -1410,8 +1479,8 @@ def register_media_pipeline(ctx):
                     by_id = {str(f.get('format_id')): f for f in source_info.get('formats', [])}
                     selected = [by_id.get(identifier, {}) for identifier in preferred.split('+')]
                 known_bytes = sum(f.get('filesize') or 0 for f in selected)
-                if known_bytes > ctx.MAX_BYTES:
-                    raise ctx.SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
+                if known_bytes > _owner_max_file_bytes(job.get('owner')):
+                    _raise_file_size_limit(job.get('owner'))
             elif job.get('ios_compatible') and isinstance(height, int) and job.get('mode', 'video') == 'video' and reuse and not job.get('mute_audio') and not job.get('audio_lang') and clip_fmt == 'mp4':
                 # Same resolution in H264 avoids a CPU-bound libx264 transcode on 2 ARM cores.
                 source_info = json.loads(metadata.read_text(encoding='utf-8'))
@@ -1556,11 +1625,48 @@ def register_media_pipeline(ctx):
                 log_path = directory / 'process.log'
                 download_log = log_path.read_text(errors='replace') if log_path.is_file() else ''
                 if any(message in download_log.lower() for message in ('larger than max-filesize', 'larger than the max-filesize')):
-                    if str(job.get('owner') or '').startswith('guest:'):
-                        raise ctx.GuestSizeLimit('Bu video misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 2 GB’a kadar indirebilirsin.')
-                    raise ctx.SizeLimitError('Seçilen kalite 2 GB sınırını aşıyor. Daha düşük bir kalite seç.')
+                    _raise_file_size_limit(job.get('owner'))
                 raise ValueError('Video bu kalitede hazırlanamadı. Başka bir kalite veya bağlantı dene.')
-            if clip_fmt == 'mp4' and job.get('mode', 'video') == 'video' and bool(job.get('mute_audio')):
+            has_video_clip = (
+                job.get('mode', 'video') == 'video'
+                and job.get('clip_start') is not None
+                and job.get('clip_end') is not None
+            )
+            clip_start_s = clip_dur_s = None
+            if has_video_clip:
+                s_val = float(job['clip_start'])
+                e_val = float(job['clip_end'])
+                clip_start_s = f'{s_val:.3f}'.rstrip('0').rstrip('.') or '0'
+                clip_dur_s = f'{max(0.1, e_val - s_val):.3f}'.rstrip('0').rstrip('.') or '0.1'
+            if clip_fmt == 'mp4' and has_video_clip:
+                tmp_clipped = dl_file.with_name('video.clipped.mp4')
+                try:
+                    with ctx.lock:
+                        job.update(phase='convert', progress=94, speed=None, eta=None)
+                        ctx.state.save(job)
+                    clip_threads = str(max(1, min(4, int(os.environ.get('IOS_FFMPEG_THREADS', '2') or '2'))))
+                    clip_cmd = [
+                        _ffmpeg_bin(), '-nostdin', '-y', '-v', 'error',
+                        '-protocol_whitelist', 'file,pipe',
+                        '-ss', clip_start_s,
+                        '-i', str(dl_file),
+                        '-t', clip_dur_s,
+                        '-threads', clip_threads,
+                        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p',
+                    ]
+                    if bool(job.get('mute_audio')):
+                        clip_cmd.append('-an')
+                    else:
+                        clip_cmd.extend(['-c:a', 'aac', '-b:a', '128k'])
+                    clip_cmd.extend(['-movflags', '+faststart', '-map_metadata', '-1', str(tmp_clipped)])
+                    with _ffmpeg_slot(job):
+                        ctx.run_process(clip_cmd, directory, 600, job_id)
+                    if not tmp_clipped.is_file() or tmp_clipped.stat().st_size == 0:
+                        raise ValueError('Video kesiti hazırlanamadı.')
+                    tmp_clipped.replace(dl_file)
+                finally:
+                    tmp_clipped.unlink(missing_ok=True)
+            elif clip_fmt == 'mp4' and job.get('mode', 'video') == 'video' and bool(job.get('mute_audio')):
                 tmp_muted = dl_file.with_name('video.muted.mp4')
                 try:
                     with ctx.lock:
@@ -1585,12 +1691,17 @@ def register_media_pipeline(ctx):
                         [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error',
                          '-protocol_whitelist', 'file,pipe',
                          '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', str(dl_file)],
-                        capture_output=True, text=True, timeout=15, check=True,
+                        capture_output=True, text=True, timeout=15, check=True, env=sanitized_child_env(),
                     )
                     src_dur = _parse_probe_duration(probe.stdout)
                 except (OSError, ctx.subprocess.SubprocessError):
                     src_dur = job.get('duration')
-                if src_dur is not None:
+                anim_t = '20'
+                if has_video_clip:
+                    clip_len = min(20.0, max(0.1, float(job['clip_end']) - float(job['clip_start'])))
+                    anim_t = f'{clip_len:.3f}'.rstrip('0').rstrip('.') or '0.1'
+                    photo_probed['duration'] = clip_len
+                elif src_dur is not None:
                     photo_probed['duration'] = min(float(src_dur), 20.0)
                 with ctx.lock:
                     ctx.check_job_access(job)
@@ -1598,11 +1709,12 @@ def register_media_pipeline(ctx):
                     ctx.state.save(job)
                 tmp_anim = directory / f'video.encoding.{clip_fmt}'
                 try:
+                    anim_in = (['-ss', clip_start_s] if has_video_clip and clip_start_s else []) + ['-i', str(dl_file), '-t', anim_t, '-an']
                     if clip_fmt == 'gif':
                         anim_cmd = [
                             _ffmpeg_bin(), '-nostdin', '-y', '-v', 'error',
                             '-protocol_whitelist', 'file,pipe',
-                            '-i', str(dl_file), '-t', '20', '-an',
+                            *anim_in,
                             '-vf', "fps=15,scale='min(640,iw)':-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5",
                             '-loop', '0',
                             str(tmp_anim),
@@ -1611,7 +1723,7 @@ def register_media_pipeline(ctx):
                         anim_cmd = [
                             _ffmpeg_bin(), '-nostdin', '-y', '-v', 'error',
                             '-protocol_whitelist', 'file,pipe',
-                            '-i', str(dl_file), '-t', '20', '-an',
+                            *anim_in,
                             '-vf', "fps=15,scale='min(512,iw)':-2:flags=lanczos",
                             '-c:v', 'libwebp_anim', '-loop', '0', '-q:v', '78',
                             '-compression_level', '4', '-preset', 'picture',
@@ -1639,10 +1751,10 @@ def register_media_pipeline(ctx):
                     ctx._grant_nginx_access(directory, sub_dest)
                     with ctx.lock:
                         job['subtitle_file'] = sub_dest.name
-        if file.stat().st_size > ctx.MAX_BYTES:
-            raise ctx.SizeLimitError('Video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
-        if job.get('owner', '').startswith('guest:') and file.stat().st_size > ctx.GUEST_DISK_BYTES:
-            raise ctx.GuestSizeLimit('Bu video misafir indirme sınırı olan 300 MB’ı aşıyor. Ücretsiz kayıt olursan 2 GB’a kadar indirebilirsin.')
+        dl_owner = job.get('owner', '')
+        max_file_lim = _owner_max_file_bytes(dl_owner)
+        if isinstance(max_file_lim, (int, float)) and file.stat().st_size > max_file_lim:
+            _raise_file_size_limit(dl_owner, prefix='Video')
         probed_info = dict(photo_probed)
         want_wm = bool(job.get('watermark'))
         skip_photo_prep = bool(job.get('photo_post') and not want_wm) or clip_fmt in ('gif', 'webp')
@@ -1674,17 +1786,15 @@ def register_media_pipeline(ctx):
             with ctx.lock:
                 job['iphone_transcoded'] = transcoded
                 job['timings']['iphone_prepare'] = round(time.monotonic() - iphone_started, 3)
-            if file.stat().st_size > ctx.MAX_BYTES:
-                raise ctx.SizeLimitError('iPhone için hazırlanan video 2 GB sınırını aşıyor. Daha düşük kalite seç.')
+            if file.stat().st_size > _owner_max_file_bytes(dl_owner):
+                _raise_file_size_limit(dl_owner, prefix='iPhone için hazırlanan video')
         with ctx.lock:
             job.update(phase='verify', progress=max(98, job.get('progress', 0)), speed=None, eta=None)
-        is_guest_dl = str(job.get('owner') or '').startswith('guest:')
-        max_dur = ctx.GUEST_MAX_DURATION if is_guest_dl else getattr(ctx, 'MEMBER_MAX_DURATION', 2700)
+        is_guest_dl = str(dl_owner or '').startswith('guest:')
+        max_dur = _owner_max_duration(dl_owner)
         probed_dur = probed_info.get('duration')
         if probed_dur and probed_dur > max_dur:
-            if is_guest_dl:
-                raise ctx.JoinPrompt('Misafir olarak 15 dakikaya kadar videolar hazırlayabilirsin. Ücretsiz kayıt olursan 45 dakikaya kadar videoları indirebilirsin.')
-            raise ValueError('En fazla 45 dakikalık bir video seç.')
+            _raise_duration_limit(dl_owner, item='video')
         if probed_dur and not job.get('duration'):
             with ctx.lock:
                 job['duration'] = probed_dur
@@ -1719,24 +1829,22 @@ def register_media_pipeline(ctx):
                     [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error',
                      '-protocol_whitelist', 'file,pipe',
                      '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
-                    capture_output=True, text=True, timeout=15, check=True,
+                    capture_output=True, text=True, timeout=15, check=True, env=sanitized_child_env(),
                 )
             except (OSError, ctx.subprocess.SubprocessError) as exc:
                 raise ValueError('Video süresi doğrulanamadı.') from exc
             final_dur = _parse_probe_duration(probe.stdout)
             if final_dur is None:
                 raise ValueError('Video süresi doğrulanamadı.')
-            if final_dur > max_dur:
-                if is_guest_dl:
-                    raise ctx.JoinPrompt('Misafir olarak 15 dakikaya kadar videolar hazırlayabilirsin. Ücretsiz kayıt olursan 45 dakikaya kadar videoları indirebilirsin.')
-                raise ValueError('En fazla 45 dakikalık bir video seç.')
+            if isinstance(max_dur, (int, float)) and final_dur > max_dur:
+                _raise_duration_limit(dl_owner, item='video')
         elif sb_probe:
             try:
                 probe = ctx.subprocess.run(
                     [str(Path(ctx.FFMPEG) / 'ffprobe'), '-v', 'error',
                      '-protocol_whitelist', 'file,pipe',
                      '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', str(file)],
-                    capture_output=True, text=True, timeout=15, check=True,
+                    capture_output=True, text=True, timeout=15, check=True, env=sanitized_child_env(),
                 )
                 final_dur = _parse_probe_duration(probe.stdout)
             except (OSError, ValueError, ctx.subprocess.SubprocessError):
@@ -1923,7 +2031,7 @@ def register_media_pipeline(ctx):
                     [str(Path(ctx.FFMPEG) / 'ffmpeg'), '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe',
                      '-i', str(sources[0]), '-t', '15', '-vn', '-ac', '2', '-ar', '44100', '-b:a', '96k',
                      '-y', str(sample)],
-                    capture_output=True, timeout=20, check=True,
+                    capture_output=True, timeout=20, check=True, env=sanitized_child_env(),
                 )
             sources[0].unlink(missing_ok=True)
             entry_meta.unlink(missing_ok=True)
@@ -1935,7 +2043,7 @@ def register_media_pipeline(ctx):
                  '-protocol_whitelist', 'file,pipe',
                  '-show_entries', 'format=duration',
                  '-of', 'default=nw=1:nk=1', str(sample)],
-                capture_output=True, text=True, timeout=10, check=True,
+                capture_output=True, text=True, timeout=10, check=True, env=sanitized_child_env(),
             )
             sample_dur = _parse_probe_duration(result.stdout)
             if sample_dur is None or not 0 < sample_dur <= 17:
